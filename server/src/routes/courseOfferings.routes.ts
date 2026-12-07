@@ -1,0 +1,229 @@
+import { AuditScope, Prisma } from '@prisma/client';
+import { Request, Response, Router } from 'express';
+import { z } from 'zod';
+import { prisma } from '../lib/prisma.js';
+import { buildPaginationMeta, parsePagination, sendSuccess } from '../lib/response.js';
+import { authenticate, authorize } from '../middleware/auth.middleware.js';
+import { AppError } from '../middleware/error.middleware.js';
+import { auditLog } from '../services/audit.service.js';
+
+const router = Router();
+
+const createOfferingSchema = z.object({
+  courseId: z.string().uuid(),
+  semesterId: z.string().uuid(),
+  section: z.string().trim().min(1).max(16).default('A'),
+  batchLabel: z.string().trim().max(64).nullable().optional(),
+  facultyIds: z.array(z.string().uuid()).optional(),
+});
+
+const updateOfferingSchema = z.object({
+  section: z.string().trim().min(1).max(16).optional(),
+  batchLabel: z.string().trim().max(64).nullable().optional(),
+});
+
+router.get(
+  '/',
+  authenticate,
+  authorize('course_offering:view'),
+  async (req: Request, res: Response, next) => {
+    try {
+      const { page, limit, skip, search } = parsePagination(req);
+      const semesterId =
+        typeof req.query.semesterId === 'string' && req.query.semesterId
+          ? req.query.semesterId
+          : undefined;
+      const departmentId =
+        typeof req.query.departmentId === 'string' && req.query.departmentId
+          ? req.query.departmentId
+          : undefined;
+
+      const where: Prisma.CourseOfferingWhereInput = {
+        ...(semesterId ? { semesterId } : {}),
+        ...(departmentId ? { course: { departmentId } } : {}),
+        ...(search
+          ? {
+              OR: [
+                { course: { code: { contains: search, mode: 'insensitive' } } },
+                { course: { title: { contains: search, mode: 'insensitive' } } },
+                { batchLabel: { contains: search, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      };
+
+      const [total, items] = await Promise.all([
+        prisma.courseOffering.count({ where }),
+        prisma.courseOffering.findMany({
+          where,
+          skip,
+          take: limit,
+          orderBy: [{ course: { code: 'asc' } }, { section: 'asc' }],
+          include: {
+            course: {
+              include: {
+                department: { select: { id: true, code: true, name: true } },
+              },
+            },
+            semester: {
+              include: {
+                academicYear: { select: { id: true, label: true } },
+              },
+            },
+            facultyAssignments: {
+              include: {
+                faculty: {
+                  include: {
+                    user: { select: { id: true, fullName: true, email: true } },
+                  },
+                },
+              },
+            },
+            _count: { select: { enrolments: true } },
+          },
+        }),
+      ]);
+
+      sendSuccess(res, items, 200, buildPaginationMeta(page, limit, total));
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/',
+  authenticate,
+  authorize('course_offering:create', async (req) => {
+    const courseId = typeof req.body?.courseId === 'string' ? req.body.courseId : '';
+    if (!courseId) return null;
+    const course = await prisma.course.findUnique({
+      where: { id: courseId },
+      select: { departmentId: true },
+    });
+    if (!course) return null;
+    return {
+      scopeType: 'DEPARTMENT',
+      scopeId: course.departmentId,
+      departmentId: course.departmentId,
+    };
+  }),
+  async (req: Request, res: Response, next) => {
+    try {
+      const input = createOfferingSchema.parse(req.body);
+
+      const [course, semester] = await Promise.all([
+        prisma.course.findUnique({ where: { id: input.courseId } }),
+        prisma.semester.findUnique({ where: { id: input.semesterId } }),
+      ]);
+      if (!course) {
+        throw new AppError(404, 'COURSE_NOT_FOUND', 'Course not found.');
+      }
+      if (!semester) {
+        throw new AppError(404, 'SEMESTER_NOT_FOUND', 'Semester not found.');
+      }
+
+      const created = await prisma.$transaction(async (tx) => {
+        const offering = await tx.courseOffering.create({
+          data: {
+            courseId: input.courseId,
+            semesterId: input.semesterId,
+            section: input.section,
+            batchLabel: input.batchLabel ?? null,
+            ...(input.facultyIds && input.facultyIds.length > 0
+              ? {
+                  facultyAssignments: {
+                    create: input.facultyIds.map((facultyId, index) => ({
+                      facultyId,
+                      isPrimary: index === 0,
+                    })),
+                  },
+                }
+              : {}),
+          },
+          include: {
+            course: { include: { department: { select: { id: true, code: true, name: true } } } },
+            semester: true,
+            facultyAssignments: true,
+          },
+        });
+
+        await auditLog({
+          action: 'CREATE_COURSE_OFFERING',
+          module: 'ACADEMIC_DATA',
+          auditScope: AuditScope.DEPARTMENT,
+          departmentId: course.departmentId,
+          entityType: 'CourseOffering',
+          entityId: offering.id,
+          newValue: offering,
+          req,
+          tx,
+        });
+
+        return offering;
+      });
+
+      sendSuccess(res, created, 201);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.patch(
+  '/:id',
+  authenticate,
+  authorize('course_offering:edit', async (req) => {
+    const offering = await prisma.courseOffering.findUnique({
+      where: { id: String(req.params.id) },
+      select: { id: true, course: { select: { departmentId: true } } },
+    });
+    if (!offering) return null;
+    return {
+      scopeType: 'COURSE_OFFERING',
+      scopeId: offering.id,
+      departmentId: offering.course.departmentId,
+    };
+  }),
+  async (req: Request, res: Response, next) => {
+    try {
+      const id = String(req.params.id);
+      const input = updateOfferingSchema.parse(req.body);
+
+      const existing = await prisma.courseOffering.findUnique({
+        where: { id },
+        include: { course: { select: { departmentId: true } } },
+      });
+      if (!existing) {
+        throw new AppError(404, 'COURSE_OFFERING_NOT_FOUND', 'Course offering not found.');
+      }
+
+      const updated = await prisma.courseOffering.update({
+        where: { id },
+        data: input,
+        include: {
+          course: { include: { department: { select: { id: true, code: true, name: true } } } },
+          semester: true,
+        },
+      });
+
+      await auditLog({
+        action: 'UPDATE_COURSE_OFFERING',
+        module: 'ACADEMIC_DATA',
+        auditScope: AuditScope.DEPARTMENT,
+        departmentId: existing.course.departmentId,
+        entityType: 'CourseOffering',
+        entityId: updated.id,
+        oldValue: existing,
+        newValue: updated,
+        req,
+      });
+
+      sendSuccess(res, updated);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+export default router;

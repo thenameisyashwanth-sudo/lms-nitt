@@ -1,0 +1,17 @@
+{
+  "name": "lms-nitt",
+  "version": "1.0.0",
+  "private": true,
+  "description": "LMS-NITT — Production Institutional Learning Management System for NIT Trichy",
+  "scripts": {
+    "dev": "concurrently -n server,client -c blue,amber \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "build": "npm --prefix server run build && npm --prefix client run build",
+    "test": "npm --prefix server run test",
+    "prisma:generate": "npm --prefix server run prisma:generate",
+    "prisma:migrate": "npm --prefix server run prisma:migrate",
+    "prisma:seed": "npm --prefix server run prisma:seed"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

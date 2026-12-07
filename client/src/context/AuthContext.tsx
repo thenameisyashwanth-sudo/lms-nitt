@@ -1,0 +1,177 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { apiRequest, setAccessToken } from '@/lib/api';
+import { AuthPayload, AuthUser, Delegation, RoleAssignment } from '@/types/lms';
+
+interface AuthContextValue {
+  user: AuthUser | null;
+  assignments: RoleAssignment[];
+  delegations: Delegation[];
+  permissions: string[];
+  activeAssignment: RoleAssignment | null;
+  setActiveAssignmentId: (id: string) => void;
+  isLoading: boolean;
+  isDark: boolean;
+  toggleDarkMode: () => void;
+  hasPermission: (code: string) => boolean;
+  login: (email: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
+  refreshSession: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [assignments, setAssignments] = useState<RoleAssignment[]>([]);
+  const [delegations, setDelegations] = useState<Delegation[]>([]);
+  const [permissions, setPermissions] = useState<string[]>([]);
+  const [activeAssignmentId, setActiveAssignmentIdState] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    return localStorage.getItem('lms_nitt_theme') === 'dark';
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isDark) {
+      root.classList.add('dark');
+      localStorage.setItem('lms_nitt_theme', 'dark');
+    } else {
+      root.classList.remove('dark');
+      localStorage.setItem('lms_nitt_theme', 'light');
+    }
+  }, [isDark]);
+
+  const toggleDarkMode = useCallback(() => {
+    setIsDark((prev) => !prev);
+  }, []);
+
+  const applyAuthPayload = useCallback((payload: AuthPayload) => {
+    if (payload.accessToken) {
+      setAccessToken(payload.accessToken);
+    }
+    setUser(payload.user);
+    setAssignments(payload.assignments);
+    setDelegations(payload.delegations);
+    setPermissions(payload.permissions);
+
+    setActiveAssignmentIdState((prev) => {
+      if (prev && payload.assignments.some((a) => a.id === prev)) {
+        return prev;
+      }
+      const saved = sessionStorage.getItem('lms_nitt_active_role');
+      if (saved && payload.assignments.some((a) => a.id === saved)) {
+        return saved;
+      }
+      return payload.assignments[0]?.id ?? null;
+    });
+  }, []);
+
+  const setActiveAssignmentId = useCallback((id: string) => {
+    setActiveAssignmentIdState(id);
+    sessionStorage.setItem('lms_nitt_active_role', id);
+  }, []);
+
+  const refreshSession = useCallback(async () => {
+    try {
+      const res = await apiRequest<AuthPayload>('/auth/refresh', { method: 'POST' }, false);
+      applyAuthPayload(res.data);
+    } catch {
+      setAccessToken(null);
+      setUser(null);
+      setAssignments([]);
+      setDelegations([]);
+      setPermissions([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [applyAuthPayload]);
+
+  useEffect(() => {
+    void refreshSession();
+  }, [refreshSession]);
+
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const res = await apiRequest<AuthPayload>(
+        '/auth/login',
+        {
+          method: 'POST',
+          body: JSON.stringify({ email, password }),
+        },
+        false
+      );
+      applyAuthPayload(res.data);
+    },
+    [applyAuthPayload]
+  );
+
+  const logout = useCallback(async () => {
+    try {
+      await apiRequest('/auth/logout', { method: 'POST' }, false);
+    } catch {
+      // Ignore network errors on logout
+    } finally {
+      setAccessToken(null);
+      sessionStorage.removeItem('lms_nitt_active_role');
+      setUser(null);
+      setAssignments([]);
+      setDelegations([]);
+      setPermissions([]);
+      setActiveAssignmentIdState(null);
+    }
+  }, []);
+
+  const activeAssignment = useMemo(() => {
+    if (!assignments.length) return null;
+    return assignments.find((a) => a.id === activeAssignmentId) ?? assignments[0];
+  }, [assignments, activeAssignmentId]);
+
+  const hasPermission = useCallback(
+    (code: string) => permissions.includes(code),
+    [permissions]
+  );
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      assignments,
+      delegations,
+      permissions,
+      activeAssignment,
+      setActiveAssignmentId,
+      isLoading,
+      isDark,
+      toggleDarkMode,
+      hasPermission,
+      login,
+      logout,
+      refreshSession,
+    }),
+    [
+      user,
+      assignments,
+      delegations,
+      permissions,
+      activeAssignment,
+      setActiveAssignmentId,
+      isLoading,
+      isDark,
+      toggleDarkMode,
+      hasPermission,
+      login,
+      logout,
+      refreshSession,
+    ]
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error('useAuth must be used within AuthProvider');
+  }
+  return ctx;
+}

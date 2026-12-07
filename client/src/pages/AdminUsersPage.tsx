@@ -1,0 +1,956 @@
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
+import {
+  Plus,
+  Search,
+  Settings,
+  ShieldCheck,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  Users,
+  Zap,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input, SelectInput } from '@/components/ui/input';
+import { PaginationBar, TableSkeleton } from '@/components/ui/skeleton';
+import { useToast } from '@/context/ToastContext';
+import { ApiClientError, apiRequest } from '@/lib/api';
+import { formatRoleCode, formatScopeType, formatTimestamp } from '@/lib/utils';
+import {
+  CourseOffering,
+  Delegation,
+  Department,
+  LmsSetting,
+  ManagedUser,
+  RoleCode,
+  ScopeType,
+} from '@/types/lms';
+
+type AdminTab = 'users' | 'delegations' | 'settings';
+
+export function AdminUsersPage() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const [tab, setTab] = useState<AdminTab>(() => {
+    if (requestedTab === 'settings') return 'settings';
+    if (requestedTab === 'delegations') return 'delegations';
+    return 'users';
+  });
+  useEffect(() => {
+    if (requestedTab === 'settings') setTab('settings');
+    else if (requestedTab === 'delegations') setTab('delegations');
+    else if (requestedTab === 'users') setTab('users');
+  }, [requestedTab]);
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+
+  const usersQuery = useQuery({
+    queryKey: ['admin-users', page, search],
+    enabled: tab === 'users',
+    queryFn: async () =>
+      apiRequest<ManagedUser[]>(
+        `/users?page=${page}&limit=20&search=${encodeURIComponent(search)}`
+      ),
+  });
+
+  const delegationsQuery = useQuery({
+    queryKey: ['admin-delegations', page, search],
+    enabled: tab === 'delegations',
+    queryFn: async () =>
+      apiRequest<Delegation[]>(
+        `/delegations?page=${page}&limit=20&search=${encodeURIComponent(search)}`
+      ),
+  });
+
+  const settingsQuery = useQuery({
+    queryKey: ['admin-settings'],
+    enabled: tab === 'settings',
+    queryFn: async () => (await apiRequest<LmsSetting[]>('/settings')).data,
+  });
+
+  const { data: allDepts } = useQuery({
+    queryKey: ['departments-lookup'],
+    queryFn: async () => (await apiRequest<Department[]>('/departments?page=1&limit=100')).data,
+  });
+
+  const { data: allOfferings } = useQuery({
+    queryKey: ['offerings-lookup'],
+    queryFn: async () =>
+      (await apiRequest<CourseOffering[]>('/course-offerings?page=1&limit=100')).data,
+  });
+
+  const { data: allUsersLookup } = useQuery({
+    queryKey: ['users-lookup'],
+    enabled: tab === 'delegations',
+    queryFn: async () => (await apiRequest<ManagedUser[]>('/users?page=1&limit=100')).data,
+  });
+
+  // Create User Modal
+  const [createUserOpen, setCreateUserOpen] = useState(false);
+  const [newEmail, setNewEmail] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newPassword, setNewPassword] = useState('Nitt@2026');
+  const [newRole, setNewRole] = useState<RoleCode>('FACULTY');
+  const [newScopeType, setNewScopeType] = useState<ScopeType>('DEPARTMENT');
+  const [newScopeId, setNewScopeId] = useState('');
+
+  // Assign Role Modal
+  const [assignModal, setAssignModal] = useState<{ open: boolean; user: ManagedUser | null }>({
+    open: false,
+    user: null,
+  });
+  const [roleCode, setRoleCode] = useState<RoleCode>('FACULTY');
+  const [scopeType, setScopeType] = useState<ScopeType>('DEPARTMENT');
+  const [scopeId, setScopeId] = useState('');
+
+  // Create Delegation Modal
+  const [delegModalOpen, setDelegModalOpen] = useState(false);
+  const [delegateeId, setDelegateeId] = useState('');
+  const [delegPerm, setDelegPerm] = useState('timetable:approve');
+  const [delegScopeType, setDelegScopeType] = useState<ScopeType>('DEPARTMENT');
+  const [delegScopeId, setDelegScopeId] = useState('');
+  const [delegReason, setDelegReason] = useState('');
+  const [delegUntil, setDelegUntil] = useState('');
+
+  // Confirmation modal for destructive / governance actions
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onConfirm: () => void;
+  } | null>(null);
+
+  const onError = (err: unknown) => {
+    toast('Action failed', {
+      description: err instanceof ApiClientError ? err.message : 'Unexpected error',
+      variant: 'error',
+    });
+  };
+
+  const createUser = useMutation({
+    mutationFn: async () =>
+      apiRequest('/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: newEmail,
+          fullName: newName,
+          password: newPassword,
+          initialRole: {
+            roleCode: newRole,
+            scopeType: newScopeType,
+            scopeId: newScopeType === 'INSTITUTE' ? null : newScopeId || null,
+          },
+        }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+      setCreateUserOpen(false);
+      toast('User account created', { variant: 'success' });
+    },
+    onError,
+  });
+
+  const deactivateUser = useMutation({
+    mutationFn: async (id: string) => apiRequest(`/users/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+      setConfirmAction(null);
+      toast('User deactivated', { variant: 'success' });
+    },
+    onError,
+  });
+
+  const assignRole = useMutation({
+    mutationFn: async () =>
+      apiRequest(`/users/${assignModal.user!.id}/roles`, {
+        method: 'POST',
+        body: JSON.stringify({
+          roleCode,
+          scopeType,
+          scopeId: scopeType === 'INSTITUTE' ? null : scopeId || null,
+        }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+      setAssignModal({ open: false, user: null });
+      toast('Scoped role assigned', { variant: 'success' });
+    },
+    onError,
+  });
+
+  const revokeRole = useMutation({
+    mutationFn: async ({ userId, assignmentId }: { userId: string; assignmentId: string }) =>
+      apiRequest(`/users/${userId}/roles/${assignmentId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+      setConfirmAction(null);
+      toast('Role revoked', { variant: 'success' });
+    },
+    onError,
+  });
+
+  const createDelegation = useMutation({
+    mutationFn: async () =>
+      apiRequest('/delegations', {
+        method: 'POST',
+        body: JSON.stringify({
+          delegateeId,
+          permissionCode: delegPerm,
+          scopeType: delegScopeType,
+          scopeId: delegScopeType === 'INSTITUTE' ? null : delegScopeId || null,
+          reason: delegReason || null,
+          validUntil: delegUntil ? new Date(delegUntil).toISOString() : null,
+        }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-delegations'] });
+      setDelegModalOpen(false);
+      toast('Authority delegation granted', { variant: 'success' });
+    },
+    onError,
+  });
+
+  const revokeDelegation = useMutation({
+    mutationFn: async (id: string) => apiRequest(`/delegations/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-delegations'] });
+      setConfirmAction(null);
+      toast('Delegation revoked', { variant: 'success' });
+    },
+    onError,
+  });
+
+  const updateSetting = useMutation({
+    mutationFn: async ({ key, value }: { key: string; value: unknown }) =>
+      apiRequest(`/settings/${encodeURIComponent(key)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ value }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-settings'] });
+      toast('LMS setting updated', { variant: 'success' });
+    },
+    onError,
+  });
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-[24px] font-semibold tracking-[-0.02em] flex items-center gap-2">
+          <ShieldCheck className="h-5 w-5 text-[#0F294A] dark:text-[#38BDF8]" />
+          Users &amp; Settings
+        </h1>
+        <p className="text-sm text-text-secondary mt-0.5">
+          Manage institutional user accounts, academic appointments, acting delegations, and portal settings.
+        </p>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex flex-wrap gap-1.5 border-b border-border pb-2">
+        {[
+          { key: 'users' as const, label: 'Accounts & Appointments', icon: Users },
+          { key: 'delegations' as const, label: 'Acting Delegations', icon: Zap },
+          { key: 'settings' as const, label: 'Portal Settings', icon: Settings },
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.key;
+          return (
+            <button
+              key={item.key}
+              onClick={() => {
+                setTab(item.key);
+                setPage(1);
+                setSearch('');
+              }}
+              className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                active
+                  ? 'bg-[#0F294A] text-white dark:bg-[#38BDF8] dark:text-[#0B1120]'
+                  : 'text-text-secondary hover:bg-canvas-subtle hover:text-text-primary'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* USERS TAB */}
+      {tab === 'users' && (
+        <Card>
+          <CardHeader>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="relative w-full sm:w-72">
+                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-text-muted" />
+                <Input
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search email, name, roll/emp..."
+                  className="pl-8"
+                />
+              </div>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setNewEmail('');
+                  setNewName('');
+                  setNewPassword('Nitt@2026');
+                  setNewRole('FACULTY');
+                  setNewScopeType('DEPARTMENT');
+                  setNewScopeId(allDepts?.[0]?.id ?? '');
+                  setCreateUserOpen(true);
+                }}
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                Create User
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="p-0">
+            {usersQuery.isLoading ? (
+              <TableSkeleton rows={5} cols={4} />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-border bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                      <th className="px-5 py-3">User Identity</th>
+                      <th className="px-5 py-3">Active Scoped Roles</th>
+                      <th className="px-5 py-3">Status</th>
+                      <th className="px-5 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border text-sm">
+                    {usersQuery.data?.data.map((u) => (
+                      <tr key={u.id} className="hover:bg-canvas-subtle/50">
+                        <td className="px-5 py-3">
+                          <div className="font-semibold text-text-primary">{u.fullName}</div>
+                          <div className="font-mono text-xs text-text-muted">{u.email}</div>
+                        </td>
+                        <td className="px-5 py-3">
+                          <div className="flex flex-wrap gap-1.5">
+                            {u.roleAssignments.map((ra) => (
+                              <span
+                                key={ra.id}
+                                className="inline-flex items-center gap-1 rounded-md border border-border bg-canvas px-2 py-0.5 text-xs"
+                              >
+                                <span className="font-semibold">{formatRoleCode(ra.role.code)}</span>
+                                <span className="text-[11px] text-text-muted">
+                                  ({formatScopeType(ra.scopeType)})
+                                </span>
+                                <button
+                                  title="Revoke role"
+                                  className="ml-1 text-text-muted hover:text-[#BE123C]"
+                                  onClick={() =>
+                                    setConfirmAction({
+                                      title: 'Revoke Appointment',
+                                      description: `Revoke ${formatRoleCode(ra.role.code)} (${formatScopeType(ra.scopeType)}) from ${u.email}?`,
+                                      confirmLabel: 'Revoke Role',
+                                      onConfirm: () =>
+                                        revokeRole.mutate({ userId: u.id, assignmentId: ra.id }),
+                                    })
+                                  }
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="px-5 py-3">
+                          <Badge variant={u.isActive ? 'success' : 'danger'}>
+                            {u.isActive ? 'Active' : 'Deactivated'}
+                          </Badge>
+                        </td>
+                        <td className="px-5 py-3 text-right space-x-1.5 whitespace-nowrap">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setRoleCode('FACULTY');
+                              setScopeType('DEPARTMENT');
+                              setScopeId(allDepts?.[0]?.id ?? '');
+                              setAssignModal({ open: true, user: u });
+                            }}
+                          >
+                            <UserCheck className="h-3.5 w-3.5" />
+                            Assign Role
+                          </Button>
+                          {u.isActive && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="text-[#BE123C]"
+                              onClick={() =>
+                                setConfirmAction({
+                                  title: 'Deactivate User Account',
+                                  description: `Deactivate ${u.fullName} (${u.email})? They will immediately lose API and session access.`,
+                                  confirmLabel: 'Deactivate User',
+                                  onConfirm: () => deactivateUser.mutate(u.id),
+                                })
+                              }
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <PaginationBar meta={usersQuery.data?.meta ?? null} onPageChange={setPage} />
+          </CardContent>
+        </Card>
+      )}
+
+      {/* DELEGATIONS TAB */}
+      {tab === 'delegations' && (
+        <Card>
+          <CardHeader>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <CardTitle>Explicit Authority Delegations</CardTitle>
+                <CardDescription>
+                  Time-bound granular permissions granted outside baseline role assignments.
+                </CardDescription>
+              </div>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setDelegateeId(allUsersLookup?.[0]?.id ?? '');
+                  setDelegScopeId(allDepts?.[0]?.id ?? '');
+                  setDelegModalOpen(true);
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Grant Delegation
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="p-0">
+            {delegationsQuery.isLoading ? (
+              <TableSkeleton rows={4} cols={5} />
+            ) : !delegationsQuery.data?.data.length ? (
+              <div className="p-10 text-center text-sm text-text-muted">
+                No explicit authority delegations recorded.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-border bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                      <th className="px-5 py-3">Delegatee</th>
+                      <th className="px-5 py-3">Permission / Scope</th>
+                      <th className="px-5 py-3">Validity</th>
+                      <th className="px-5 py-3">Status</th>
+                      <th className="px-5 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border text-sm">
+                    {delegationsQuery.data.data.map((d) => (
+                      <tr key={d.id} className="h-12 hover:bg-canvas-subtle/50">
+                        <td className="px-5 py-2.5">
+                          <div className="font-medium">{d.delegatee?.fullName}</div>
+                          <div className="font-mono text-xs text-text-muted">
+                            {d.delegatee?.email}
+                          </div>
+                        </td>
+                        <td className="px-5 py-2.5">
+                          <div className="font-mono text-xs font-semibold text-[#1D4ED8] dark:text-[#93C5FD]">
+                            {d.permissionCode}
+                          </div>
+                          <div className="text-[11px] text-text-muted">
+                            {formatScopeType(d.scopeType)} {d.reason ? `· ${d.reason}` : ''}
+                          </div>
+                        </td>
+                        <td className="px-5 py-2.5 font-mono text-xs text-text-secondary">
+                          {d.validUntil ? `Until ${formatTimestamp(d.validUntil)}` : 'Indefinite'}
+                        </td>
+                        <td className="px-5 py-2.5">
+                          <Badge variant={d.isRevoked ? 'danger' : 'info'}>
+                            {d.isRevoked ? 'Revoked' : 'Active'}
+                          </Badge>
+                        </td>
+                        <td className="px-5 py-2.5 text-right">
+                          {!d.isRevoked && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="text-[#BE123C]"
+                              onClick={() =>
+                                setConfirmAction({
+                                  title: 'Revoke Delegation',
+                                  description: `Revoke '${d.permissionCode}' delegation from ${d.delegatee?.email}?`,
+                                  confirmLabel: 'Revoke Delegation',
+                                  onConfirm: () => revokeDelegation.mutate(d.id),
+                                })
+                              }
+                            >
+                              Revoke
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <PaginationBar meta={delegationsQuery.data?.meta ?? null} onPageChange={setPage} />
+          </CardContent>
+        </Card>
+      )}
+
+      {/* SETTINGS TAB */}
+      {tab === 'settings' && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Institutional Portal Settings</CardTitle>
+            <CardDescription>
+              System-wide configuration parameters. All changes are recorded in the activity logs.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="divide-y divide-border p-0">
+            {settingsQuery.isLoading ? (
+              <TableSkeleton rows={4} cols={3} />
+            ) : (
+              settingsQuery.data?.map((setting) => {
+                const friendlyTitles: Record<string, { label: string; hint: string }> = {
+                  hod_timetable_proposal_enabled: {
+                    label: 'Allow HoD Timetable Proposals',
+                    hint: 'When enabled, Heads of Department can draft and submit timetable proposals for their department.',
+                  },
+                  max_material_upload_mb: {
+                    label: 'Max Learning Material Upload Size (MB)',
+                    hint: 'Maximum allowed file size per uploaded material version (5–100 MB).',
+                  },
+                  default_material_retention_days: {
+                    label: 'Default Material Retention Period (Days)',
+                    hint: 'Default retention window in days before archived materials become eligible for cleanup.',
+                  },
+                  academic_notice_banner: {
+                    label: 'Campus Notice Banner (Optional)',
+                    hint: 'Optional institute-wide announcement displayed at the top of every user dashboard.',
+                  },
+                };
+                const metaInfo = friendlyTitles[setting.key];
+                const isBool = typeof setting.value === 'boolean';
+                const isBanner = setting.key === 'academic_notice_banner';
+
+                return (
+                  <div
+                    key={setting.key}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-5 py-4"
+                  >
+                    <div className="max-w-xl">
+                      <div className="text-sm font-semibold text-text-primary">
+                        {metaInfo?.label ?? setting.key}
+                      </div>
+                      <p className="text-xs text-text-secondary mt-0.5">
+                        {metaInfo?.hint ?? setting.description ?? 'Institutional configuration parameter'}
+                      </p>
+                      <p className="text-[11px] font-mono text-text-muted mt-1">
+                        Updated {formatTimestamp(setting.updatedAt)} by{' '}
+                        {setting.updatedBy?.email ?? 'system'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isBool ? (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={Boolean(setting.value)}
+                          onClick={() =>
+                            updateSetting.mutate({ key: setting.key, value: !setting.value })
+                          }
+                          className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                            setting.value
+                              ? 'border-[#0B1F3A] bg-[#0B1F3A] text-white dark:border-[#38BDF8] dark:bg-[#38BDF8] dark:text-[#0B1120]'
+                              : 'border-border bg-canvas text-text-secondary'
+                          }`}
+                        >
+                          <span
+                            className={`h-2.5 w-2.5 rounded-full ${
+                              setting.value ? 'bg-amber-400 dark:bg-[#0B1120]' : 'bg-slate-400'
+                            }`}
+                          />
+                          {setting.value ? 'Enabled' : 'Disabled'}
+                        </button>
+                      ) : isBanner ? (
+                        <SettingTextEditor
+                          initialValue={typeof setting.value === 'string' ? setting.value : ''}
+                          onSave={(val) =>
+                            updateSetting.mutate({ key: setting.key, value: val.trim() })
+                          }
+                        />
+                      ) : (
+                        <SettingNumberEditor
+                          initialValue={String(setting.value)}
+                          min={setting.key === 'max_material_upload_mb' ? 5 : 1}
+                          max={setting.key === 'max_material_upload_mb' ? 100 : 3650}
+                          onSave={(val) =>
+                            updateSetting.mutate({
+                              key: setting.key,
+                              value: Number.isNaN(Number(val)) ? val : Number(val),
+                            })
+                          }
+                        />
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* CREATE USER DIALOG */}
+      <Dialog open={createUserOpen} onOpenChange={setCreateUserOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Create Institutional User Account</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createUser.mutate();
+            }}
+            className="space-y-3.5"
+          >
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Full Name</label>
+              <Input required value={newName} onChange={(e) => setNewName(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Institutional Email</label>
+              <Input
+                type="email"
+                required
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="name@nitt.edu"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Initial Password</label>
+              <Input
+                type="password"
+                required
+                minLength={8}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Initial Role</label>
+                <SelectInput
+                  value={newRole}
+                  onChange={(e) => setNewRole(e.target.value as RoleCode)}
+                >
+                  <option value="STUDENT">Student</option>
+                  <option value="FACULTY">Faculty</option>
+                  <option value="HOD">Head of Department</option>
+                  <option value="DEAN_ACADEMICS">Dean (Academics)</option>
+                  <option value="ADMIN">System Administrator</option>
+                </SelectInput>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Assignment Scope</label>
+                <SelectInput
+                  value={newScopeType}
+                  onChange={(e) => setNewScopeType(e.target.value as ScopeType)}
+                >
+                  <option value="INSTITUTE">Institute</option>
+                  <option value="DEPARTMENT">Department</option>
+                  <option value="COURSE_OFFERING">Course Instructor</option>
+                </SelectInput>
+              </div>
+            </div>
+            {newScopeType !== 'INSTITUTE' && (
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Target Scope</label>
+                <SelectInput value={newScopeId} onChange={(e) => setNewScopeId(e.target.value)}>
+                  {newScopeType === 'DEPARTMENT'
+                    ? allDepts?.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.code} — {d.name}
+                        </option>
+                      ))
+                    : allOfferings?.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.course.code} — {o.course.title} (Sec {o.section})
+                        </option>
+                      ))}
+                </SelectInput>
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setCreateUserOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={createUser.isPending}>
+                {createUser.isPending ? 'Creating...' : 'Create User'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ASSIGN ROLE DIALOG */}
+      <Dialog
+        open={assignModal.open}
+        onOpenChange={(open) => setAssignModal((s) => ({ ...s, open }))}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Assign Role — {assignModal.user?.fullName}</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              assignRole.mutate();
+            }}
+            className="space-y-3.5"
+          >
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Role</label>
+                <SelectInput
+                  value={roleCode}
+                  onChange={(e) => setRoleCode(e.target.value as RoleCode)}
+                >
+                  <option value="STUDENT">Student</option>
+                  <option value="FACULTY">Faculty</option>
+                  <option value="HOD">Head of Department</option>
+                  <option value="DEAN_ACADEMICS">Dean (Academics)</option>
+                  <option value="ADMIN">System Administrator</option>
+                </SelectInput>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Assignment Scope</label>
+                <SelectInput
+                  value={scopeType}
+                  onChange={(e) => setScopeType(e.target.value as ScopeType)}
+                >
+                  <option value="INSTITUTE">Institute</option>
+                  <option value="DEPARTMENT">Department</option>
+                  <option value="COURSE_OFFERING">Course Instructor</option>
+                </SelectInput>
+              </div>
+            </div>
+            {scopeType !== 'INSTITUTE' && (
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Scope Target</label>
+                <SelectInput value={scopeId} onChange={(e) => setScopeId(e.target.value)}>
+                  {scopeType === 'DEPARTMENT'
+                    ? allDepts?.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.code} — {d.name}
+                        </option>
+                      ))
+                    : allOfferings?.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.course.code} — {o.course.title} (Sec {o.section})
+                        </option>
+                      ))}
+                </SelectInput>
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setAssignModal({ open: false, user: null })}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={assignRole.isPending}>
+                Assign Scoped Role
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* DELEGATION MODAL */}
+      <Dialog open={delegModalOpen} onOpenChange={setDelegModalOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Grant Explicit Authority Delegation</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createDelegation.mutate();
+            }}
+            className="space-y-3.5"
+          >
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Delegatee</label>
+              <SelectInput
+                value={delegateeId}
+                onChange={(e) => setDelegateeId(e.target.value)}
+                required
+              >
+                {allUsersLookup?.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.fullName} ({u.email})
+                  </option>
+                ))}
+              </SelectInput>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Permission Code</label>
+              <Input
+                required
+                value={delegPerm}
+                onChange={(e) => setDelegPerm(e.target.value)}
+                placeholder="timetable:approve"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Assignment Scope</label>
+                <SelectInput
+                  value={delegScopeType}
+                  onChange={(e) => setDelegScopeType(e.target.value as ScopeType)}
+                >
+                  <option value="DEPARTMENT">Department</option>
+                  <option value="INSTITUTE">Institute</option>
+                  <option value="COURSE_OFFERING">Course Instructor</option>
+                </SelectInput>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Valid Until (Optional)</label>
+                <Input
+                  type="datetime-local"
+                  value={delegUntil}
+                  onChange={(e) => setDelegUntil(e.target.value)}
+                />
+              </div>
+            </div>
+            {delegScopeType !== 'INSTITUTE' && (
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Target Scope</label>
+                <SelectInput
+                  value={delegScopeId}
+                  onChange={(e) => setDelegScopeId(e.target.value)}
+                >
+                  {delegScopeType === 'DEPARTMENT'
+                    ? allDepts?.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.code} — {d.name}
+                        </option>
+                      ))
+                    : allOfferings?.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.course.code} — {o.course.title} (Sec {o.section})
+                        </option>
+                      ))}
+                </SelectInput>
+              </div>
+            )}
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Reason / Office Order Ref</label>
+              <Input
+                value={delegReason}
+                onChange={(e) => setDelegReason(e.target.value)}
+                placeholder="Acting HoD during official leave"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setDelegModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={createDelegation.isPending}>
+                Grant Delegation
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {confirmAction && (
+        <ConfirmModal
+          open={true}
+          onOpenChange={(open) => !open && setConfirmAction(null)}
+          title={confirmAction.title}
+          description={confirmAction.description}
+          confirmLabel={confirmAction.confirmLabel}
+          isLoading={
+            deactivateUser.isPending || revokeRole.isPending || revokeDelegation.isPending
+          }
+          onConfirm={confirmAction.onConfirm}
+        />
+      )}
+    </div>
+  );
+}
+
+function SettingNumberEditor({
+  initialValue,
+  min,
+  max,
+  onSave,
+}: {
+  initialValue: string;
+  min?: number;
+  max?: number;
+  onSave: (val: string) => void;
+}) {
+  const [val, setVal] = useState(initialValue);
+  return (
+    <div className="flex items-center gap-2">
+      <Input
+        type="number"
+        min={min}
+        max={max}
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        className="w-24 font-mono text-right"
+      />
+      <Button size="sm" variant="outline" onClick={() => onSave(val)}>
+        Save
+      </Button>
+    </div>
+  );
+}
+
+function SettingTextEditor({
+  initialValue,
+  onSave,
+}: {
+  initialValue: string;
+  onSave: (val: string) => void;
+}) {
+  const [val, setVal] = useState(initialValue);
+  return (
+    <div className="flex items-center gap-2">
+      <Input
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        placeholder="Leave blank to hide notice..."
+        className="w-64 sm:w-72"
+      />
+      <Button size="sm" variant="outline" onClick={() => onSave(val)}>
+        Save
+      </Button>
+    </div>
+  );
+}

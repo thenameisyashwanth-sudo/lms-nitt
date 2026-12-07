@@ -1,0 +1,517 @@
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { app } from '../src/app.js';
+import { prisma } from '../src/lib/prisma.js';
+
+interface LoginState {
+  token: string;
+  userId: string;
+}
+
+async function loginAs(email: string, password = 'Nitt@2026'): Promise<LoginState> {
+  const res = await request(app).post('/api/v1/auth/login').send({ email, password });
+  expect(res.status).toBe(200);
+  return {
+    token: res.body.data.accessToken,
+    userId: res.body.data.user.id,
+  };
+}
+
+describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine', () => {
+  let admin: LoginState;
+  let dean: LoginState;
+  let hodCse: LoginState;
+  let facultyCse: LoginState;
+  let studentCse: LoginState;
+
+  let cseDeptId: string;
+  let odd2026SemId: string;
+  let cs301OfferingId: string;
+  let cs302OfferingId: string;
+  let cs303OfferingId: string;
+  let hodFacultyId: string;
+  let cseFacultyId: string;
+  let orionG1Id: string;
+  let lhc101Id: string;
+  let lhc102Id: string;
+  let publishedCseDraftId: string;
+
+  const createdDraftIds: string[] = [];
+  const createdChangeRequestIds: string[] = [];
+
+  beforeAll(async () => {
+    admin = await loginAs('admin@nitt.edu');
+    dean = await loginAs('dean.acad@nitt.edu');
+    hodCse = await loginAs('hod.cse@nitt.edu');
+    facultyCse = await loginAs('faculty.cse@nitt.edu');
+    studentCse = await loginAs('student.cse@nitt.edu');
+
+    const [
+      cseDept,
+      odd2026,
+      cs301Off,
+      cs302Off,
+      cs303Off,
+      hodFac,
+      cseFac,
+      orionG1,
+      lhc101,
+      lhc102,
+      pubDraft,
+    ] = await Promise.all([
+      prisma.department.findUniqueOrThrow({ where: { code: 'CSE' } }),
+      prisma.semester.findFirstOrThrow({ where: { isActive: true } }),
+      prisma.courseOffering.findFirstOrThrow({ where: { course: { code: 'CS301' } } }),
+      prisma.courseOffering.findFirstOrThrow({ where: { course: { code: 'CS302' } } }),
+      prisma.courseOffering.findFirstOrThrow({ where: { course: { code: 'CS303' } } }),
+      prisma.facultyProfile.findUniqueOrThrow({ where: { userId: hodCse.userId } }),
+      prisma.facultyProfile.findUniqueOrThrow({ where: { userId: facultyCse.userId } }),
+      prisma.room.findUniqueOrThrow({ where: { code: 'ORION-G1' } }),
+      prisma.room.findUniqueOrThrow({ where: { code: 'LHC-101' } }),
+      prisma.room.findUniqueOrThrow({ where: { code: 'LHC-102' } }),
+      prisma.timetableDraft.findFirstOrThrow({
+        where: { status: 'PUBLISHED', department: { code: 'CSE' } },
+      }),
+    ]);
+
+    cseDeptId = cseDept.id;
+    odd2026SemId = odd2026.id;
+    cs301OfferingId = cs301Off.id;
+    cs302OfferingId = cs302Off.id;
+    cs303OfferingId = cs303Off.id;
+    hodFacultyId = hodFac.id;
+    cseFacultyId = cseFac.id;
+    orionG1Id = orionG1.id;
+    lhc101Id = lhc101.id;
+    lhc102Id = lhc102.id;
+    publishedCseDraftId = pubDraft.id;
+  });
+
+  afterAll(async () => {
+    // Restore hod_timetable_proposal_enabled = true
+    await request(app)
+      .patch('/api/v1/settings/hod_timetable_proposal_enabled')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ value: true });
+
+    if (createdChangeRequestIds.length > 0) {
+      await prisma.timetableChangeRequest.deleteMany({
+        where: { id: { in: createdChangeRequestIds } },
+      });
+    }
+    if (createdDraftIds.length > 0) {
+      await prisma.notification.deleteMany({
+        where: { entityType: 'TimetableDraft', entityId: { in: createdDraftIds } },
+      });
+      await prisma.timetableDraft.deleteMany({
+        where: { id: { in: createdDraftIds } },
+      });
+    }
+    await prisma.$disconnect();
+  });
+
+  it('1. Conflict engine detects ROOM_CLASH, FACULTY_CLASH, and BATCH_CLASH, and blocks POST /submit (409) until resolved', async () => {
+    const createRes = await request(app)
+      .post('/api/v1/timetables/drafts')
+      .set('Authorization', `Bearer ${dean.token}`)
+      .send({
+        semesterId: odd2026SemId,
+        departmentId: cseDeptId,
+        title: 'Conflict Verification Draft',
+      });
+    expect(createRes.status).toBe(201);
+    const draftId = createRes.body.data.id as string;
+    createdDraftIds.push(draftId);
+
+    // Base entry on Saturday 08:30-09:20
+    const baseEntryRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/entries`)
+      .set('Authorization', `Bearer ${dean.token}`)
+      .send({
+        courseOfferingId: cs301OfferingId,
+        facultyId: hodFacultyId,
+        roomId: orionG1Id,
+        dayOfWeek: 6,
+        startTime: '08:30',
+        endTime: '09:20',
+        slotLabel: 'Slot A',
+      });
+    expect(baseEntryRes.status).toBe(201);
+    expect(baseEntryRes.body.data.conflicts).toHaveLength(0);
+
+    // Trigger ROOM_CLASH (same room orionG1, diff faculty cseFaculty, diff batch cs303)
+    const roomClashRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/entries`)
+      .set('Authorization', `Bearer ${dean.token}`)
+      .send({
+        courseOfferingId: cs303OfferingId,
+        facultyId: cseFacultyId,
+        roomId: orionG1Id,
+        dayOfWeek: 6,
+        startTime: '08:45',
+        endTime: '09:30',
+      });
+    expect(roomClashRes.status).toBe(201);
+    const roomConflictTypes = (roomClashRes.body.data.conflicts as Array<{ conflictType: string }>).map(
+      (c) => c.conflictType
+    );
+    expect(roomConflictTypes).toContain('ROOM_CLASH');
+    const roomClashEntryId = roomClashRes.body.data.entry.id as string;
+
+    // Trigger FACULTY_CLASH (same hodFaculty, diff room lhc101, diff batch cs303)
+    const facClashRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/entries`)
+      .set('Authorization', `Bearer ${dean.token}`)
+      .send({
+        courseOfferingId: cs303OfferingId,
+        facultyId: hodFacultyId,
+        roomId: lhc101Id,
+        dayOfWeek: 6,
+        startTime: '08:30',
+        endTime: '09:20',
+      });
+    expect(facClashRes.status).toBe(201);
+    const facConflictTypes = (facClashRes.body.data.conflicts as Array<{ conflictType: string }>).map(
+      (c) => c.conflictType
+    );
+    expect(facConflictTypes).toContain('FACULTY_CLASH');
+    const facClashEntryId = facClashRes.body.data.entry.id as string;
+
+    // Trigger BATCH_CLASH (same B.Tech CSE Sem V batch via cs302Offering, diff room lhc102, diff faculty cseFaculty)
+    const batchClashRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/entries`)
+      .set('Authorization', `Bearer ${dean.token}`)
+      .send({
+        courseOfferingId: cs302OfferingId,
+        facultyId: cseFacultyId,
+        roomId: lhc102Id,
+        dayOfWeek: 6,
+        startTime: '08:30',
+        endTime: '09:20',
+      });
+    expect(batchClashRes.status).toBe(201);
+    const batchConflictTypes = (batchClashRes.body.data.conflicts as Array<{ conflictType: string }>).map(
+      (c) => c.conflictType
+    );
+    expect(batchConflictTypes).toContain('BATCH_CLASH');
+    const batchClashEntryId = batchClashRes.body.data.entry.id as string;
+
+    // Hard Guardrail: Submit MUST fail with 409 while conflicts remain
+    const blockedSubmit = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/submit`)
+      .set('Authorization', `Bearer ${dean.token}`);
+    expect(blockedSubmit.status).toBe(409);
+
+    // Resolve all 3 clashing entries by moving or deleting them
+    await request(app)
+      .delete(`/api/v1/timetables/drafts/${draftId}/entries/${roomClashEntryId}`)
+      .set('Authorization', `Bearer ${dean.token}`);
+    await request(app)
+      .delete(`/api/v1/timetables/drafts/${draftId}/entries/${facClashEntryId}`)
+      .set('Authorization', `Bearer ${dean.token}`);
+    const cleanPatch = await request(app)
+      .patch(`/api/v1/timetables/drafts/${draftId}/entries/${batchClashEntryId}`)
+      .set('Authorization', `Bearer ${dean.token}`)
+      .send({ startTime: '10:30', endTime: '11:20', slotLabel: 'Slot C' });
+    expect(cleanPatch.status).toBe(200);
+    expect(cleanPatch.body.data.conflicts).toHaveLength(0);
+
+    // Submit now succeeds
+    const okSubmit = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/submit`)
+      .set('Authorization', `Bearer ${dean.token}`);
+    expect(okSubmit.status).toBe(200);
+    expect(okSubmit.body.data.status).toBe('SUBMITTED');
+  });
+
+  it('2. HOD can create/edit CSE proposal when hod_timetable_proposal_enabled = true, and receives 403 when disabled', async () => {
+    const createRes = await request(app)
+      .post('/api/v1/timetables/drafts')
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({
+        semesterId: odd2026SemId,
+        departmentId: cseDeptId,
+        title: 'HoD CSE Proposal Test',
+      });
+    expect(createRes.status).toBe(201);
+    expect(createRes.body.data.isDepartmentProposal).toBe(true);
+    const propId = createRes.body.data.id as string;
+    createdDraftIds.push(propId);
+
+    const addEntryRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${propId}/entries`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({
+        courseOfferingId: cs303OfferingId,
+        facultyId: cseFacultyId,
+        roomId: lhc102Id,
+        dayOfWeek: 6,
+        startTime: '13:30',
+        endTime: '14:20',
+        slotLabel: 'Slot E',
+      });
+    expect(addEntryRes.status).toBe(201);
+
+    // Admin disables hod_timetable_proposal_enabled
+    const disableRes = await request(app)
+      .patch('/api/v1/settings/hod_timetable_proposal_enabled')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ value: false });
+    expect(disableRes.status).toBe(200);
+
+    const blockedCreate = await request(app)
+      .post('/api/v1/timetables/drafts')
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({
+        semesterId: odd2026SemId,
+        departmentId: cseDeptId,
+        title: 'Blocked HoD Proposal',
+      });
+    expect(blockedCreate.status).toBe(403);
+
+    const blockedEdit = await request(app)
+      .post(`/api/v1/timetables/drafts/${propId}/entries`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({
+        courseOfferingId: cs303OfferingId,
+        facultyId: cseFacultyId,
+        roomId: lhc102Id,
+        dayOfWeek: 6,
+        startTime: '14:20',
+        endTime: '15:10',
+      });
+    expect(blockedEdit.status).toBe(403);
+
+    // Restore setting to true
+    await request(app)
+      .patch('/api/v1/settings/hod_timetable_proposal_enabled')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ value: true });
+  });
+
+  it('3. DEAN_ACADEMICS gets 403 approving without formal delegation; HOD approves (HOD_APPROVED) and gets 403 on publish', async () => {
+    const createRes = await request(app)
+      .post('/api/v1/timetables/drafts')
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({
+        semesterId: odd2026SemId,
+        departmentId: cseDeptId,
+        title: 'Approval & Publication Boundary Test',
+      });
+    expect(createRes.status).toBe(201);
+    const draftId = createRes.body.data.id as string;
+    createdDraftIds.push(draftId);
+
+    const entryRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/entries`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({
+        courseOfferingId: cs303OfferingId,
+        facultyId: cseFacultyId,
+        roomId: lhc102Id,
+        dayOfWeek: 6,
+        startTime: '15:20',
+        endTime: '16:10',
+        slotLabel: 'Slot G',
+      });
+    expect(entryRes.status).toBe(201);
+
+    const subRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/submit`)
+      .set('Authorization', `Bearer ${hodCse.token}`);
+    expect(subRes.status).toBe(200);
+
+    // Dean CANNOT approve without formal timetable.approve delegation
+    const deanApproveRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/review`)
+      .set('Authorization', `Bearer ${dean.token}`)
+      .send({ decision: 'APPROVE', note: 'Attempt without delegation' });
+    expect(deanApproveRes.status).toBe(403);
+
+    // HoD CSE CAN approve CSE draft
+    const hodApproveRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/review`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({ decision: 'APPROVE', note: 'Approved by HoD CSE' });
+    expect(hodApproveRes.status).toBe(200);
+    expect(hodApproveRes.body.data.status).toBe('HOD_APPROVED');
+
+    // HoD CSE CANNOT publish (403 - DEAN_ACADEMICS only)
+    const hodPublishRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/publish`)
+      .set('Authorization', `Bearer ${hodCse.token}`);
+    expect(hodPublishRes.status).toBe(403);
+  });
+
+  it('4. DEAN_ACADEMICS publishes HOD_APPROVED timetable (creates notifications + audit log) and withdraws it; HOD gets 403 on withdraw', async () => {
+    const createRes = await request(app)
+      .post('/api/v1/timetables/drafts')
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({
+        semesterId: odd2026SemId,
+        departmentId: cseDeptId,
+        title: 'Publish & Withdraw Lifecycle Test',
+      });
+    expect(createRes.status).toBe(201);
+    const draftId = createRes.body.data.id as string;
+    createdDraftIds.push(draftId);
+
+    await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/entries`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({
+        courseOfferingId: cs301OfferingId,
+        facultyId: hodFacultyId,
+        roomId: lhc102Id,
+        dayOfWeek: 6,
+        startTime: '16:10',
+        endTime: '17:00',
+        slotLabel: 'Slot H',
+      });
+
+    await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/submit`)
+      .set('Authorization', `Bearer ${hodCse.token}`);
+
+    await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/review`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({ decision: 'APPROVE' });
+
+    // Dean publishes
+    const pubRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/publish`)
+      .set('Authorization', `Bearer ${dean.token}`);
+    expect(pubRes.status).toBe(200);
+    expect(pubRes.body.data.status).toBe('PUBLISHED');
+
+    const [notifs, pubAudit] = await Promise.all([
+      prisma.notification.findMany({
+        where: { entityType: 'TimetableDraft', entityId: draftId },
+      }),
+      prisma.auditLog.findFirst({
+        where: { action: 'PUBLISH_TIMETABLE', entityId: draftId },
+      }),
+    ]);
+    expect(notifs.length).toBeGreaterThan(0);
+    expect(pubAudit).not.toBeNull();
+
+    // HoD gets 403 on withdraw
+    const hodWithdrawRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/withdraw`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({ reason: 'Unauthorized attempt' });
+    expect(hodWithdrawRes.status).toBe(403);
+
+    // Dean withdraws with mandatory reason
+    const deanWithdrawRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/withdraw`)
+      .set('Authorization', `Bearer ${dean.token}`)
+      .send({ reason: 'Superseded by revised academic calendar' });
+    expect(deanWithdrawRes.status).toBe(200);
+    expect(deanWithdrawRes.body.data.status).toBe('WITHDRAWN');
+  });
+
+  it('5. STUDENT sees only enrolled published slots, exports CSV and .ics, submits change request, and gets 403 on reviewing requests or viewing drafts', async () => {
+    const pubRes = await request(app)
+      .get('/api/v1/timetables/published')
+      .set('Authorization', `Bearer ${studentCse.token}`);
+    expect(pubRes.status).toBe(200);
+    const entries = pubRes.body.data.entries as Array<{
+      courseOfferingId: string;
+      courseOffering: { course: { code: string } };
+    }>;
+    expect(entries.length).toBeGreaterThan(0);
+    for (const e of entries) {
+      expect([cs301OfferingId, cs302OfferingId]).toContain(e.courseOfferingId);
+    }
+
+    // Export CSV
+    const csvRes = await request(app)
+      .get('/api/v1/timetables/export?format=csv')
+      .set('Authorization', `Bearer ${studentCse.token}`);
+    expect(csvRes.status).toBe(200);
+    expect(csvRes.headers['content-type']).toContain('text/csv');
+    expect(csvRes.text).toContain('Course Code');
+    expect(csvRes.text).toContain('CS301');
+
+    // Export ICS
+    const icsRes = await request(app)
+      .get('/api/v1/timetables/export?format=ics')
+      .set('Authorization', `Bearer ${studentCse.token}`);
+    expect(icsRes.status).toBe(200);
+    expect(icsRes.headers['content-type']).toContain('text/calendar');
+    expect(icsRes.text).toContain('BEGIN:VCALENDAR');
+    expect(icsRes.text).toContain('RRULE:FREQ=WEEKLY');
+
+    // Submit change request
+    const reqRes = await request(app)
+      .post('/api/v1/timetables/change-requests')
+      .set('Authorization', `Bearer ${studentCse.token}`)
+      .send({
+        draftId: publishedCseDraftId,
+        reason: 'Requesting tutorial slot gap before CS302 lab.',
+        proposedDetails: 'Move Friday Slot F to Slot E',
+      });
+    expect(reqRes.status).toBe(201);
+    const changeReqId = reqRes.body.data.id as string;
+    createdChangeRequestIds.push(changeReqId);
+
+    // Student gets 403 reviewing change request & viewing drafts
+    const reviewRes = await request(app)
+      .patch(`/api/v1/timetables/change-requests/${changeReqId}`)
+      .set('Authorization', `Bearer ${studentCse.token}`)
+      .send({ status: 'APPROVED' });
+    expect(reviewRes.status).toBe(403);
+
+    const draftsRes = await request(app)
+      .get('/api/v1/timetables/drafts')
+      .set('Authorization', `Bearer ${studentCse.token}`);
+    expect(draftsRes.status).toBe(403);
+  });
+
+  it('6. ADMIN gets 403 on creating, editing, publishing, withdrawing timetables, and creating change requests', async () => {
+    const createRes = await request(app)
+      .post('/api/v1/timetables/drafts')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        semesterId: odd2026SemId,
+        departmentId: cseDeptId,
+        title: 'Admin Attempt Draft',
+      });
+    expect(createRes.status).toBe(403);
+
+    const editRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${publishedCseDraftId}/entries`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        courseOfferingId: cs301OfferingId,
+        facultyId: hodFacultyId,
+        roomId: orionG1Id,
+        dayOfWeek: 6,
+        startTime: '08:30',
+        endTime: '09:20',
+      });
+    expect(editRes.status).toBe(403);
+
+    const publishRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${publishedCseDraftId}/publish`)
+      .set('Authorization', `Bearer ${admin.token}`);
+    expect(publishRes.status).toBe(403);
+
+    const withdrawRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${publishedCseDraftId}/withdraw`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ reason: 'Admin attempt' });
+    expect(withdrawRes.status).toBe(403);
+
+    const changeReqRes = await request(app)
+      .post('/api/v1/timetables/change-requests')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        draftId: publishedCseDraftId,
+        reason: 'Admin change request attempt',
+      });
+    expect(changeReqRes.status).toBe(403);
+  });
+});
