@@ -132,23 +132,23 @@ export function ProfilePage() {
               <CardContent className="space-y-2.5 text-sm">
                 {user.studentProfile && (
                   <>
-                    <div className="flex justify-between py-1 border-b border-border">
-                      <span className="text-text-muted">Roll Number</span>
-                      <span className="tabular-nums font-semibold">
+                    <div className="flex items-start justify-between gap-6 py-2 border-b border-border">
+                      <span className="text-text-muted shrink-0">Roll Number</span>
+                      <span className="tabular-nums font-semibold text-right">
                         {user.studentProfile.rollNumber}
                       </span>
                     </div>
-                    <div className="flex justify-between py-1 border-b border-border">
-                      <span className="text-text-muted">Programme</span>
-                      <span className="font-medium">{user.programme?.name}</span>
+                    <div className="flex items-start justify-between gap-6 py-2 border-b border-border">
+                      <span className="text-text-muted shrink-0">Programme</span>
+                      <span className="font-medium text-right">{user.programme?.name}</span>
                     </div>
-                    <div className="flex justify-between py-1 border-b border-border">
-                      <span className="text-text-muted">Department</span>
-                      <span className="font-medium">{user.department?.name}</span>
+                    <div className="flex items-start justify-between gap-6 py-2 border-b border-border">
+                      <span className="text-text-muted shrink-0">Department</span>
+                      <span className="font-medium text-right">{user.department?.name}</span>
                     </div>
-                    <div className="flex justify-between py-1">
-                      <span className="text-text-muted">Admission / Semester</span>
-                      <span className="font-mono">
+                    <div className="flex items-start justify-between gap-6 py-2">
+                      <span className="text-text-muted shrink-0">Admission / Semester</span>
+                      <span className="font-mono text-right">
                         {user.studentProfile.admissionYear} · Sem {user.studentProfile.currentSemester} (Sec{' '}
                         {user.studentProfile.section})
                       </span>
@@ -158,19 +158,21 @@ export function ProfilePage() {
 
                 {user.facultyProfile && (
                   <>
-                    <div className="flex justify-between py-1 border-b border-border">
-                      <span className="text-text-muted">Employee Code</span>
-                      <span className="tabular-nums font-semibold">
+                    <div className="flex items-start justify-between gap-6 py-2 border-b border-border">
+                      <span className="text-text-muted shrink-0">Employee Code</span>
+                      <span className="tabular-nums font-semibold text-right">
                         {user.facultyProfile.employeeCode}
                       </span>
                     </div>
-                    <div className="flex justify-between py-1 border-b border-border">
-                      <span className="text-text-muted">Designation</span>
-                      <span className="font-medium">{user.facultyProfile.designation}</span>
+                    <div className="flex items-start justify-between gap-6 py-2 border-b border-border">
+                      <span className="text-text-muted shrink-0">Designation</span>
+                      <span className="font-medium text-right">
+                        {user.facultyProfile.designation}
+                      </span>
                     </div>
-                    <div className="flex justify-between py-1">
-                      <span className="text-text-muted">Department</span>
-                      <span className="font-medium">{user.department?.name}</span>
+                    <div className="flex items-start justify-between gap-6 py-2">
+                      <span className="text-text-muted shrink-0">Department</span>
+                      <span className="font-medium text-right">{user.department?.name}</span>
                     </div>
                   </>
                 )}
