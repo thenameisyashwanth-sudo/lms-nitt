@@ -144,7 +144,14 @@ router.get(
         }),
       ]);
 
-      sendSuccess(res, items, 200, buildPaginationMeta(page, limit, total));
+      const visibleItems = items.map((item) => {
+        if (!hasSystem || item.module !== 'ASSESSMENT') return item;
+        const departmentAccess = hasDepartment && (authorizedDeptScope === 'INSTITUTE' ||
+          (item.departmentId !== null && authorizedDeptScope.includes(item.departmentId)));
+        if (hasAcademic || departmentAccess || (hasOwn && item.actorId === auth.user.id)) return item;
+        return { ...item, oldValue: null, newValue: null };
+      });
+      sendSuccess(res, visibleItems, 200, buildPaginationMeta(page, limit, total));
     } catch (err) {
       next(err);
     }

@@ -302,6 +302,45 @@ describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline &
     expect(deltaAudit).not.toBeNull();
     expect((deltaAudit?.oldValue as { marksObtained?: number })?.marksObtained).toBe(7.5);
     expect((deltaAudit?.newValue as { marksObtained?: number })?.marksObtained).toBe(9);
+
+    for (const reviewer of [admin, dean]) {
+      const audit = await request(app).get('/api/v1/audit-logs')
+        .query({ action: 'EXECUTE_MARK_CORRECTION', search: markRow.id })
+        .set('Authorization', `Bearer ${reviewer.token}`);
+      expect(audit.status).toBe(200);
+      const entry = audit.body.data.find((row: { id: string }) => row.id === deltaAudit!.id);
+      expect(entry.actor.id).toBe(dean.userId);
+      if (reviewer === admin) {
+        expect(entry.oldValue).toBeNull();
+        expect(entry.newValue).toBeNull();
+      } else {
+        expect(entry.oldValue.marksObtained).toBe(7.5);
+        expect(entry.newValue.marksObtained).toBe(9);
+      }
+    }
+
+    const second = await request(app).post('/api/v1/assessments/corrections')
+      .set('Authorization', `Bearer ${studentCse.token}`)
+      .send({ studentMarkId: markRow.id, requestedMarks: 8, reason: 'Verify the revised total.' });
+    expect(second.status).toBe(201);
+    const secondId = second.body.data.id;
+    createdCorrectionIds.push(secondId);
+    const decisions = await Promise.all(['APPROVE', 'REJECT'].map(decision =>
+      request(app).patch(`/api/v1/assessments/corrections/${secondId}/decide`)
+        .set('Authorization', `Bearer ${dean.token}`).send({ decision, note: 'Checked the revised total.' })
+    ));
+    expect(decisions.map(r => r.status).sort()).toEqual([200, 409]);
+    const approved = decisions[0].status === 200;
+    const finalRequest = await prisma.markCorrectionRequest.findUniqueOrThrow({ where: { id: secondId } });
+    const finalMark = await prisma.studentMark.findUniqueOrThrow({ where: { id: markRow.id } });
+    expect(finalRequest.status).toBe(approved ? 'APPROVED' : 'REJECTED');
+    expect(Number(finalMark.marksObtained)).toBe(approved ? 8 : 9);
+    const decisionLogs = await prisma.auditLog.findMany({ where: { OR: [
+      { entityId: secondId, action: 'REJECT_MARK_CORRECTION' },
+      { entityId: markRow.id, action: 'EXECUTE_MARK_CORRECTION', newValue: { path: ['correctionRequestId'], equals: secondId } },
+    ] } });
+    expect(decisionLogs.map(row => row.action)).toEqual([approved ? 'EXECUTE_MARK_CORRECTION' : 'REJECT_MARK_CORRECTION']);
+
   });
 
   it('5. ADMIN gets 403 on viewing/entering/approving/publishing/correcting marks, and /export returns technical aggregates ONLY', async () => {

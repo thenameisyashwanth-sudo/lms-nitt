@@ -79,30 +79,29 @@ export function ReportsPage() {
             </div>
           </div>
         </div>
-        <div className="text-right text-[11px] font-mono text-slate-600">
+        <div className="text-right text-[11px] tabular-nums text-slate-600">
           Generated: {formatTimestamp(report?.generatedAt)}
         </div>
       </div>
 
       {/* Screen Header */}
-      <div className="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="report-heading no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-[24px] font-semibold tracking-[-0.02em] flex items-center gap-2">
-              <FileBarChart2 className="h-5 w-5 text-[#0F294A] dark:text-[#38BDF8]" />
+            <h1 className="workspace-title flex items-center gap-2">
               Reports &amp; Exports
             </h1>
             {report && <Badge variant="navy">{scopeBadgeText}</Badge>}
           </div>
           <p className="text-sm text-text-secondary mt-0.5">
-            Scoped institutional operational metrics, official CSV exports, and export history.
+            View the report for your office, download a CSV, or print a copy.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button
             onClick={handleExportCsv}
-            className="bg-[#0B1F3A] hover:bg-[#132F57] text-white"
+            className="bg-[#174650] hover:bg-[#103841] text-white"
           >
             <FileSpreadsheet className="h-4 w-4" />
             Export CSV
@@ -123,12 +122,12 @@ export function ReportsPage() {
       ) : report.scopeMode === 'SYSTEM' && report.technicalSummary ? (
         /* ADMIN SYSTEM OPERATIONS VIEW */
         <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="metric-strip grid grid-cols-2 lg:grid-cols-4">
             <Card className="border-l-4 border-l-[#0F294A]">
               <CardContent className="p-4 flex items-center justify-between">
                 <div>
                   <p className="text-xs text-text-muted">Active / Total Accounts</p>
-                  <p className="mt-1 text-2xl font-semibold font-mono tabular-nums">
+                  <p className="mt-1 text-2xl font-semibold tabular-nums">
                     {report.technicalSummary.activeUsers}{' '}
                     <span className="text-sm text-text-muted">
                       / {report.technicalSummary.totalUsers}
@@ -142,7 +141,7 @@ export function ReportsPage() {
               <CardContent className="p-4 flex items-center justify-between">
                 <div>
                   <p className="text-xs text-text-muted">Active Delegations</p>
-                  <p className="mt-1 text-2xl font-semibold font-mono tabular-nums">
+                  <p className="mt-1 text-2xl font-semibold tabular-nums">
                     {report.technicalSummary.activeDelegations}
                   </p>
                 </div>
@@ -153,7 +152,7 @@ export function ReportsPage() {
               <CardContent className="p-4 flex items-center justify-between">
                 <div>
                   <p className="text-xs text-text-muted">Materials Storage</p>
-                  <p className="mt-1 text-2xl font-semibold font-mono tabular-nums">
+                  <p className="mt-1 text-2xl font-semibold tabular-nums">
                     {report.technicalSummary.storageUsedMb} MB
                   </p>
                   <p className="text-[11px] text-text-muted">
@@ -168,7 +167,7 @@ export function ReportsPage() {
               <CardContent className="p-4 flex items-center justify-between">
                 <div>
                   <p className="text-xs text-text-muted">Audit Log Events</p>
-                  <p className="mt-1 text-2xl font-semibold font-mono tabular-nums">
+                  <p className="mt-1 text-2xl font-semibold tabular-nums">
                     {report.technicalSummary.totalAuditEvents}
                   </p>
                   <p className="text-[11px] text-text-muted">
@@ -199,7 +198,7 @@ export function ReportsPage() {
                       {(report.usersByRole ?? []).map((r) => (
                         <tr key={r.roleCode} className="h-11">
                           <td className="px-4 font-medium">{r.roleName}</td>
-                          <td className="px-4 text-right font-mono tabular-nums">
+                          <td className="px-4 text-right tabular-nums">
                             {r.activeAssignments}
                           </td>
                         </tr>
@@ -228,7 +227,7 @@ export function ReportsPage() {
                       {(report.auditByModule ?? []).map((m) => (
                         <tr key={m.module} className="h-11">
                           <td className="px-4 font-medium">{formatAuditModule(m.module)}</td>
-                          <td className="px-4 text-right font-mono tabular-nums">
+                          <td className="px-4 text-right tabular-nums">
                             {m.eventCount}
                           </td>
                         </tr>
@@ -244,11 +243,11 @@ export function ReportsPage() {
         /* HOD DEPARTMENT / DEAN INSTITUTE REPORT VIEW */
         report.totals && (
           <div className="space-y-6">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="metric-strip grid grid-cols-2 lg:grid-cols-4">
               <Card className="border-l-4 border-l-[#0F294A]">
                 <CardContent className="p-4">
                   <p className="text-xs text-text-muted">Courses &amp; Enrolments</p>
-                  <p className="mt-1 text-2xl font-semibold font-mono tabular-nums">
+                  <p className="mt-1 text-2xl font-semibold tabular-nums">
                     {report.totals.coursesCount}{' '}
                     <span className="text-sm text-text-muted">
                       / {report.totals.enrolmentsCount}
@@ -262,7 +261,7 @@ export function ReportsPage() {
               <Card className="border-l-4 border-l-[#047857]">
                 <CardContent className="p-4">
                   <p className="text-xs text-text-muted">Timetables</p>
-                  <p className="mt-1 text-2xl font-semibold font-mono tabular-nums">
+                  <p className="mt-1 text-2xl font-semibold tabular-nums">
                     {report.totals.publishedTimetables}{' '}
                     <span className="text-sm text-text-muted">Published</span>
                   </p>
@@ -274,7 +273,7 @@ export function ReportsPage() {
               <Card className="border-l-4 border-l-[#B45309]">
                 <CardContent className="p-4">
                   <p className="text-xs text-text-muted">Assessments &amp; Corrections</p>
-                  <p className="mt-1 text-2xl font-semibold font-mono tabular-nums">
+                  <p className="mt-1 text-2xl font-semibold tabular-nums">
                     {report.totals.publishedMarks}{' '}
                     <span className="text-sm text-text-muted">
                       / {report.totals.totalMarks} marks
@@ -289,7 +288,7 @@ export function ReportsPage() {
               <Card className="border-l-4 border-l-[#1D4ED8]">
                 <CardContent className="p-4">
                   <p className="text-xs text-text-muted">Projects &amp; Ph.D.</p>
-                  <p className="mt-1 text-2xl font-semibold font-mono tabular-nums">
+                  <p className="mt-1 text-2xl font-semibold tabular-nums">
                     {report.totals.projectReviewsCount}{' '}
                     <span className="text-sm text-text-muted">reviews</span>
                   </p>
@@ -327,30 +326,30 @@ export function ReportsPage() {
                       {(report.breakdown ?? []).map((row) => (
                         <tr key={row.departmentId} className="h-12 hover:bg-canvas-subtle/50">
                           <td className="px-4">
-                            <span className="font-mono font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                            <span className="tabular-nums font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                               {row.departmentCode}
                             </span>
                             <span className="ml-2 text-text-secondary">{row.departmentName}</span>
                           </td>
-                          <td className="px-4 text-right font-mono tabular-nums">
+                          <td className="px-4 text-right tabular-nums">
                             {row.coursesCount}
                           </td>
-                          <td className="px-4 text-right font-mono tabular-nums">
+                          <td className="px-4 text-right tabular-nums">
                             {row.enrolmentsCount}
                           </td>
-                          <td className="px-4 text-right font-mono tabular-nums">
+                          <td className="px-4 text-right tabular-nums">
                             {row.facultyCount}
                           </td>
-                          <td className="px-4 text-right font-mono tabular-nums">
+                          <td className="px-4 text-right tabular-nums">
                             {row.publishedTimetables} / {row.draftTimetables}
                           </td>
-                          <td className="px-4 text-right font-mono tabular-nums">
+                          <td className="px-4 text-right tabular-nums">
                             {row.lockedComponents} / {row.totalComponents}
                           </td>
-                          <td className="px-4 text-right font-mono tabular-nums">
+                          <td className="px-4 text-right tabular-nums">
                             {row.publishedMarks} / {row.totalMarks}
                           </td>
-                          <td className="px-4 text-right font-mono tabular-nums">
+                          <td className="px-4 text-right tabular-nums">
                             {row.phdScholarsCount}
                           </td>
                         </tr>
@@ -368,7 +367,7 @@ export function ReportsPage() {
       <Card className="no-print">
         <CardHeader>
           <CardTitle>Recent Exports History</CardTitle>
-          <CardDescription>Audit log of generated CSV administrative exports</CardDescription>
+          <CardDescription>Previous CSV downloads</CardDescription>
         </CardHeader>
         <CardContent className="p-0">
           {historyQuery.isLoading ? (
@@ -392,7 +391,7 @@ export function ReportsPage() {
                 <tbody className="divide-y divide-border text-[13px]">
                   {historyQuery.data.data.map((exp) => (
                     <tr key={exp.id} className="h-11">
-                      <td className="px-4 font-mono text-xs text-text-secondary whitespace-nowrap">
+                      <td className="px-4 tabular-nums text-xs text-text-secondary whitespace-nowrap">
                         {formatTimestamp(exp.createdAt)}
                       </td>
                       <td className="px-4 font-medium">{exp.reportType}</td>
@@ -402,7 +401,7 @@ export function ReportsPage() {
                       <td className="px-4 text-xs text-text-secondary">
                         {exp.requestedBy.fullName}
                       </td>
-                      <td className="px-4 text-right font-mono text-xs">{exp.format}</td>
+                      <td className="px-4 text-right tabular-nums text-xs">{exp.format}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowRight, ChevronDown, Eye, EyeOff, GraduationCap } from 'lucide-react';
+import { AlertCircle, ArrowRight, ChevronDown, Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { BrandCrest } from '@/components/ui/brand-crest';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -26,8 +27,6 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [campusImgFailed, setCampusImgFailed] = useState(false);
-  const [logoImgFailed, setLogoImgFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -60,54 +59,36 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen w-full relative flex flex-col items-center justify-center p-4 bg-[#08172E]">
-      {/* Full-Bleed Campus Background */}
-      {!campusImgFailed && (
-        <img
-          src="/nitt-campus.jpg"
-          alt="NIT Tiruchirappalli Campus"
-          onError={() => setCampusImgFailed(true)}
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[35%_center]"
-        />
-      )}
-      <div className="pointer-events-none absolute inset-0 bg-[#08172E]/55 backdrop-blur-[2px]" />
-
-      {/* Centered Institutional Login Card */}
-      <div className="relative z-10 w-full max-w-[420px] rounded-2xl bg-white p-8 shadow-2xl border border-slate-200/80 text-slate-900">
-        {/* Top Brand Header */}
-        <div>
-          {!logoImgFailed ? (
-            <img
-              src="/nitt-logo.jpg"
-              alt="NIT Tiruchirappalli"
-              onError={() => setLogoImgFailed(true)}
-              className="h-16 w-16 rounded-full object-contain mx-auto bg-white p-0.5 ring-1 ring-slate-200"
-            />
-          ) : (
-            <div className="h-16 w-16 rounded-full bg-[#0B1F3A] text-amber-400 flex items-center justify-center mx-auto">
-              <GraduationCap className="h-7 w-7" />
-            </div>
-          )}
-          <h1 className="mt-3 text-center text-base font-semibold text-[#0B1F3A]">
-            National Institute of Technology, Tiruchirappalli
-          </h1>
-          <p className="mt-0.5 text-center text-xs font-medium tracking-[0.16em] uppercase text-slate-500">
-            LMS-NITT
-          </p>
+    <main className="grid min-h-screen bg-[#faf9f6] text-[#132c36] lg:grid-cols-[1.1fr_1fr]">
+      <section className="relative isolate flex min-h-[200px] flex-col justify-between overflow-hidden bg-[#163942] px-6 py-6 text-white sm:px-10 lg:min-h-screen lg:p-14">
+        <img alt="" src="/nitt-campus.jpg" className="absolute inset-0 -z-20 h-full w-full object-cover object-[35%_center]" />
+        <div className="absolute inset-0 -z-10 bg-gradient-to-b from-[#071e28]/85 via-[#071e28]/10 to-[#071e28]/95" />
+        <header className="flex items-center gap-3">
+          <BrandCrest className="h-12 w-12 lg:h-14 lg:w-14" />
+          <p className="text-sm font-semibold leading-snug">National Institute of Technology<br />Tiruchirappalli</p>
+        </header>
+        <div className="mt-6 lg:mt-32">
+          <div className="mb-4 h-1 w-12 bg-[#e4bb77]" />
+          <h1 className="font-serif text-3xl leading-[1.04] tracking-tight sm:text-4xl lg:max-w-md lg:text-6xl">Learning Management System</h1>
+          <p className="mt-3 text-sm text-white/90">Office of the Dean (Academic)</p>
         </div>
-
+      </section>
+      <section aria-labelledby="signin-title" className="flex items-center justify-center px-6 py-10 sm:px-12 lg:py-16">
+        <div className="w-full max-w-sm">
+          <h2 id="signin-title" className="font-serif text-4xl tracking-tight lg:text-5xl">Sign in</h2>
+          <p className="mt-3 text-sm leading-6 text-slate-600">Use your institutional email to access the LMS.</p>
         {error && (
-          <div className="mt-5 flex items-start gap-2.5 rounded-lg border border-[#FECDD3] bg-[#FFF1F2] p-3 text-xs text-[#BE123C]">
+          <div role="alert" className="mt-5 flex items-start gap-2.5 rounded-lg border border-[#FECDD3] bg-[#FFF1F2] p-3 text-xs text-[#BE123C]">
             <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
         )}
 
         {/* Sign-In Form */}
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <form onSubmit={handleSubmit} className="mt-8 space-y-5">
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-slate-700" htmlFor="email">
-              Institutional Email
+              Institutional email
             </label>
             <Input
               id="email"
@@ -117,7 +98,7 @@ export function LoginPage() {
               placeholder="username@nitt.edu"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="h-10 bg-white border-slate-200 text-slate-900 placeholder:text-slate-400 focus-visible:ring-[#0B1F3A]/30"
+              className="h-12 bg-white border-slate-200 text-slate-900 placeholder:text-slate-400 focus-visible:ring-[#0B1F3A]/30"
             />
           </div>
 
@@ -134,7 +115,7 @@ export function LoginPage() {
                 placeholder="Password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="h-10 bg-white border-slate-200 text-slate-900 placeholder:text-slate-400 pr-10 focus-visible:ring-[#0B1F3A]/30"
+                className="h-12 bg-white border-slate-200 text-slate-900 placeholder:text-slate-400 pr-10 focus-visible:ring-[#0B1F3A]/30"
               />
               <button
                 type="button"
@@ -149,10 +130,10 @@ export function LoginPage() {
 
           <Button
             type="submit"
-            className="w-full h-11 rounded-lg bg-[#0B1F3A] hover:bg-[#132F57] text-white font-medium"
+            className="w-full h-12 rounded-lg bg-[#174650] hover:bg-[#103841] text-white font-medium"
             disabled={submitting}
           >
-            {submitting ? 'Signing in...' : 'Sign In'}
+            {submitting ? 'Signing in...' : 'Sign in'}
             {!submitting && <ArrowRight className="h-4 w-4" />}
           </Button>
         </form>
@@ -180,7 +161,7 @@ export function LoginPage() {
                   <span className="font-mono text-[11px] font-medium text-[#0B1F3A] truncate">
                     {acc.email}
                   </span>
-                  <span className="text-[10px] text-slate-500 ml-2 shrink-0">{acc.role}</span>
+                  <span className="text-[10px] text-slate-500 ml-2 max-w-[45%] text-right">{acc.role}</span>
                 </button>
               ))}
             </div>
@@ -188,10 +169,7 @@ export function LoginPage() {
         )}
       </div>
 
-      {/* Footer Credit Below Card */}
-      <p className="relative z-10 text-xs text-white/85 text-center mt-4">
-        Office of the Dean (Academic) · NIT Tiruchirappalli
-      </p>
-    </div>
+      </section>
+    </main>
   );
 }

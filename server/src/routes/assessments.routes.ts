@@ -1623,8 +1623,8 @@ router.patch(
 
       const reviewed = await prisma.$transaction(async (tx) => {
         const now = new Date();
-        const updated = await tx.markCorrectionRequest.update({
-          where: { id: existing.id },
+        const transition = await tx.markCorrectionRequest.updateMany({
+          where: { id: existing.id, status: existing.status },
           data: {
             status: CorrectionStatus.HOD_REVIEWED,
             hodReviewedById: auth.user.id,
@@ -1632,6 +1632,10 @@ router.patch(
             hodReviewedAt: now,
           },
         });
+        if (transition.count !== 1) {
+          throw new AppError(409, 'INVALID_STATE_TRANSITION', 'The correction request has already changed. Refresh to see its current status.');
+        }
+        const updated = await tx.markCorrectionRequest.findUniqueOrThrow({ where: { id: existing.id } });
 
         await auditLog({
           action: 'HOD_REVIEW_MARK_CORRECTION',
@@ -1734,8 +1738,8 @@ router.patch(
 
       const decided = await prisma.$transaction(async (tx) => {
         const now = new Date();
-        const updatedReq = await tx.markCorrectionRequest.update({
-          where: { id: existing.id },
+        const transition = await tx.markCorrectionRequest.updateMany({
+          where: { id: existing.id, status: existing.status },
           data: {
             status: nextStatus,
             deanDecidedById: auth.user.id,
@@ -1743,6 +1747,10 @@ router.patch(
             decidedAt: now,
           },
         });
+        if (transition.count !== 1) {
+          throw new AppError(409, 'INVALID_STATE_TRANSITION', 'The correction request has already changed. Refresh to see its current status.');
+        }
+        const updatedReq = await tx.markCorrectionRequest.findUniqueOrThrow({ where: { id: existing.id } });
 
         if (decision === 'APPROVE') {
           const prevMarkVal =

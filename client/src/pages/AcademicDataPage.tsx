@@ -350,18 +350,18 @@ export function AcademicDataPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="module-layout space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-[24px] font-semibold tracking-[-0.02em]">Academics</h1>
+          <h1 className="workspace-title">Academics</h1>
           <p className="text-sm text-text-secondary mt-0.5">
-            Departments, degree programmes, academic terms, courses, and enrolments across NIT Tiruchirappalli.
+            Browse department, programme, semester, course, and enrolment records.
           </p>
         </div>
       </div>
 
       {/* Tab Navigation */}
-      <div className="flex flex-wrap gap-1.5 border-b border-border pb-2">
+      <div className="module-switcher flex flex-wrap gap-1.5 border-b border-border pb-2">
         {[
           { key: 'departments' as const, label: 'Departments', icon: Building2 },
           { key: 'programmes' as const, label: 'Programmes', icon: GraduationCap },
@@ -524,11 +524,11 @@ export function AcademicDataPage() {
                     <tbody className="divide-y divide-border text-sm">
                       {deptQuery.data?.data.map((d) => (
                         <tr key={d.id} className="h-12 hover:bg-canvas-subtle/50">
-                          <td className="px-5 font-mono font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                          <td className="px-5 tabular-nums font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                             {d.code}
                           </td>
                           <td className="px-5 font-medium">{d.name}</td>
-                          <td className="px-5 font-mono text-xs text-text-secondary">
+                          <td className="px-5 tabular-nums text-xs text-text-secondary">
                             {d._count?.programmes ?? 0} progs · {d._count?.courses ?? 0} courses
                             {d._count?.students !== undefined
                               ? ` · ${d._count.students} students · ${d._count.faculty} faculty`
@@ -606,15 +606,15 @@ export function AcademicDataPage() {
                     <tbody className="divide-y divide-border text-sm">
                       {progQuery.data?.data.map((p) => (
                         <tr key={p.id} className="h-12 hover:bg-canvas-subtle/50">
-                          <td className="px-5 font-mono font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                          <td className="px-5 tabular-nums font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                             {p.code}
                           </td>
                           <td className="px-5 font-medium">{p.name}</td>
                           <td className="px-5">
                             <Badge variant="navy">{p.level}</Badge>
                           </td>
-                          <td className="px-5 font-mono text-xs">{p.durationYears} yrs</td>
-                          <td className="px-5 font-mono text-xs">{p.department?.code ?? '—'}</td>
+                          <td className="px-5 tabular-nums text-xs">{p.durationYears} yrs</td>
+                          <td className="px-5 tabular-nums text-xs">{p.department?.code ?? '—'}</td>
                           {(canEditProg || canDeleteProg) && (
                             <td className="px-5 text-right space-x-1.5 whitespace-nowrap">
                               {canEditProg && (
@@ -683,9 +683,9 @@ export function AcademicDataPage() {
                       {semQuery.data?.data.map((s) => (
                         <tr key={s.id} className="h-12 hover:bg-canvas-subtle/50">
                           <td className="px-5 font-semibold">{s.name}</td>
-                          <td className="px-5 font-mono text-xs">{s.academicYear?.label ?? '—'}</td>
-                          <td className="px-5 font-mono text-xs">Term {s.termNumber}</td>
-                          <td className="px-5 font-mono text-xs text-text-secondary">
+                          <td className="px-5 tabular-nums text-xs">{s.academicYear?.label ?? '—'}</td>
+                          <td className="px-5 tabular-nums text-xs">Term {s.termNumber}</td>
+                          <td className="px-5 tabular-nums text-xs text-text-secondary">
                             {s.startDate.slice(0, 10)} → {s.endDate.slice(0, 10)}
                           </td>
                           <td className="px-5">
@@ -724,12 +724,12 @@ export function AcademicDataPage() {
                       {offeringsQuery.data?.data.map((off) => (
                         <tr key={off.id} className="h-12 hover:bg-canvas-subtle/50">
                           <td className="px-5">
-                            <span className="font-mono font-semibold text-[#0F294A] dark:text-[#38BDF8] mr-2">
+                            <span className="tabular-nums font-semibold text-[#0F294A] dark:text-[#38BDF8] mr-2">
                               {off.course.code}
                             </span>
                             <span className="font-medium">{off.course.title}</span>
                           </td>
-                          <td className="px-5 font-mono text-xs text-text-secondary">
+                          <td className="px-5 tabular-nums text-xs text-text-secondary">
                             {off.course.department?.code} · {off.course.credits} Cr
                           </td>
                           <td className="px-5 text-xs">
@@ -740,7 +740,7 @@ export function AcademicDataPage() {
                             {off.facultyAssignments.map((fa) => fa.faculty.user.fullName).join(', ') ||
                               'Unassigned'}
                           </td>
-                          <td className="px-5 font-mono text-xs">{off._count?.enrolments ?? 0}</td>
+                          <td className="px-5 tabular-nums text-xs">{off._count?.enrolments ?? 0}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -772,23 +772,23 @@ export function AcademicDataPage() {
                       {enrolmentsQuery.data?.data.map((enr) => (
                         <tr key={enr.id} className="h-12 hover:bg-canvas-subtle/50">
                           <td className="px-5">
-                            <span className="font-mono text-xs font-semibold mr-2">
+                            <span className="tabular-nums text-xs font-semibold mr-2">
                               {enr.student.rollNumber}
                             </span>
                             <span className="font-medium">{enr.student.user.fullName}</span>
                           </td>
-                          <td className="px-5 font-mono text-xs text-text-secondary">
+                          <td className="px-5 tabular-nums text-xs text-text-secondary">
                             {enr.student.programme.code}
                           </td>
                           <td className="px-5">
-                            <span className="font-mono text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] mr-1.5">
+                            <span className="tabular-nums text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] mr-1.5">
                               {enr.courseOffering.course.code}
                             </span>
                             <span className="text-xs">{enr.courseOffering.course.title}</span>
                           </td>
                           <td className="px-5 text-xs">{enr.courseOffering.semester.name}</td>
                           <td className="px-5">
-                            <Badge variant={enr.isActive ? 'success' : 'default'}>
+                            <Badge variant={enr.isActive ? 'success' : 'danger'}>
                               {enr.isActive ? 'Enrolled' : 'Dropped'}
                             </Badge>
                           </td>

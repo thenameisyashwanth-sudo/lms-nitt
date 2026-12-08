@@ -204,18 +204,16 @@ export function CommandPalette({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="p-0 overflow-hidden max-w-xl">
-        <div className="flex items-center border-b border-border px-3.5 py-2.5">
+        <div className="flex items-center border-b border-border pl-3.5 pr-14 min-h-14">
           <Search className="mr-2.5 h-4 w-4 text-text-muted shrink-0" />
           <input
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search pages, academics, or actions..."
-            className="w-full bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none"
           />
-          <kbd className="ml-2 rounded border border-border bg-canvas-subtle px-1.5 py-0.5 font-mono text-[10px] text-text-muted">
-            ESC
-          </kbd>
+
         </div>
         <div className="max-h-72 overflow-y-auto p-2">
           {filtered.length === 0 ? (

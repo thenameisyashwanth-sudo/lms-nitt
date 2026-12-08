@@ -5,10 +5,6 @@ import {
   Plus,
   Search,
   Settings,
-  ShieldCheck,
-  Trash2,
-  UserCheck,
-  UserPlus,
   Users,
   Zap,
 } from 'lucide-react';
@@ -243,23 +239,22 @@ export function AdminUsersPage() {
   });
 
   return (
-    <div className="space-y-6">
+    <div className="module-layout space-y-6">
       <div>
-        <h1 className="text-[24px] font-semibold tracking-[-0.02em] flex items-center gap-2">
-          <ShieldCheck className="h-5 w-5 text-[#0F294A] dark:text-[#38BDF8]" />
+        <h1 className="workspace-title flex items-center gap-2">
           Users &amp; Settings
         </h1>
         <p className="text-sm text-text-secondary mt-0.5">
-          Manage institutional user accounts, academic appointments, acting delegations, and portal settings.
+          Create accounts, assign roles, and manage temporary delegations.
         </p>
       </div>
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-1.5 border-b border-border pb-2">
+      <div className="module-switcher flex flex-wrap gap-1.5 border-b border-border pb-2">
         {[
-          { key: 'users' as const, label: 'Accounts & Appointments', icon: Users },
-          { key: 'delegations' as const, label: 'Acting Delegations', icon: Zap },
-          { key: 'settings' as const, label: 'Portal Settings', icon: Settings },
+          { key: 'users' as const, label: 'Accounts and appointments', icon: Users },
+          { key: 'delegations' as const, label: 'Temporary delegations', icon: Zap },
+          { key: 'settings' as const, label: 'Portal settings', icon: Settings },
         ].map((item) => {
           const Icon = item.icon;
           const active = tab === item.key;
@@ -297,7 +292,7 @@ export function AdminUsersPage() {
                     setSearch(e.target.value);
                     setPage(1);
                   }}
-                  placeholder="Search email, name, roll/emp..."
+                  placeholder="Search by name, email or institute ID"
                   className="pl-8"
                 />
               </div>
@@ -313,7 +308,7 @@ export function AdminUsersPage() {
                   setCreateUserOpen(true);
                 }}
               >
-                <UserPlus className="h-3.5 w-3.5" />
+                
                 Create User
               </Button>
             </div>
@@ -326,8 +321,8 @@ export function AdminUsersPage() {
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-border bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                      <th className="px-5 py-3">User Identity</th>
-                      <th className="px-5 py-3">Active Scoped Roles</th>
+                      <th className="px-5 py-3">Name and email</th>
+                      <th className="px-5 py-3">Role and scope</th>
                       <th className="px-5 py-3">Status</th>
                       <th className="px-5 py-3 text-right">Actions</th>
                     </tr>
@@ -337,7 +332,7 @@ export function AdminUsersPage() {
                       <tr key={u.id} className="hover:bg-canvas-subtle/50">
                         <td className="px-5 py-3">
                           <div className="font-semibold text-text-primary">{u.fullName}</div>
-                          <div className="font-mono text-xs text-text-muted">{u.email}</div>
+                          <div className="tabular-nums text-xs text-text-muted">{u.email}</div>
                         </td>
                         <td className="px-5 py-3">
                           <div className="flex flex-wrap gap-1.5">
@@ -385,7 +380,7 @@ export function AdminUsersPage() {
                               setAssignModal({ open: true, user: u });
                             }}
                           >
-                            <UserCheck className="h-3.5 w-3.5" />
+                            
                             Assign Role
                           </Button>
                           {u.isActive && (
@@ -396,13 +391,13 @@ export function AdminUsersPage() {
                               onClick={() =>
                                 setConfirmAction({
                                   title: 'Deactivate User Account',
-                                  description: `Deactivate ${u.fullName} (${u.email})? They will immediately lose API and session access.`,
+                                  description: `Deactivate ${u.fullName} (${u.email})? They will lose access to the portal.`,
                                   confirmLabel: 'Deactivate User',
                                   onConfirm: () => deactivateUser.mutate(u.id),
                                 })
                               }
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              Deactivate
                             </Button>
                           )}
                         </td>
@@ -465,19 +460,19 @@ export function AdminUsersPage() {
                       <tr key={d.id} className="h-12 hover:bg-canvas-subtle/50">
                         <td className="px-5 py-2.5">
                           <div className="font-medium">{d.delegatee?.fullName}</div>
-                          <div className="font-mono text-xs text-text-muted">
+                          <div className="tabular-nums text-xs text-text-muted">
                             {d.delegatee?.email}
                           </div>
                         </td>
                         <td className="px-5 py-2.5">
-                          <div className="font-mono text-xs font-semibold text-[#1D4ED8] dark:text-[#93C5FD]">
+                          <div className="tabular-nums text-xs font-semibold text-[#1D4ED8] dark:text-[#93C5FD]">
                             {d.permissionCode}
                           </div>
                           <div className="text-[11px] text-text-muted">
                             {formatScopeType(d.scopeType)} {d.reason ? `· ${d.reason}` : ''}
                           </div>
                         </td>
-                        <td className="px-5 py-2.5 font-mono text-xs text-text-secondary">
+                        <td className="px-5 py-2.5 tabular-nums text-xs text-text-secondary">
                           {d.validUntil ? `Until ${formatTimestamp(d.validUntil)}` : 'Indefinite'}
                         </td>
                         <td className="px-5 py-2.5">
@@ -519,7 +514,7 @@ export function AdminUsersPage() {
       {tab === 'settings' && (
         <Card>
           <CardHeader>
-            <CardTitle>Institutional Portal Settings</CardTitle>
+            <CardTitle>Institutional Portal settings</CardTitle>
             <CardDescription>
               System-wide configuration parameters. All changes are recorded in the activity logs.
             </CardDescription>
@@ -563,7 +558,7 @@ export function AdminUsersPage() {
                       <p className="text-xs text-text-secondary mt-0.5">
                         {metaInfo?.hint ?? setting.description ?? 'Institutional configuration parameter'}
                       </p>
-                      <p className="text-[11px] font-mono text-text-muted mt-1">
+                      <p className="text-[11px] tabular-nums text-text-muted mt-1">
                         Updated {formatTimestamp(setting.updatedAt)} by{' '}
                         {setting.updatedBy?.email ?? 'system'}
                       </p>
@@ -577,17 +572,13 @@ export function AdminUsersPage() {
                           onClick={() =>
                             updateSetting.mutate({ key: setting.key, value: !setting.value })
                           }
-                          className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                            setting.value
-                              ? 'border-[#0B1F3A] bg-[#0B1F3A] text-white dark:border-[#38BDF8] dark:bg-[#38BDF8] dark:text-[#0B1120]'
-                              : 'border-border bg-canvas text-text-secondary'
-                          }`}
+                          aria-label={setting.key.replace(/_/g, ' ')}
+                          disabled={updateSetting.isPending}
+                          className={`inline-flex items-center gap-2 rounded px-3 py-1.5 text-xs font-semibold text-white focus-visible:outline-offset-2 disabled:opacity-70 ${setting.value ? 'bg-[#21643e]' : 'bg-[#983c40]'}`}
                         >
-                          <span
-                            className={`h-2.5 w-2.5 rounded-full ${
-                              setting.value ? 'bg-amber-400 dark:bg-[#0B1120]' : 'bg-slate-400'
-                            }`}
-                          />
+                          <span aria-hidden="true" className="flex h-4 w-7 items-center rounded-full border border-white/80 p-0.5">
+                            <span className={`h-2.5 w-2.5 rounded-full bg-white ${setting.value ? 'ml-auto' : ''}`} />
+                          </span>
                           {setting.value ? 'Enabled' : 'Disabled'}
                         </button>
                       ) : isBanner ? (
@@ -923,7 +914,7 @@ function SettingNumberEditor({
         max={max}
         value={val}
         onChange={(e) => setVal(e.target.value)}
-        className="w-24 font-mono text-right"
+        className="w-24 tabular-nums text-right"
       />
       <Button size="sm" variant="outline" onClick={() => onSave(val)}>
         Save

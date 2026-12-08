@@ -3,11 +3,11 @@
 @tailwind utilities;
 
 :root {
-  --bg-canvas: #F8FAFC;
+  --bg-canvas: #f7f7f2;
   --bg-surface: #FFFFFF;
-  --bg-subtle: #F1F5F9;
-  --border-color: #E2E8F0;
-  --text-primary: #0F172A;
+  --bg-subtle: #eef2ee;
+  --border-color: #dbe2dc;
+  --text-primary: #1c3539;
   --text-secondary: #475569;
   --text-muted: #64748B;
   --brand-primary: #0F294A;
@@ -76,3 +76,67 @@
     max-width: 100% !important;
   }
 }
+
+@media screen {
+
+  .workspace-title {
+    font-family: inherit;
+    font-weight: 600;
+    font-size: clamp(1.5rem, 2vw, 1.9rem);
+    line-height: 1.15;
+    letter-spacing: -.015em;
+  }
+
+  .workspace-title > svg {
+    flex-shrink: 0;
+    color: var(--brand-accent);
+  }
+
+  .workspace thead th {
+    background-color: var(--bg-subtle);
+    color: var(--text-secondary);
+    font-weight: 600;
+    letter-spacing: .025em;
+  }
+
+  .workspace tbody tr:focus-within {
+    background-color: var(--bg-subtle);
+  }
+}
+
+@media print {
+  .workspace-title { font-size: 18pt; font-weight: 600; }
+}
+
+.profile-identity { display: flex; align-items: center; gap: 1.4rem; padding: clamp(1.25rem,4vw,3rem); background: #223c50; color: white; border-radius: .35rem; }
+.profile-monogram { display: grid; place-items: center; flex: none; width: 4.5rem; height: 4.5rem; background: #e9d8ac; color: #1b3c43; border-radius: 50%; font: 2rem Georgia,serif; }
+
+@media screen {
+  .metric-strip { border: 1px solid var(--border-color); border-radius: .85rem; overflow: hidden; background: var(--border-color); gap: 1px; }
+  .metric-strip > div { border: 0; border-radius: 0; box-shadow: none; }
+  .report-heading { border-bottom: 1px solid var(--border-color); padding-block: 1.5rem; }
+  .audit-register thead th { background: #213f4b; color: white; }
+  .audit-register tbody tr:nth-child(even) { background: var(--bg-subtle); }
+  .material-record { width: min(48rem, calc(100vw - 1.5rem)); max-height: 88dvh; }
+  .material-record > .overflow-y-auto { min-height: 0; }
+  .module-switcher { background: var(--bg-surface); padding: .55rem; border: 1px solid var(--border-color); border-radius: .8rem; }
+}
+
+/* The sign-in page retains its own typography. Academic records use local system fonts. */
+.institute-portal, [role="dialog"] { font-family: "Segoe UI", Arial, sans-serif; }
+.institute-portal .font-mono, [role="dialog"] .font-mono { font-family: inherit; font-variant-numeric: tabular-nums; }
+@media screen {
+  .workspace .module-switcher { background: transparent; border: 0; border-radius: 0; border-bottom: 1px solid var(--border-color); padding: 0 0 .6rem; }
+  .workspace .module-switcher button { border-radius: .25rem; }
+  .workspace-title + p { margin-top: .35rem; }
+  .workspace table th { text-transform: none; letter-spacing: normal; font-size: .8rem; }
+  .workspace table td { line-height: 1.45; }
+}
+
+@media screen and (max-width: 1023px) {
+  .student-panels > div { display: contents; }
+  .student-panels > div > * { margin-top: 0; }
+  .student-panels > div:first-child > :first-child { order: -1; }
+  .student-panels > div:last-child > :first-child { order: -2; }
+}
+.workspace .module-switcher button > svg { display: none; }

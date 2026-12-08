@@ -9,7 +9,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
       <input
         type={type}
         className={cn(
-          'flex h-9 w-full rounded-md border border-border bg-canvas-surface px-3 py-1.5 text-sm text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F294A]/30 dark:focus-visible:ring-[#38BDF8]/30 disabled:cursor-not-allowed disabled:opacity-60',
+          'flex h-10 w-full rounded-lg border border-border bg-canvas-surface px-3 py-1.5 text-sm text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#24656b]/50 dark:focus-visible:ring-[#38BDF8]/30 disabled:cursor-not-allowed disabled:opacity-60',
           className
         )}
         ref={ref}
@@ -28,7 +28,7 @@ export const SelectInput = React.forwardRef<HTMLSelectElement, SelectInputProps>
       <select
         ref={ref}
         className={cn(
-          'flex h-9 w-full rounded-md border border-border bg-canvas-surface px-3 py-1.5 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F294A]/30 dark:focus-visible:ring-[#38BDF8]/30 disabled:cursor-not-allowed disabled:opacity-60',
+          'flex h-10 w-full rounded-lg border border-border bg-canvas-surface px-3 py-1.5 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#24656b]/50 dark:focus-visible:ring-[#38BDF8]/30 disabled:cursor-not-allowed disabled:opacity-60',
           className
         )}
         {...props}

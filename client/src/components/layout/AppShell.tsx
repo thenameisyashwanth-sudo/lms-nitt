@@ -62,7 +62,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
 
-  const [collapsed, setCollapsed] = useState(false);
+  const [desktopCollapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
@@ -195,6 +195,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     navigate('/login');
   };
 
+  const collapsed = desktopCollapsed && !mobileOpen;
   const userInitials = user?.fullName
     .split(' ')
     .filter(Boolean)
@@ -204,7 +205,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     .toUpperCase();
 
   return (
-    <div className="min-h-screen flex bg-canvas text-text-primary">
+    <div className="institute-portal min-h-screen flex bg-canvas text-text-primary">
       {/* Mobile Sidebar Backdrop */}
       {mobileOpen && (
         <div
@@ -216,13 +217,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Left Collapsible Deep NITT Navy Sidebar */}
       <aside
         className={cn(
-          'no-print fixed inset-y-0 left-0 z-40 flex flex-col bg-[#0B1F3A] text-slate-200 border-r border-slate-800/60 transition-all duration-200 lg:static',
+          'no-print fixed inset-y-0 left-0 z-40 flex flex-col bg-[#0B1F3A] text-slate-200 border-r border-slate-800/60 transition-all duration-200 lg:sticky lg:top-0 lg:h-screen lg:shrink-0',
           collapsed ? 'lg:w-[70px]' : 'lg:w-[248px]',
           mobileOpen ? 'w-[248px] translate-x-0' : '-translate-x-full lg:translate-x-0'
         )}
       >
         {/* Top Institutional Brand Area */}
-        <div className="flex h-14 items-center justify-between border-b border-white/10 px-3.5">
+        <div className={cn(
+          'flex shrink-0 items-center border-b border-white/10',
+          collapsed ? 'flex-col gap-1 py-2' : 'h-14 justify-between px-3.5'
+        )}>
           <Link to="/" className="flex items-center gap-2.5 min-w-0">
             <BrandCrest
               className="h-9 w-9 rounded-full bg-white p-0.5"
@@ -242,7 +246,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
           <button
             onClick={() => setCollapsed((c) => !c)}
-            className="hidden lg:inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
+            className="hidden lg:inline-flex shrink-0 h-7 w-7 items-center justify-center rounded-md text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
@@ -269,15 +273,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 key={item.to}
                 to={item.to}
                 onClick={() => setMobileOpen(false)}
+                aria-current={active ? 'page' : undefined}
                 title={collapsed ? item.label : undefined}
                 className={cn(
                   'flex items-center gap-2.5 px-3 py-2.5 text-[13px] transition-colors',
                   active
-                    ? 'bg-white/[0.12] text-white font-medium border-l-2 border-amber-400 rounded-r-lg'
+                    ? 'bg-white/[0.12] text-white font-semibold border-l-2 border-amber-400 rounded-r-sm'
                     : 'text-slate-300 hover:bg-white/5 hover:text-white rounded-lg'
                 )}
               >
-                <Icon className={cn('h-4 w-4 shrink-0', active && 'text-amber-300')} />
+                <Icon className={cn('h-4 w-4 shrink-0', active && 'text-white')} />
                 {!collapsed && <span className="truncate">{item.label}</span>}
               </Link>
             );
@@ -350,7 +355,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="hidden sm:flex items-center gap-2 rounded-md border border-slate-200 dark:border-border bg-slate-50/70 dark:bg-canvas px-2.5 py-1.5 text-xs text-text-muted hover:border-slate-300 dark:hover:border-slate-700 hover:text-text-primary transition-colors"
             >
               <Command className="h-3.5 w-3.5" />
-              <span>Quick Jump</span>
+              <span>Find a page</span>
               <kbd className="rounded border border-slate-200 dark:border-border bg-white dark:bg-canvas-surface px-1 py-0.5 font-mono text-[10px]">
                 Ctrl+K
               </kbd>
@@ -372,10 +377,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     setRoleMenuOpen((o) => !o);
                     setNotifOpen(false);
                   }}
-                  className="flex items-center gap-2 rounded-full border border-[#0F294A]/20 bg-[#0F294A]/[0.05] dark:border-[#38BDF8]/30 dark:bg-[#38BDF8]/10 px-3 py-1.5 text-xs font-medium text-[#0F294A] dark:text-slate-100 hover:bg-[#0F294A]/10 dark:hover:bg-[#38BDF8]/20 transition-colors"
+                  className="flex items-center gap-2 rounded-md border-l border-border px-3 py-1.5 text-xs font-medium text-[#0F294A] dark:text-slate-100 hover:bg-[#0F294A]/10 dark:hover:bg-[#38BDF8]/20 transition-colors"
                 >
-                  <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" />
-                  <span className="max-w-[180px] truncate">{formatRolePill(activeAssignment)}</span>
+                  <span className="max-w-[85px] sm:max-w-[180px] truncate">{formatRolePill(activeAssignment)}</span>
                   <ChevronDown className="h-3.5 w-3.5 text-text-muted shrink-0" />
                 </button>
 
@@ -385,7 +389,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       className="fixed inset-0 z-30"
                       onClick={() => setRoleMenuOpen(false)}
                     />
-                    <div className="absolute right-0 mt-1.5 w-80 z-40 rounded-xl border border-border bg-canvas-surface p-2 shadow-lg">
+                    <div className="fixed inset-x-3 top-14 sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 mt-1.5 sm:w-80 z-40 rounded-xl border border-border bg-canvas-surface p-2 shadow-lg">
                       <div className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-text-muted">
                         Switch Active Role ({assignments.length})
                       </div>
@@ -444,7 +448,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 setNotifOpen(true);
                 setRoleMenuOpen(false);
               }}
-              className="relative flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 dark:border-border bg-white dark:bg-canvas text-text-secondary hover:bg-canvas-subtle hover:text-text-primary"
+              className="relative flex h-8 w-8 items-center justify-center rounded-md text-text-secondary hover:bg-canvas-subtle hover:text-text-primary"
               aria-label="Notifications"
             >
               <Bell className="h-4 w-4" />
@@ -458,7 +462,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {/* Dark Mode Toggle */}
             <button
               onClick={toggleDarkMode}
-              className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 dark:border-border bg-white dark:bg-canvas text-text-secondary hover:bg-canvas-subtle hover:text-text-primary"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-text-secondary hover:bg-canvas-subtle hover:text-text-primary"
               title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
               aria-label="Toggle dark mode"
             >
@@ -468,7 +472,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Page Body */}
-        <main className="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto">
+        <main className="workspace min-w-0 flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto">
           {children}
         </main>
       </div>

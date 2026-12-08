@@ -54,21 +54,6 @@ import {
 
 type PageTab = 'published' | 'drafts' | 'requests';
 
-const COURSE_COLORS = [
-  'bg-indigo-50/90 border-l-indigo-600 text-indigo-950 border-indigo-200/80 dark:bg-indigo-950/40 dark:border-l-indigo-400 dark:text-indigo-100 dark:border-indigo-800/60',
-  'bg-emerald-50/90 border-l-emerald-600 text-emerald-950 border-emerald-200/80 dark:bg-emerald-950/40 dark:border-l-emerald-400 dark:text-emerald-100 dark:border-emerald-800/60',
-  'bg-amber-50/90 border-l-amber-600 text-amber-950 border-amber-200/80 dark:bg-amber-950/40 dark:border-l-amber-400 dark:text-amber-100 dark:border-amber-800/60',
-  'bg-teal-50/90 border-l-teal-600 text-teal-950 border-teal-200/80 dark:bg-teal-950/40 dark:border-l-teal-400 dark:text-teal-100 dark:border-teal-800/60',
-];
-
-function getCourseColorClass(courseCode: string): string {
-  let hash = 0;
-  for (let i = 0; i < courseCode.length; i++) {
-    hash = (hash * 31 + courseCode.charCodeAt(i)) >>> 0;
-  }
-  return COURSE_COLORS[hash % COURSE_COLORS.length];
-}
-
 const STATUS_BADGE: Record<TimetableStatus, 'default' | 'warning' | 'info' | 'success' | 'danger'> = {
   DRAFT: 'default',
   SUBMITTED: 'warning',
@@ -465,16 +450,15 @@ export function TimetablePage() {
   }, [draftDetail, meta]);
 
   return (
-    <div className="space-y-6">
+    <div className="module-layout space-y-6">
       {/* Page Header */}
       <div className="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-[24px] font-semibold tracking-[-0.02em] flex items-center gap-2">
-            <CalendarDays className="h-5 w-5 text-[#0F294A] dark:text-[#38BDF8]" />
+          <h1 className="workspace-title flex items-center gap-2">
             Timetable
           </h1>
           <p className="text-sm text-text-secondary mt-0.5">
-            Weekly academic schedules, departmental proposals, conflict verification, and calendar exports.
+            Select a semester and department to view the weekly timetable.
           </p>
         </div>
 
@@ -492,7 +476,7 @@ export function TimetablePage() {
       </div>
 
       {/* Top Navigation Tabs */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-border pb-2">
+      <div className="module-switcher no-print flex flex-wrap items-center justify-between gap-3 border-b border-border pb-2">
         <div className="flex flex-wrap gap-1.5">
           <button
             type="button"
@@ -617,7 +601,7 @@ export function TimetablePage() {
                 <Button
                   size="sm"
                   onClick={openRequestChangeModal}
-                  className="bg-[#0B1F3A] hover:bg-[#132F57] text-white"
+                  className="bg-[#174650] hover:bg-[#103841] text-white"
                 >
                   <MessageSquarePlus className="h-3.5 w-3.5" />
                   Request Change
@@ -665,7 +649,7 @@ export function TimetablePage() {
                   <Button
                     size="sm"
                     onClick={openCreateDraftModal}
-                    className="bg-[#0B1F3A] hover:bg-[#132F57] text-white"
+                    className="bg-[#174650] hover:bg-[#103841] text-white"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     New Timetable Draft
@@ -711,7 +695,7 @@ export function TimetablePage() {
                                 </div>
                               </td>
                               <td className="px-4 py-2.5">
-                                <span className="font-mono text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                                <span className="tabular-nums text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                                   {d.department.code}
                                 </span>
                                 <span className="text-xs text-text-muted">
@@ -719,7 +703,7 @@ export function TimetablePage() {
                                   · {d.semester.name}
                                 </span>
                               </td>
-                              <td className="px-4 py-2.5 font-mono text-xs tabular-nums">
+                              <td className="px-4 py-2.5 tabular-nums text-xs tabular-nums">
                                 <span>{d._count?.entries ?? 0} slots</span>
                                 {conflictCount > 0 && (
                                   <Badge variant="danger" className="ml-2">
@@ -791,7 +775,7 @@ export function TimetablePage() {
                               !draftDetail.capabilities.canSubmit || submitDraftMutation.isPending
                             }
                             onClick={() => submitDraftMutation.mutate(draftDetail.id)}
-                            className="bg-[#0B1F3A] hover:bg-[#132F57] text-white"
+                            className="bg-[#174650] hover:bg-[#103841] text-white"
                           >
                             <Send className="h-3.5 w-3.5" />
                             Submit for Approval
@@ -847,7 +831,7 @@ export function TimetablePage() {
                             title: 'Publish Official Timetable',
                           });
                         }}
-                        className="bg-[#0B1F3A] hover:bg-[#132F57] text-white"
+                        className="bg-[#174650] hover:bg-[#103841] text-white"
                       >
                         <Globe className="h-3.5 w-3.5" />
                         Publish Timetable
@@ -906,14 +890,14 @@ export function TimetablePage() {
                       <ApprovalStepper draft={draftDetail} />
 
                       {draftDetail.status === 'HOD_REJECTED' && draftDetail.approvalNote && (
-                        <div className="rounded-xl border border-rose-200 bg-rose-50/70 dark:border-rose-900 dark:bg-rose-950/30 px-4 py-3 text-xs text-rose-800 dark:text-rose-200">
+                        <div className="rounded-md border border-rose-200 bg-rose-50/70 dark:border-rose-900 dark:bg-rose-950/30 px-4 py-3 text-xs text-rose-800 dark:text-rose-200">
                           <span className="font-semibold">Returned with note:</span>{' '}
                           {draftDetail.approvalNote}
                         </div>
                       )}
 
                       {draftDetail.status === 'WITHDRAWN' && draftDetail.withdrawalReason && (
-                        <div className="rounded-xl border border-rose-200 bg-rose-50/70 dark:border-rose-900 dark:bg-rose-950/30 px-4 py-3 text-xs text-rose-800 dark:text-rose-200">
+                        <div className="rounded-md border border-rose-200 bg-rose-50/70 dark:border-rose-900 dark:bg-rose-950/30 px-4 py-3 text-xs text-rose-800 dark:text-rose-200">
                           <span className="font-semibold">Withdrawal reason:</span>{' '}
                           {draftDetail.withdrawalReason}
                         </div>
@@ -926,7 +910,7 @@ export function TimetablePage() {
                     <button
                       type="button"
                       onClick={() => setConflictDrawerOpen(true)}
-                      className="no-print flex w-full items-center justify-between rounded-xl border border-rose-300 bg-rose-50/90 dark:border-rose-800 dark:bg-rose-950/40 px-4 py-3 text-left transition-colors hover:bg-rose-100/80"
+                      className="no-print flex w-full items-center justify-between rounded-md border border-rose-300 bg-rose-50/90 dark:border-rose-800 dark:bg-rose-950/40 px-4 py-3 text-left transition-colors hover:bg-rose-100/80"
                     >
                       <div className="flex items-center gap-3">
                         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-600 text-white">
@@ -981,7 +965,7 @@ export function TimetablePage() {
               <Button
                 size="sm"
                 onClick={openRequestChangeModal}
-                className="bg-[#0B1F3A] hover:bg-[#132F57] text-white"
+                className="bg-[#174650] hover:bg-[#103841] text-white"
               >
                 <MessageSquarePlus className="h-3.5 w-3.5" />
                 New Change Request
@@ -1015,13 +999,13 @@ export function TimetablePage() {
                           <div className="font-medium text-text-primary">
                             {req.draft?.title ?? 'Timetable'}
                           </div>
-                          <div className="font-mono text-[11px] text-text-muted">
+                          <div className="tabular-nums text-[11px] text-text-muted">
                             {req.draft?.department.code} · {req.draft?.semester.name}
                           </div>
                         </td>
                         <td className="px-4 py-3">
                           <div className="font-medium">{req.requestedBy.fullName}</div>
-                          <div className="font-mono text-[11px] text-text-muted">
+                          <div className="tabular-nums text-[11px] text-text-muted">
                             {req.requestedBy.email}
                           </div>
                         </td>
@@ -1043,7 +1027,7 @@ export function TimetablePage() {
                             {formatChangeRequestStatus(req.status)}
                           </Badge>
                         </td>
-                        <td className="px-4 py-3 font-mono text-xs text-text-muted whitespace-nowrap">
+                        <td className="px-4 py-3 tabular-nums text-xs text-text-muted whitespace-nowrap">
                           {formatTimestamp(req.createdAt)}
                         </td>
                         {isDean && (
@@ -1106,7 +1090,7 @@ export function TimetablePage() {
 
             <div className="flex-1 overflow-y-auto p-6 space-y-4">
               {draftDetail.conflicts.length === 0 ? (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-6 text-center text-xs text-emerald-800">
+                <div className="rounded-md border border-emerald-200 bg-emerald-50 p-6 text-center text-xs text-emerald-800">
                   <CheckCircle2 className="mx-auto h-7 w-7 text-emerald-600 mb-2" />
                   All conflicts are resolved! You can now submit this timetable for approval.
                 </div>
@@ -1117,11 +1101,11 @@ export function TimetablePage() {
                   return (
                     <div
                       key={c.id}
-                      className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50/40 dark:bg-rose-950/20 p-4 space-y-3"
+                      className="rounded-md border border-rose-200 dark:border-rose-900 bg-rose-50/40 dark:bg-rose-950/20 p-4 space-y-3"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <Badge variant="danger">{formatConflictType(c.conflictType)}</Badge>
-                        <span className="font-mono text-[11px] text-text-muted">
+                        <span className="tabular-nums text-[11px] text-text-muted">
                           {formatDayName(c.entryA.dayOfWeek, true)} · {c.entryA.startTime}–
                           {c.entryA.endTime}
                         </span>
@@ -1139,7 +1123,7 @@ export function TimetablePage() {
                           >
                             <div className="min-w-0">
                               <div className="font-semibold text-text-primary truncate">
-                                <span className="font-mono text-[#0F294A] dark:text-[#38BDF8]">
+                                <span className="tabular-nums text-[#0F294A] dark:text-[#38BDF8]">
                                   {entry.courseOffering.course.code}
                                 </span>{' '}
                                 · {entry.room.code}
@@ -1183,7 +1167,7 @@ export function TimetablePage() {
 
       {/* CREATE DRAFT MODAL */}
       <Dialog open={createDraftOpen} onOpenChange={setCreateDraftOpen}>
-        <DialogContent className="max-w-md rounded-2xl">
+        <DialogContent className="max-w-md rounded-md">
           <DialogHeader>
             <DialogTitle>Create Timetable Draft</DialogTitle>
           </DialogHeader>
@@ -1251,7 +1235,7 @@ export function TimetablePage() {
 
       {/* ADD / EDIT ENTRY MODAL */}
       <Dialog open={entryModalOpen} onOpenChange={setEntryModalOpen}>
-        <DialogContent className="max-w-lg rounded-2xl">
+        <DialogContent className="max-w-lg rounded-md">
           <DialogHeader>
             <DialogTitle>{editingEntry ? 'Edit Class Slot' : 'Add Class Slot'}</DialogTitle>
           </DialogHeader>
@@ -1421,7 +1405,7 @@ export function TimetablePage() {
 
       {/* WORKFLOW CONFIRMATION MODAL (Approve / Reject / Publish / Withdraw) */}
       <Dialog open={Boolean(workflowModal)} onOpenChange={(o) => !o && setWorkflowModal(null)}>
-        <DialogContent className="max-w-md rounded-2xl">
+        <DialogContent className="max-w-md rounded-md">
           <DialogHeader>
             <DialogTitle>{workflowModal?.title}</DialogTitle>
           </DialogHeader>
@@ -1433,7 +1417,7 @@ export function TimetablePage() {
             className="space-y-4"
           >
             {workflowModal?.type === 'publish' && (
-              <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-900">
+              <div className="rounded-md border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-900">
                 Publishing will lock this schedule and send notifications to enrolled students,
                 assigned faculty, and the department Head.
               </div>
@@ -1494,7 +1478,7 @@ export function TimetablePage() {
 
       {/* SUBMIT CHANGE REQUEST MODAL */}
       <Dialog open={changeReqOpen} onOpenChange={setChangeReqOpen}>
-        <DialogContent className="max-w-md rounded-2xl">
+        <DialogContent className="max-w-md rounded-md">
           <DialogHeader>
             <DialogTitle>Request Timetable Change</DialogTitle>
           </DialogHeader>
@@ -1558,7 +1542,7 @@ export function TimetablePage() {
 
       {/* DEAN REVIEW CHANGE REQUEST MODAL */}
       <Dialog open={Boolean(reviewReqModal)} onOpenChange={(o) => !o && setReviewReqModal(null)}>
-        <DialogContent className="max-w-md rounded-2xl">
+        <DialogContent className="max-w-md rounded-md">
           <DialogHeader>
             <DialogTitle>Review Change Request</DialogTitle>
           </DialogHeader>
@@ -1667,7 +1651,7 @@ function ApprovalStepper({ draft }: { draft: TimetableDraftDetail }) {
             <div className="text-xs font-semibold text-text-primary">{s.label}</div>
             <div className="text-[11px] text-text-secondary truncate">{s.meta}</div>
             {s.time && (
-              <div className="font-mono text-[10px] text-text-muted mt-0.5">{s.time}</div>
+              <div className="tabular-nums text-[10px] text-text-muted mt-0.5">{s.time}</div>
             )}
           </div>
         </div>
@@ -1730,7 +1714,7 @@ function WeeklyScheduleGrid({
   }, [conflicts]);
 
   return (
-    <div className="bg-white dark:bg-canvas-surface rounded-2xl border border-slate-200 dark:border-border overflow-x-auto">
+    <div className="bg-white dark:bg-canvas-surface rounded-md border border-slate-200 dark:border-border overflow-x-auto">
       <table className="w-full min-w-[880px] border-collapse text-left">
         <thead>
           <tr className="border-b border-border bg-slate-50/80 dark:bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted">
@@ -1749,7 +1733,7 @@ function WeeklyScheduleGrid({
                 <div className="text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                   {slot.label}
                 </div>
-                <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] text-text-muted tabular-nums">
+                <div className="mt-0.5 flex items-center gap-1 tabular-nums text-[11px] text-text-muted tabular-nums">
                   <Clock className="h-3 w-3" />
                   {slot.startTime}–{slot.endTime}
                 </div>
@@ -1777,26 +1761,26 @@ function WeeklyScheduleGrid({
                               key={entry.id}
                               onClick={() => onClickEntry?.(entry)}
                               className={cn(
-                                'rounded-lg border border-l-4 p-2.5 text-xs transition-all',
+                                'border-l-2 py-1 pl-2 pr-1 text-sm',
                                 editable && 'cursor-pointer hover:shadow-sm',
                                 hasClash
                                   ? 'ring-2 ring-rose-500/70 bg-rose-50/80 border-rose-300 border-l-rose-600 text-rose-950 dark:bg-rose-950/30 dark:border-rose-800 dark:text-rose-100'
-                                  : getCourseColorClass(entry.courseOffering.course.code)
+                                  : 'border-border border-l-slate-400 bg-canvas-surface text-text-primary'
                               )}
                             >
                               <div className="flex items-center justify-between gap-1">
-                                <span className="font-mono font-semibold text-[12px]">
+                                <span className="tabular-nums font-semibold text-[12px]">
                                   {entry.courseOffering.course.code}
                                 </span>
-                                <span className="inline-flex items-center gap-0.5 rounded bg-white/75 dark:bg-black/25 px-1.5 py-0.5 font-mono text-[10px] font-medium">
+                                <span className="inline-flex items-center gap-1 tabular-nums text-[10px] font-medium">
                                   <MapPin className="h-2.5 w-2.5" />
                                   {entry.room.code}
                                 </span>
                               </div>
-                              <div className="mt-1 font-medium truncate">
+                              <div className="mt-1 leading-snug">
                                 {entry.courseOffering.course.title}
                               </div>
-                              <div className="mt-1 text-[11px] opacity-80 truncate">
+                              <div className="mt-1 text-xs text-text-secondary">
                                 {entry.faculty.user.fullName}
                               </div>
                               {hasClash && (

@@ -59,16 +59,13 @@ export function ProfilePage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-[24px] font-semibold tracking-[-0.02em]">My Profile</h1>
-        <p className="text-sm text-text-secondary mt-0.5">
-          Institutional identity, contact details, and academic appointments at NIT Tiruchirappalli.
-        </p>
-      </div>
-
-      <div className="grid lg:grid-cols-12 gap-6">
+      <header className="profile-identity">
+        <div aria-hidden="true" className="profile-monogram">{user?.fullName.split(/\s+/).slice(0, 2).map(part => part[0]).join('')}</div>
+        <div className="min-w-0"><p className="text-sm text-white/80">My profile</p><h1 className="break-words text-3xl font-semibold">{user?.fullName}</h1><p className="mt-1 break-all text-sm">{user?.email}</p></div>
+      </header>
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(290px,.55fr)]">
         {/* Editable Profile Form */}
-        <Card className="lg:col-span-6">
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <UserCheck className="h-4.5 w-4.5 text-[#0F294A] dark:text-[#38BDF8]" />
@@ -76,12 +73,12 @@ export function ProfilePage() {
             </CardTitle>
             <CardDescription>
               {canFullEdit
-                ? 'System Administrator: all personal details are editable.'
+                ? 'Update your name, phone number, or avatar.'
                 : 'Contact the System Administrator to update your official name or institutional email.'}
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleSave} className="space-y-4">
+            <form onSubmit={handleSave} className="grid gap-5 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-text-secondary">
                   Institutional Email
@@ -118,7 +115,7 @@ export function ProfilePage() {
                 />
               </div>
 
-              <Button type="submit" disabled={saving}>
+              <Button className="justify-self-start sm:col-span-2" type="submit" disabled={saving}>
                 {saving ? 'Saving Changes...' : 'Save Profile'}
               </Button>
             </form>
@@ -126,7 +123,7 @@ export function ProfilePage() {
         </Card>
 
         {/* Academic Record + Appointments */}
-        <div className="lg:col-span-6 space-y-6">
+        <div className="min-w-0 space-y-6">
           {(user?.studentProfile || user?.facultyProfile) && (
             <Card>
               <CardHeader>
@@ -137,7 +134,7 @@ export function ProfilePage() {
                   <>
                     <div className="flex justify-between py-1 border-b border-border">
                       <span className="text-text-muted">Roll Number</span>
-                      <span className="font-mono font-semibold">
+                      <span className="tabular-nums font-semibold">
                         {user.studentProfile.rollNumber}
                       </span>
                     </div>
@@ -163,7 +160,7 @@ export function ProfilePage() {
                   <>
                     <div className="flex justify-between py-1 border-b border-border">
                       <span className="text-text-muted">Employee Code</span>
-                      <span className="font-mono font-semibold">
+                      <span className="tabular-nums font-semibold">
                         {user.facultyProfile.employeeCode}
                       </span>
                     </div>
@@ -185,7 +182,7 @@ export function ProfilePage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Shield className="h-4.5 w-4.5 text-[#B45309] dark:text-[#F59E0B]" />
-                Academic Appointments &amp; Roles
+                Appointments and roles
               </CardTitle>
               <CardDescription>
                 Active roles and committee memberships assigned to your account.
@@ -214,7 +211,7 @@ export function ProfilePage() {
               {delegations.length > 0 && (
                 <div className="space-y-1.5">
                   <div className="text-xs font-semibold text-[#1D4ED8] dark:text-[#93C5FD]">
-                    Active Acting Delegations
+                    Current delegations
                   </div>
                   {delegations.map((d) => (
                     <div
@@ -231,14 +228,14 @@ export function ProfilePage() {
               {isSystemAdmin && (
                 <details className="group rounded-lg border border-border bg-canvas p-3">
                   <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-semibold text-text-secondary">
-                    <span>Technical Permissions ({permissions.length})</span>
+                    <span>Account permissions ({permissions.length})</span>
                     <ChevronDown className="h-4 w-4 text-text-muted transition-transform group-open:rotate-180" />
                   </summary>
                   <div className="mt-3 flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
                     {permissions.map((perm) => (
                       <span
                         key={perm}
-                        className="rounded border border-border bg-canvas-surface px-2 py-0.5 font-mono text-[11px] text-text-secondary"
+                        className="rounded border border-border bg-canvas-surface px-2 py-0.5 tabular-nums text-[11px] text-text-secondary"
                       >
                         {perm}
                       </span>

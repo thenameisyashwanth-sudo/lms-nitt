@@ -82,7 +82,7 @@ function FileTypeBadge({ fileName }: { fileName?: string | null }) {
   return (
     <div
       className={cn(
-        'flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-lg border text-[9px] font-mono font-semibold leading-none',
+        'flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-lg border text-[9px] tabular-nums font-semibold leading-none',
         style
       )}
       title={fileName ?? undefined}
@@ -364,18 +364,17 @@ export function LearningMaterialsPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-[24px] font-semibold tracking-[-0.02em] flex items-center gap-2">
-            <BookOpen className="h-5 w-5 text-[#0F294A] dark:text-[#38BDF8]" />
+          <h1 className="workspace-title flex items-center gap-2">
             Learning Materials
           </h1>
           <p className="text-sm text-text-secondary mt-0.5">
-            Course handouts, lecture slides, lab manuals, and versioned study resources.
+            Select a course or search by material title.
           </p>
         </div>
         {uploadableOfferings.length > 0 && (
           <Button
             onClick={openUploadModal}
-            className="bg-[#0B1F3A] hover:bg-[#132F57] text-white"
+            className="bg-[#174650] hover:bg-[#103841] text-white"
           >
             <Plus className="h-4 w-4" />
             Upload Material
@@ -385,10 +384,10 @@ export function LearningMaterialsPage() {
 
       {/* Admin Technical Support Banner */}
       {isTechnicalSupportOnly && (
-        <div className="flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50/80 dark:border-blue-900 dark:bg-blue-950/30 px-4 py-3 text-xs text-blue-900 dark:text-blue-200">
+        <div className="flex items-start gap-3 rounded-md border border-blue-200 bg-blue-50/80 dark:border-blue-900 dark:bg-blue-950/30 px-4 py-3 text-xs text-blue-900 dark:text-blue-200">
           <Info className="h-4 w-4 shrink-0 mt-0.5 text-blue-600 dark:text-blue-400" />
           <div>
-            <span className="font-semibold">Technical Support &amp; Retention View</span> — File
+            <span className="font-semibold">Material retention</span> — File
             content downloads are restricted by institutional policy. You may inspect metadata,
             retention dates, and execute policy-driven archives.
           </div>
@@ -405,7 +404,7 @@ export function LearningMaterialsPage() {
               setPage(1);
             }}
             className={cn(
-              'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors',
+              'inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-medium transition-colors',
               courseOfferingId === ''
                 ? 'bg-[#0B1F3A] text-white border-[#0B1F3A] dark:bg-[#38BDF8] dark:text-[#0B1120] dark:border-[#38BDF8]'
                 : 'bg-white dark:bg-canvas-surface border-slate-200 dark:border-border text-text-secondary hover:border-slate-300 hover:text-text-primary'
@@ -414,7 +413,7 @@ export function LearningMaterialsPage() {
             <span>All Courses</span>
             <span
               className={cn(
-                'rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
+                'rounded-full px-1.5 py-0.5 tabular-nums text-[10px] tabular-nums',
                 courseOfferingId === ''
                   ? 'bg-white/20 text-white dark:bg-[#0B1120]/15 dark:text-[#0B1120]'
                   : 'bg-slate-100 dark:bg-canvas-subtle text-text-muted'
@@ -436,17 +435,17 @@ export function LearningMaterialsPage() {
                   setPage(1);
                 }}
                 className={cn(
-                  'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors',
+                  'inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-medium transition-colors',
                   active
                     ? 'bg-[#0B1F3A] text-white border-[#0B1F3A] dark:bg-[#38BDF8] dark:text-[#0B1120] dark:border-[#38BDF8]'
                     : 'bg-white dark:bg-canvas-surface border-slate-200 dark:border-border text-text-secondary hover:border-slate-300 hover:text-text-primary'
                 )}
               >
-                <span className="font-mono font-semibold">{off.course.code}</span>
+                <span className="tabular-nums font-semibold">{off.course.code}</span>
                 <span className="hidden sm:inline opacity-80">· {off.course.title}</span>
                 <span
                   className={cn(
-                    'rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
+                    'rounded-full px-1.5 py-0.5 tabular-nums text-[10px] tabular-nums',
                     active
                       ? 'bg-white/20 text-white dark:bg-[#0B1120]/15 dark:text-[#0B1120]'
                       : 'bg-slate-100 dark:bg-canvas-subtle text-text-muted'
@@ -528,7 +527,7 @@ export function LearningMaterialsPage() {
                   className={cn(
                     'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
                     viewMode === 'table'
-                      ? 'bg-white dark:bg-canvas-surface text-text-primary shadow-xs'
+                      ? 'bg-white dark:bg-canvas-surface text-text-primary'
                       : 'text-text-muted hover:text-text-primary'
                   )}
                 >
@@ -541,7 +540,7 @@ export function LearningMaterialsPage() {
                   className={cn(
                     'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
                     viewMode === 'cards'
-                      ? 'bg-white dark:bg-canvas-surface text-text-primary shadow-xs'
+                      ? 'bg-white dark:bg-canvas-surface text-text-primary'
                       : 'text-text-muted hover:text-text-primary'
                   )}
                 >
@@ -561,7 +560,7 @@ export function LearningMaterialsPage() {
         </Card>
       ) : materials.length === 0 ? (
         <Card className="p-10 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-[#0B1F3A]/10 text-[#0B1F3A] dark:bg-[#38BDF8]/15 dark:text-[#38BDF8]">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-md bg-[#0B1F3A]/10 text-[#0B1F3A] dark:bg-[#38BDF8]/15 dark:text-[#38BDF8]">
             <BookOpen className="h-6 w-6" />
           </div>
           <h3 className="mt-3 text-base font-semibold text-text-primary">
@@ -577,7 +576,7 @@ export function LearningMaterialsPage() {
           {uploadableOfferings.length > 0 && (
             <Button
               onClick={openUploadModal}
-              className="mt-4 bg-[#0B1F3A] hover:bg-[#132F57] text-white"
+              className="mt-4 bg-[#174650] hover:bg-[#103841] text-white"
               size="sm"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -621,7 +620,7 @@ export function LearningMaterialsPage() {
                             <FileTypeBadge fileName={fileName} />
                             <div className="min-w-0">
                               <div
-                                className="font-medium text-text-primary truncate max-w-[220px] lg:max-w-[280px] xl:max-w-[360px]"
+                                className="font-semibold text-text-primary leading-snug max-w-sm"
                                 title={m.title}
                               >
                                 {m.title}
@@ -629,7 +628,7 @@ export function LearningMaterialsPage() {
                               <div className="mt-0.5 flex items-center gap-2 text-[11px] text-text-muted whitespace-nowrap">
                                 <span>{formatMaterialCategory(m.category)}</span>
                                 <span>·</span>
-                                <span className="font-mono tabular-nums">
+                                <span className="tabular-nums">
                                   {formatBytes(m.latestVersion?.fileSizeBytes ?? m.totalFileSizeBytes)}
                                 </span>
                               </div>
@@ -637,7 +636,7 @@ export function LearningMaterialsPage() {
                           </div>
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
-                          <span className="font-mono text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                          <span className="tabular-nums text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                             {m.courseOffering.course.code}
                           </span>
                           <span className="text-xs text-text-muted">
@@ -646,7 +645,7 @@ export function LearningMaterialsPage() {
                           </span>
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
-                          <span className="inline-flex items-center rounded-md border border-border bg-canvas px-2 py-0.5 font-mono text-xs font-medium text-text-primary">
+                          <span className="inline-flex items-center rounded-md border border-border bg-canvas px-2 py-0.5 tabular-nums text-xs font-medium text-text-primary">
                             v{versionNum}
                           </span>
                         </td>
@@ -663,19 +662,19 @@ export function LearningMaterialsPage() {
                             <div className="space-y-0.5">
                               <div
                                 className={cn(
-                                  'font-mono text-[11px]',
+                                  'tabular-nums text-[11px]',
                                   isExpired ? 'text-rose-600 font-semibold' : 'text-text-secondary'
                                 )}
                               >
                                 {isExpired ? 'Retention Expired' : 'Retain until'}:{' '}
                                 {formatShortDate(m.retentionUntil)}
                               </div>
-                              <div className="font-mono text-[10px] text-text-muted">
+                              <div className="tabular-nums text-[10px] text-text-muted">
                                 {formatShortDate(m.updatedAt)}
                               </div>
                             </div>
                           ) : (
-                            <span className="font-mono tabular-nums">
+                            <span className="tabular-nums">
                               {formatShortDate(m.updatedAt)}
                             </span>
                           )}
@@ -732,7 +731,7 @@ export function LearningMaterialsPage() {
                 <div
                   key={m.id}
                   onClick={() => openDrawer(m)}
-                  className="cursor-pointer rounded-xl bg-white dark:bg-canvas-surface border border-slate-200 dark:border-border hover:border-slate-300 dark:hover:border-slate-700 transition p-4 flex flex-col justify-between gap-4"
+                  className="cursor-pointer rounded-md bg-white dark:bg-canvas-surface border border-slate-200 dark:border-border hover:border-slate-300 dark:hover:border-slate-700 transition p-4 flex flex-col justify-between gap-4"
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">
@@ -743,7 +742,7 @@ export function LearningMaterialsPage() {
                             {m.title}
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-text-muted">
-                            <span className="font-mono font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                            <span className="tabular-nums font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                               {m.courseOffering.course.code}
                             </span>
                             <span>·</span>
@@ -765,7 +764,7 @@ export function LearningMaterialsPage() {
                     className="flex items-center justify-between border-t border-border pt-3 text-xs"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <div className="flex items-center gap-2 text-text-muted font-mono text-[11px] tabular-nums">
+                    <div className="flex items-center gap-2 text-text-muted tabular-nums text-[11px] tabular-nums">
                       <span className="rounded bg-canvas-subtle px-1.5 py-0.5 text-text-primary font-semibold">
                         v{versionNum}
                       </span>
@@ -803,7 +802,7 @@ export function LearningMaterialsPage() {
 
       {/* Upload Material Modal */}
       <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
-        <DialogContent className="max-w-lg rounded-2xl">
+        <DialogContent className="max-w-lg rounded-md">
           <DialogHeader>
             <DialogTitle>Upload Learning Material</DialogTitle>
           </DialogHeader>
@@ -852,7 +851,7 @@ export function LearningMaterialsPage() {
                   }}
                   onClick={() => fileInputRef.current?.click()}
                   className={cn(
-                    'cursor-pointer border-2 border-dashed rounded-xl p-6 text-center transition-colors',
+                    'cursor-pointer border-2 border-dashed rounded-md p-6 text-center transition-colors',
                     dragActive
                       ? 'border-[#0B1F3A] bg-blue-50/40 dark:border-[#38BDF8]'
                       : 'border-slate-300 dark:border-slate-700 hover:border-[#0B1F3A] bg-slate-50/70 dark:bg-canvas'
@@ -869,14 +868,14 @@ export function LearningMaterialsPage() {
                   </p>
                 </div>
               ) : (
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-border bg-slate-50 dark:bg-canvas p-3">
+                <div className="flex items-center justify-between gap-3 rounded-md border border-slate-200 dark:border-border bg-slate-50 dark:bg-canvas p-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <FileTypeBadge fileName={uploadFile.name} />
                     <div className="min-w-0">
                       <div className="truncate text-xs font-semibold text-text-primary">
                         {uploadFile.name}
                       </div>
-                      <div className="font-mono text-[11px] text-text-muted">
+                      <div className="tabular-nums text-[11px] text-text-muted">
                         {formatBytes(uploadFile.size)}
                       </div>
                     </div>
@@ -939,7 +938,7 @@ export function LearningMaterialsPage() {
                 value={upDescription}
                 onChange={(e) => setUpDescription(e.target.value)}
                 placeholder="Brief summary for enrolled students..."
-                className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F294A]/30"
+                className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#24656b]/50"
               />
             </div>
 
@@ -973,7 +972,7 @@ export function LearningMaterialsPage() {
               <Button
                 type="submit"
                 disabled={!uploadFile || uploadMutation.isPending}
-                className="bg-[#0B1F3A] hover:bg-[#132F57] text-white"
+                className="bg-[#174650] hover:bg-[#103841] text-white"
               >
                 {uploadMutation.isPending ? 'Uploading...' : 'Upload Material'}
               </Button>
@@ -984,14 +983,11 @@ export function LearningMaterialsPage() {
 
       {/* Version Timeline Slide-Over Drawer */}
       {selectedId && (
-        <div className="fixed inset-0 z-50 flex justify-end">
-          <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
-            onClick={() => setSelectedId(null)}
-          />
-          <aside className="relative z-10 flex h-full w-full max-w-lg flex-col bg-white dark:bg-canvas-surface shadow-2xl border-l border-slate-200 dark:border-border">
+        <Dialog open onOpenChange={(open) => { if (!open) setSelectedId(null); }}>
+          <DialogContent className="material-record max-w-3xl overflow-hidden p-0 flex flex-col">
+            <DialogTitle className="sr-only">Material details</DialogTitle>
             {/* Sticky Drawer Header */}
-            <div className="border-b border-border px-6 py-4 space-y-3 bg-white dark:bg-canvas-surface">
+            <div className="border-b border-border pl-6 pr-14 py-5 space-y-3 bg-canvas-subtle">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   {detail ? (
@@ -1007,7 +1003,7 @@ export function LearningMaterialsPage() {
                           {formatMaterialCategory(detail.category)}
                         </span>
                       </div>
-                      <h2 className="text-lg font-semibold text-text-primary leading-snug">
+                      <h2 className="text-2xl font-semibold text-text-primary leading-snug">
                         {detail.title}
                       </h2>
                     </>
@@ -1015,14 +1011,7 @@ export function LearningMaterialsPage() {
                     <div className="h-10 w-60 animate-pulse rounded bg-canvas-subtle" />
                   )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedId(null)}
-                  className="rounded-lg p-1.5 text-text-muted hover:bg-canvas-subtle hover:text-text-primary"
-                  aria-label="Close details"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+
               </div>
 
               {/* Contextual Action Bar */}
@@ -1117,7 +1106,7 @@ export function LearningMaterialsPage() {
                         e.preventDefault();
                         versionMutation.mutate();
                       }}
-                      className="rounded-xl border border-slate-200 dark:border-border bg-slate-50/70 dark:bg-canvas p-4 space-y-3"
+                      className="rounded-md border border-slate-200 dark:border-border bg-slate-50/70 dark:bg-canvas p-4 space-y-3"
                     >
                       <div className="text-xs font-semibold text-text-primary">
                         Upload New Version (v{detail.versionCount + 1})
@@ -1162,7 +1151,7 @@ export function LearningMaterialsPage() {
                         e.preventDefault();
                         editMutation.mutate();
                       }}
-                      className="rounded-xl border border-slate-200 dark:border-border bg-slate-50/70 dark:bg-canvas p-4 space-y-3"
+                      className="rounded-md border border-slate-200 dark:border-border bg-slate-50/70 dark:bg-canvas p-4 space-y-3"
                     >
                       <div className="text-xs font-semibold text-text-primary">
                         Edit Material Details
@@ -1220,7 +1209,7 @@ export function LearningMaterialsPage() {
 
                   {/* Collapsible: Archive Confirmation */}
                   {drawerPanel === 'archive' && (
-                    <div className="rounded-xl border border-rose-200 bg-rose-50/70 dark:border-rose-900 dark:bg-rose-950/30 p-4 space-y-3">
+                    <div className="rounded-md border border-rose-200 bg-rose-50/70 dark:border-rose-900 dark:bg-rose-950/30 p-4 space-y-3">
                       <div className="text-xs font-semibold text-rose-800 dark:text-rose-200">
                         Archive Material
                       </div>
@@ -1265,16 +1254,16 @@ export function LearningMaterialsPage() {
                   )}
 
                   {/* Metadata Summary */}
-                  <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-canvas p-3.5 text-xs">
+                  <div className="grid grid-cols-2 gap-3 rounded-md border border-border bg-canvas p-3.5 text-xs">
                     <div>
                       <div className="text-[11px] text-text-muted">Versions</div>
-                      <div className="font-mono font-semibold mt-0.5 tabular-nums">
+                      <div className="tabular-nums font-semibold mt-0.5 tabular-nums">
                         {detail.versionCount} ({formatBytes(detail.totalFileSizeBytes)})
                       </div>
                     </div>
                     <div>
                       <div className="text-[11px] text-text-muted">Retention Policy</div>
-                      <div className="font-mono mt-0.5">
+                      <div className="tabular-nums mt-0.5">
                         {detail.retentionUntil
                           ? new Date(detail.retentionUntil).toLocaleDateString('en-IN')
                           : 'End of Academic Term'}
@@ -1301,12 +1290,12 @@ export function LearningMaterialsPage() {
                               )}
                             />
 
-                            <div className="rounded-xl border border-border bg-canvas-surface p-3.5 space-y-2">
+                            <div className="rounded-md border border-border bg-canvas-surface p-3.5 space-y-2">
                               <div className="flex items-center justify-between gap-2">
                                 <div className="flex items-center gap-2">
                                   <span
                                     className={cn(
-                                      'inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-xs font-semibold',
+                                      'inline-flex items-center gap-1 rounded-md px-2 py-0.5 tabular-nums text-xs font-semibold',
                                       isLatest
                                         ? 'bg-[#0B1F3A] text-white dark:bg-[#38BDF8] dark:text-[#0B1120]'
                                         : 'bg-canvas-subtle text-text-secondary'
@@ -1315,7 +1304,7 @@ export function LearningMaterialsPage() {
                                     v{v.versionNumber}
                                     {isLatest && ' · Latest'}
                                   </span>
-                                  <span className="font-mono text-[11px] text-text-muted tabular-nums">
+                                  <span className="tabular-nums text-[11px] text-text-muted tabular-nums">
                                     {formatBytes(v.fileSizeBytes)}
                                   </span>
                                 </div>
@@ -1333,7 +1322,7 @@ export function LearningMaterialsPage() {
                               </div>
 
                               <div
-                                className="text-xs font-medium text-text-primary truncate"
+                                className="text-sm font-medium text-text-primary break-all"
                                 title={
                                   v.checksumSha256
                                     ? `${v.fileName} (SHA-256: ${v.checksumSha256})`
@@ -1352,7 +1341,7 @@ export function LearningMaterialsPage() {
                                   <CheckCircle2 className="h-3 w-3 text-emerald-600" />
                                   {v.uploadedBy?.fullName ?? 'Course Faculty'}
                                 </span>
-                                <span className="font-mono tabular-nums">
+                                <span className="tabular-nums">
                                   {formatTimestamp(v.createdAt)}
                                 </span>
                               </div>
@@ -1365,8 +1354,8 @@ export function LearningMaterialsPage() {
                 </>
               )}
             </div>
-          </aside>
-        </div>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );

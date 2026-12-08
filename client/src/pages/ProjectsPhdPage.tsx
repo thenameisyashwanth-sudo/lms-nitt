@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Award,
   Calendar,
   CheckCircle2,
   ClipboardEdit,
@@ -240,12 +239,11 @@ export function ProjectsPhdPage() {
     return (
       <div className="space-y-6">
         <div>
-          <h1 className="text-[24px] font-semibold tracking-[-0.02em] flex items-center gap-2">
-            <Award className="h-5 w-5 text-[#0F294A] dark:text-[#38BDF8]" />
+          <h1 className="workspace-title flex items-center gap-2">
             Projects &amp; Ph.D.
           </h1>
         </div>
-        <Card className="max-w-xl rounded-2xl">
+        <Card className="max-w-xl rounded-md">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-[#BE123C]">
               <ShieldAlert className="h-5 w-5" />
@@ -287,16 +285,15 @@ export function ProjectsPhdPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="module-layout space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-[24px] font-semibold tracking-[-0.02em] flex items-center gap-2">
-            <Award className="h-5 w-5 text-[#0F294A] dark:text-[#38BDF8]" />
+          <h1 className="workspace-title flex items-center gap-2">
             Projects &amp; Ph.D.
           </h1>
           <p className="text-sm text-text-secondary mt-0.5">
-            Project review milestones, panel evaluations, and doctoral committee progression.
+            Project reviews, first-semester evaluations, and comprehensive viva records.
           </p>
         </div>
 
@@ -309,7 +306,7 @@ export function ProjectsPhdPage() {
               setProjSupervisorId('');
               setCreateProjOpen(true);
             }}
-            className="bg-[#0B1F3A] hover:bg-[#132F57] text-white"
+            className="bg-[#174650] hover:bg-[#103841] text-white"
           >
             <Plus className="h-3.5 w-3.5" />
             Register Project
@@ -319,7 +316,7 @@ export function ProjectsPhdPage() {
 
       {/* Role-Aware Segmented Tabs */}
       {showProjectsTab && showPhdTab && (
-        <div className="flex flex-wrap gap-1.5 border-b border-border pb-2">
+        <div className="module-switcher flex flex-wrap gap-1.5 border-b border-border pb-2">
           <button
             type="button"
             onClick={() => setTab('projects')}
@@ -360,7 +357,7 @@ export function ProjectsPhdPage() {
             projects.map((proj) => (
               <div
                 key={proj.id}
-                className="rounded-2xl bg-white dark:bg-canvas-surface border border-slate-200 dark:border-border p-5 shadow-xs space-y-5"
+                className="rounded-md bg-white dark:bg-canvas-surface border border-slate-200 dark:border-border p-5 space-y-5"
               >
                 {/* Project Header */}
                 <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
@@ -408,7 +405,7 @@ export function ProjectsPhdPage() {
 
                 {/* Horizontal Review Timeline */}
                 {proj.reviews.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-border p-5 text-center text-xs text-text-muted">
+                  <div className="rounded-md border border-dashed border-border p-5 text-center text-xs text-text-muted">
                     No project reviews scheduled yet.
                   </div>
                 ) : (
@@ -416,11 +413,11 @@ export function ProjectsPhdPage() {
                     {proj.reviews.map((rev) => (
                       <div
                         key={rev.id}
-                        className="rounded-xl border border-border bg-canvas p-4 flex flex-col justify-between gap-3"
+                        className="rounded-md border border-border bg-canvas p-4 flex flex-col justify-between gap-3"
                       >
                         <div className="space-y-2">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                            <span className="tabular-nums text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                               Review {rev.reviewNumber}
                             </span>
                             <Badge variant={REVIEW_STATUS_BADGE[rev.status]}>
@@ -449,7 +446,7 @@ export function ProjectsPhdPage() {
 
                           {rev.marks !== null && (
                             <div className="pt-2 border-t border-border space-y-1">
-                              <div className="font-mono text-sm font-semibold tabular-nums text-text-primary">
+                              <div className="tabular-nums text-sm font-semibold tabular-nums text-text-primary">
                                 {rev.marks} <span className="text-xs font-normal text-text-muted">/ 50</span>
                               </div>
                               {rev.remarks && (
@@ -503,7 +500,7 @@ export function ProjectsPhdPage() {
               return (
                 <div
                   key={scholar.id}
-                  className="rounded-2xl bg-white dark:bg-canvas-surface border border-slate-200 dark:border-border p-5 space-y-5"
+                  className="rounded-md bg-white dark:bg-canvas-surface border border-slate-200 dark:border-border p-5 space-y-5"
                 >
                   {/* Scholar Header + Doctoral Committee Chips */}
                   <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
@@ -548,7 +545,7 @@ export function ProjectsPhdPage() {
                   {/* Visual 3-Stage Doctoral Progress Track */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     {/* Stage 1: Enrolled */}
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 dark:border-emerald-900 dark:bg-emerald-950/20 p-4 space-y-2">
+                    <div className="rounded-md border border-emerald-200 bg-emerald-50/50 dark:border-emerald-900 dark:bg-emerald-950/20 p-4 space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
                           1. Enrolled
@@ -558,7 +555,7 @@ export function ProjectsPhdPage() {
                       <div className="text-xs text-emerald-800 dark:text-emerald-300">
                         {scholar.programme.name}
                       </div>
-                      <div className="font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
+                      <div className="tabular-nums text-[11px] text-emerald-700 dark:text-emerald-400">
                         Semester {scholar.currentSemester} · Active Scholar
                       </div>
                     </div>
@@ -582,7 +579,7 @@ export function ProjectsPhdPage() {
                       return (
                         <div
                           key={type}
-                          className="rounded-xl border border-border bg-canvas p-4 flex flex-col justify-between gap-3"
+                          className="rounded-md border border-border bg-canvas p-4 flex flex-col justify-between gap-3"
                         >
                           <div className="space-y-2">
                             <div className="flex items-center justify-between gap-2">
@@ -638,7 +635,7 @@ export function ProjectsPhdPage() {
 
       {/* CREATE PROJECT MODAL */}
       <Dialog open={createProjOpen} onOpenChange={setCreateProjOpen}>
-        <DialogContent className="max-w-md rounded-2xl">
+        <DialogContent className="max-w-md rounded-md">
           <DialogHeader>
             <DialogTitle>Register Student Project</DialogTitle>
           </DialogHeader>
@@ -714,7 +711,7 @@ export function ProjectsPhdPage() {
 
       {/* SCHEDULE PROJECT REVIEW MODAL */}
       <Dialog open={Boolean(schedProject)} onOpenChange={(o) => !o && setSchedProject(null)}>
-        <DialogContent className="max-w-md rounded-2xl">
+        <DialogContent className="max-w-md rounded-md">
           <DialogHeader>
             <DialogTitle>Schedule Project Review</DialogTitle>
           </DialogHeader>
@@ -798,7 +795,7 @@ export function ProjectsPhdPage() {
               }}
               className="flex-1 overflow-y-auto p-6 space-y-4 text-xs"
             >
-              <div className="rounded-xl border border-border bg-canvas p-3.5 space-y-1">
+              <div className="rounded-md border border-border bg-canvas p-3.5 space-y-1">
                 <div className="font-semibold text-text-primary">{gradeDrawer.project.title}</div>
                 <div className="text-text-muted">
                   {gradeDrawer.project.student.rollNumber} ·{' '}
@@ -886,11 +883,11 @@ export function ProjectsPhdPage() {
             </div>
 
             <div className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
-              <div className="rounded-xl border border-border bg-canvas p-3.5 space-y-1">
+              <div className="rounded-md border border-border bg-canvas p-3.5 space-y-1">
                 <div className="font-semibold text-text-primary">
                   {phdDrawer.scholar.user.fullName}
                 </div>
-                <div className="font-mono text-text-muted">
+                <div className="tabular-nums text-text-muted">
                   {phdDrawer.scholar.rollNumber} · {phdDrawer.scholar.department.code}
                 </div>
               </div>

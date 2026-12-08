@@ -4,7 +4,6 @@ import { useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   CheckCircle2,
-  ClipboardCheck,
   Edit3,
   FileSpreadsheet,
   Globe,
@@ -468,16 +467,15 @@ export function AssessmentsPage() {
     return (
       <div className="space-y-6">
         <div>
-          <h1 className="text-[24px] font-semibold tracking-[-0.02em] flex items-center gap-2">
-            <ClipboardCheck className="h-5 w-5 text-[#0F294A] dark:text-[#38BDF8]" />
+          <h1 className="workspace-title flex items-center gap-2">
             Assessments &amp; Marks
           </h1>
           <p className="text-sm text-text-secondary mt-0.5">
-            Institutional assessment completion summaries and technical reporting.
+            View assessment completion totals by course.
           </p>
         </div>
 
-        <Card className="max-w-2xl rounded-2xl">
+        <Card className="max-w-2xl rounded-md">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-[#0F294A] dark:text-[#38BDF8]" />
@@ -496,7 +494,7 @@ export function AssessmentsPage() {
             </p>
             <Button
               onClick={() => handleExport()}
-              className="bg-[#0B1F3A] hover:bg-[#132F57] text-white"
+              className="bg-[#174650] hover:bg-[#103841] text-white"
             >
               <FileSpreadsheet className="h-4 w-4" />
               Export Technical Summary CSV
@@ -511,18 +509,17 @@ export function AssessmentsPage() {
   const totalWeightage = components.reduce((s, c) => s + c.weightage, 0);
 
   return (
-    <div className="space-y-6">
+    <div className="module-layout space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-[24px] font-semibold tracking-[-0.02em] flex items-center gap-2">
-            <ClipboardCheck className="h-5 w-5 text-[#0F294A] dark:text-[#38BDF8]" />
+          <h1 className="workspace-title flex items-center gap-2">
             Assessments &amp; Marks
           </h1>
           <p className="text-sm text-text-secondary mt-0.5">
             {isStudent
-              ? 'Published semester assessment results and post-publication mark correction requests.'
-              : 'Course assessment components, marks entry, departmental approval, and mark correction review.'}
+              ? 'View your published marks or request a correction.'
+              : 'Select a course to view assessments and available marks actions.'}
           </p>
         </div>
 
@@ -539,7 +536,7 @@ export function AssessmentsPage() {
       </div>
 
       {/* Clean Role-Scoped Tabs */}
-      <div className="flex flex-wrap gap-1.5 border-b border-border pb-2">
+      <div className="module-switcher flex flex-wrap gap-1.5 border-b border-border pb-2">
         {isStudent ? (
           <button
             type="button"
@@ -611,12 +608,12 @@ export function AssessmentsPage() {
               {myMarksQuery.data.courses.map((courseBlock) => (
                 <div
                   key={courseBlock.courseOffering.id}
-                  className="rounded-2xl bg-white dark:bg-canvas-surface border border-slate-200 dark:border-border p-5 space-y-4"
+                  className="rounded-md bg-white dark:bg-canvas-surface border border-slate-200 dark:border-border p-5 space-y-4"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                        <span className="tabular-nums text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                           {courseBlock.courseOffering.course.code}
                         </span>
                         <Badge variant="default">Sec {courseBlock.courseOffering.section}</Badge>
@@ -625,14 +622,14 @@ export function AssessmentsPage() {
                         {courseBlock.courseOffering.course.title}
                       </h3>
                     </div>
-                    <Badge variant="navy" className="font-mono tabular-nums shrink-0">
+                    <Badge variant="navy" className="tabular-nums shrink-0">
                       {courseBlock.summary.weightedTotal} /{' '}
                       {courseBlock.summary.publishedWeightage}%
                     </Badge>
                   </div>
 
                   {courseBlock.components.filter((c) => c.mark !== null).length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-text-muted">
+                    <div className="rounded-md border border-dashed border-border p-4 text-center text-xs text-text-muted">
                       No marks have been published for this course yet.
                     </div>
                   ) : (
@@ -648,7 +645,7 @@ export function AssessmentsPage() {
                         return (
                           <div
                             key={comp.componentId}
-                            className="rounded-xl border border-border bg-canvas p-3.5 space-y-2"
+                            className="rounded-md border border-border bg-canvas p-3.5 space-y-2"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <div>
@@ -660,7 +657,7 @@ export function AssessmentsPage() {
                                 </div>
                               </div>
                               <div className="text-right">
-                                <div className="font-mono text-sm font-semibold tabular-nums">
+                                <div className="tabular-nums text-sm font-semibold tabular-nums">
                                   {comp.mark.isAbsent ? 'AB' : comp.mark.marksObtained}{' '}
                                   <span className="text-xs font-normal text-text-muted">
                                     / {comp.maxMarks}
@@ -731,13 +728,13 @@ export function AssessmentsPage() {
                       setSelectedComponentId('');
                     }}
                     className={cn(
-                      'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors',
+                      'inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-medium transition-colors',
                       active
                         ? 'bg-[#0B1F3A] text-white border-[#0B1F3A] dark:bg-[#38BDF8] dark:text-[#0B1120] dark:border-[#38BDF8]'
                         : 'bg-white dark:bg-canvas-surface border-slate-200 dark:border-border text-text-secondary hover:border-slate-300'
                     )}
                   >
-                    <span className="font-mono font-semibold">{o.course.code}</span>
+                    <span className="tabular-nums font-semibold">{o.course.code}</span>
                     <span className="hidden sm:inline opacity-85">· {o.course.title}</span>
                   </button>
                 );
@@ -753,7 +750,7 @@ export function AssessmentsPage() {
                   setCompWeightage('20');
                   setCompModal({ open: true, editingId: null });
                 }}
-                className="bg-[#0B1F3A] hover:bg-[#132F57] text-white"
+                className="bg-[#174650] hover:bg-[#103841] text-white"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Add Component
@@ -793,7 +790,7 @@ export function AssessmentsPage() {
                         )}
                       >
                         <span>{c.name}</span>
-                        <span className="font-mono text-[10px] opacity-80">
+                        <span className="tabular-nums text-[10px] opacity-80">
                           {c.weightage}% · /{c.maxMarks}
                         </span>
                         {c.isLocked && <Lock className="h-3 w-3 text-amber-400" />}
@@ -801,7 +798,7 @@ export function AssessmentsPage() {
                     );
                   })}
                 </div>
-                <span className="font-mono text-xs text-text-muted">
+                <span className="tabular-nums text-xs text-text-muted">
                   Allocated Weightage: {totalWeightage}% / 100%
                 </span>
               </div>
@@ -892,7 +889,7 @@ export function AssessmentsPage() {
                                 componentName: activeComponent.name,
                               })
                             }
-                            className="bg-[#0B1F3A] hover:bg-[#132F57] text-white"
+                            className="bg-[#174650] hover:bg-[#103841] text-white"
                           >
                             <Globe className="h-3.5 w-3.5" />
                             Publish Marks
@@ -924,7 +921,7 @@ export function AssessmentsPage() {
                               : 'border-border bg-canvas text-text-muted'
                           )}
                         >
-                          <span className="font-mono text-[11px]">{idx + 1}.</span>
+                          <span className="tabular-nums text-[11px]">{idx + 1}.</span>
                           <span>{step.label}</span>
                         </div>
                       ))}
@@ -1007,7 +1004,7 @@ export function AssessmentsPage() {
 
                             return (
                               <tr key={st.studentId} className="h-12 hover:bg-canvas-subtle/50">
-                                <td className="px-4 font-mono text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                                <td className="px-4 tabular-nums text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                                   {st.rollNumber}
                                 </td>
                                 <td className="px-4 font-medium text-text-primary">
@@ -1043,7 +1040,7 @@ export function AssessmentsPage() {
                                         }
                                       }}
                                       className={cn(
-                                        'h-8 w-24 rounded-md border px-2.5 text-right font-mono text-xs focus:outline-none focus:ring-2',
+                                        'h-8 w-24 rounded-md border px-2.5 text-right tabular-nums text-xs focus:outline-none focus:ring-2',
                                         isInvalid
                                           ? 'border-rose-500 bg-rose-50 text-rose-800 focus:ring-rose-300'
                                           : 'border-border bg-canvas-surface text-text-primary focus:ring-[#0F294A]/30',
@@ -1051,7 +1048,7 @@ export function AssessmentsPage() {
                                       )}
                                     />
                                   ) : (
-                                    <span className="font-mono text-xs font-semibold tabular-nums">
+                                    <span className="tabular-nums text-xs font-semibold tabular-nums">
                                       {existing?.isAbsent
                                         ? 'AB'
                                         : existing?.marksObtained ?? '—'}
@@ -1081,7 +1078,7 @@ export function AssessmentsPage() {
                                     </span>
                                   )}
                                 </td>
-                                <td className="px-4 text-right font-mono text-xs tabular-nums text-text-secondary">
+                                <td className="px-4 text-right tabular-nums text-xs tabular-nums text-text-secondary">
                                   {pct === '—' ? '—' : `${pct}%`}
                                 </td>
                                 <td className="px-4">
@@ -1176,12 +1173,12 @@ export function AssessmentsPage() {
                           <div className="font-medium text-text-primary">
                             {c.studentMark.student.user.fullName}
                           </div>
-                          <div className="font-mono text-[11px] text-text-muted">
+                          <div className="tabular-nums text-[11px] text-text-muted">
                             {c.studentMark.student.rollNumber}
                           </div>
                         </td>
                         <td className="px-4 py-2.5">
-                          <div className="font-mono text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                          <div className="tabular-nums text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                             {c.studentMark.component.courseOffering.course.code}
                           </div>
                           <div className="text-xs text-text-secondary">
@@ -1189,7 +1186,7 @@ export function AssessmentsPage() {
                           </div>
                         </td>
                         <td className="px-4 py-2.5">
-                          <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-canvas px-2 py-0.5 font-mono text-xs font-semibold tabular-nums">
+                          <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-canvas px-2 py-0.5 tabular-nums text-xs font-semibold tabular-nums">
                             {c.previousMarks ?? 'AB'}
                             <ArrowRight className="h-3 w-3 text-text-muted" />
                             <span className="text-[#0F294A] dark:text-[#38BDF8]">
@@ -1202,7 +1199,7 @@ export function AssessmentsPage() {
                             {formatCorrectionStatus(c.status)}
                           </Badge>
                         </td>
-                        <td className="px-4 py-2.5 font-mono text-xs text-text-muted whitespace-nowrap">
+                        <td className="px-4 py-2.5 tabular-nums text-xs text-text-muted whitespace-nowrap">
                           {formatTimestamp(c.createdAt)}
                         </td>
                       </tr>
@@ -1237,11 +1234,11 @@ export function AssessmentsPage() {
           ) : (
             <div className="grid md:grid-cols-2 gap-4">
               {(configsQuery.data ?? []).map((cfg) => (
-                <Card key={cfg.id} className="rounded-2xl">
+                <Card key={cfg.id} className="rounded-md">
                   <CardHeader>
                     <div className="flex items-center justify-between gap-2">
                       <Badge variant="navy">{cfg.programme.code}</Badge>
-                      <span className="font-mono text-xs text-text-muted">
+                      <span className="tabular-nums text-xs text-text-muted">
                         {cfg.semester.name}
                       </span>
                     </div>
@@ -1260,7 +1257,7 @@ export function AssessmentsPage() {
                         {cfg.rulesJson.components.map((c) => (
                           <span
                             key={c.name}
-                            className="rounded border border-border bg-canvas px-2 py-0.5 font-mono text-[11px]"
+                            className="rounded border border-border bg-canvas px-2 py-0.5 tabular-nums text-[11px]"
                           >
                             {c.name}: {c.weightage}%
                           </span>
@@ -1280,7 +1277,7 @@ export function AssessmentsPage() {
         open={compModal.open}
         onOpenChange={(o) => !o && setCompModal({ open: false, editingId: null })}
       >
-        <DialogContent className="max-w-md rounded-2xl">
+        <DialogContent className="max-w-md rounded-md">
           <DialogHeader>
             <DialogTitle>
               {compModal.editingId ? 'Edit Assessment Component' : 'Add Assessment Component'}
@@ -1351,7 +1348,7 @@ export function AssessmentsPage() {
 
       {/* REQUEST CORRECTION MODAL */}
       <Dialog open={Boolean(corrModal)} onOpenChange={(o) => !o && setCorrModal(null)}>
-        <DialogContent className="max-w-md rounded-2xl">
+        <DialogContent className="max-w-md rounded-md">
           <DialogHeader>
             <DialogTitle>Request Mark Correction</DialogTitle>
           </DialogHeader>
@@ -1364,7 +1361,7 @@ export function AssessmentsPage() {
           >
             <div className="rounded-lg border border-border bg-canvas p-3 text-xs space-y-1">
               <div className="font-semibold">{corrModal?.label}</div>
-              <div className="font-mono text-text-muted">
+              <div className="tabular-nums text-text-muted">
                 Current Published Marks: {corrModal?.currentMarks ?? 'AB'} /{' '}
                 {corrModal?.maxMarks}
               </div>
@@ -1466,7 +1463,7 @@ export function AssessmentsPage() {
                 ))}
               </div>
 
-              <div className="rounded-xl border border-border bg-canvas p-4 space-y-2">
+              <div className="rounded-md border border-border bg-canvas p-4 space-y-2">
                 <div className="flex justify-between">
                   <span className="text-text-muted">Student</span>
                   <span className="font-semibold">
@@ -1483,7 +1480,7 @@ export function AssessmentsPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-text-muted">Requested Delta</span>
-                  <span className="font-mono font-semibold">
+                  <span className="tabular-nums font-semibold">
                     {selectedCorrection.previousMarks ?? 'AB'} →{' '}
                     {selectedCorrection.requestedMarks} /{' '}
                     {selectedCorrection.studentMark.component.maxMarks}
@@ -1498,7 +1495,7 @@ export function AssessmentsPage() {
               </div>
 
               {selectedCorrection.hodReviewNote && (
-                <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 space-y-1 text-blue-950">
+                <div className="rounded-md border border-blue-200 bg-blue-50/70 p-3.5 space-y-1 text-blue-950">
                   <div className="font-semibold">
                     HoD Review ({selectedCorrection.hodReviewedBy?.fullName})
                   </div>
@@ -1507,7 +1504,7 @@ export function AssessmentsPage() {
               )}
 
               {selectedCorrection.deanDecisionNote && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 space-y-1 text-emerald-950">
+                <div className="rounded-md border border-emerald-200 bg-emerald-50/70 p-3.5 space-y-1 text-emerald-950">
                   <div className="font-semibold">
                     Dean Decision ({selectedCorrection.deanDecidedBy?.fullName})
                   </div>
@@ -1522,7 +1519,7 @@ export function AssessmentsPage() {
                     e.preventDefault();
                     hodReviewMutation.mutate();
                   }}
-                  className="rounded-xl border border-border bg-canvas p-4 space-y-3"
+                  className="rounded-md border border-border bg-canvas p-4 space-y-3"
                 >
                   <div className="font-semibold text-text-primary">
                     HoD Departmental Review
@@ -1549,7 +1546,7 @@ export function AssessmentsPage() {
               {isDean &&
                 (selectedCorrection.status === 'REQUESTED' ||
                   selectedCorrection.status === 'HOD_REVIEWED') && (
-                  <div className="rounded-xl border border-border bg-canvas p-4 space-y-3">
+                  <div className="rounded-md border border-border bg-canvas p-4 space-y-3">
                     <div className="font-semibold text-text-primary">
                       Dean (Academics) Final Decision
                     </div>
@@ -1596,7 +1593,7 @@ export function AssessmentsPage() {
 
       {/* CREATE POLICY MODAL (DEAN) */}
       <Dialog open={policyModalOpen} onOpenChange={setPolicyModalOpen}>
-        <DialogContent className="max-w-md rounded-2xl">
+        <DialogContent className="max-w-md rounded-md">
           <DialogHeader>
             <DialogTitle>New Institute Assessment Policy</DialogTitle>
           </DialogHeader>

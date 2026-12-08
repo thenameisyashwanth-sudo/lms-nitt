@@ -6,7 +6,6 @@ import {
   BarChart3,
   BookOpen,
   Building2,
-  Calendar,
   CalendarDays,
   ClipboardCheck,
   Clock,
@@ -229,7 +228,7 @@ export function DashboardPage() {
     <div className="space-y-6">
       {/* Optional Campus Notice Banner */}
       {noticeBanner && !bannerDismissed && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-300/60 bg-amber-50/90 dark:border-amber-800 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-950 dark:text-amber-100">
+        <div className="flex items-center justify-between gap-3 rounded-md border border-amber-300/60 bg-amber-50/90 dark:border-amber-800 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-950 dark:text-amber-100">
           <div className="flex items-center gap-2.5 min-w-0">
             <Megaphone className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
             <span className="font-medium leading-relaxed">{noticeBanner}</span>
@@ -245,25 +244,13 @@ export function DashboardPage() {
         </div>
       )}
 
-      {/* Institutional Welcome Hero Banner */}
-      <div className="bg-gradient-to-r from-[#0B1F3A] to-[#153663] text-white rounded-2xl p-6 shadow-sm">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-          <div className="space-y-2.5">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/15 border border-amber-300/30 px-3 py-1 text-xs font-medium text-amber-200">
-              <Calendar className="h-3.5 w-3.5 text-amber-300" />
-              <span>{semesterLabel}</span>
-            </div>
-            <div>
-              <h1 className="text-2xl font-semibold tracking-tight text-white">
-                Welcome, {user?.fullName}
-              </h1>
-              <p className="mt-1 text-sm text-slate-200/90">
-                {formatAppointmentSubtitle(activeAssignment)}
-              </p>
-            </div>
+      <header className="border-b border-border pb-5">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-nitt-navy dark:text-text-primary">{user?.fullName}</h1>
+            <p className="mt-1 text-sm text-text-secondary">{semesterLabel} &middot; {formatAppointmentSubtitle(activeAssignment)}</p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap gap-2">
             {roleActions.map((action) => {
               const Icon = action.icon;
               return (
@@ -272,8 +259,8 @@ export function DashboardPage() {
                   to={action.to}
                   className={
                     action.primary
-                      ? 'inline-flex items-center gap-1.5 rounded-lg bg-white text-[#0B1F3A] px-3.5 py-2 text-xs font-semibold hover:bg-slate-100 transition-colors'
-                      : 'inline-flex items-center gap-1.5 rounded-lg bg-white/10 border border-white/20 text-white px-3.5 py-2 text-xs font-semibold hover:bg-white/15 transition-colors'
+                      ? 'inline-flex items-center gap-1.5 rounded-lg bg-nitt-navy text-white px-3.5 py-2 text-xs font-semibold hover:bg-nitt-navy-hover transition-colors'
+                      : 'inline-flex items-center gap-1.5 rounded-lg bg-canvas-surface border border-border text-text-primary px-3.5 py-2 text-xs font-semibold hover:bg-canvas-subtle transition-colors'
                   }
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -283,86 +270,86 @@ export function DashboardPage() {
             })}
           </div>
         </div>
-      </div>
+      </header>
 
       {/* Institutional Metric Cards */}
-      {isLoading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {!isStudentRole && (isLoading ? (
+        <div className="metric-strip grid grid-cols-2 xl:grid-cols-4">
           {[1, 2, 3, 4].map((i) => (
             <Skeleton key={i} className="h-28" />
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <Card className="border-l-4 border-l-[#0F294A] dark:border-l-[#38BDF8]">
+        <div className="metric-strip grid grid-cols-2 xl:grid-cols-4">
+          <Card className="border-t-2 border-t-[#0F294A] dark:border-t-[#38BDF8]">
             <CardContent className="p-4 flex items-center justify-between">
               <div>
                 <p className="text-xs font-medium text-text-muted">Departments</p>
-                <p className="mt-1 text-2xl font-semibold font-mono tabular-nums">
+                <p className="mt-1 text-3xl font-semibold tabular-nums">
                   {data?.counts.departments ?? 0}
                 </p>
                 <p className="mt-1 text-[11px] text-text-secondary">Active academic units</p>
               </div>
-              <div className="h-10 w-10 rounded-lg bg-[#0F294A]/10 dark:bg-[#38BDF8]/15 flex items-center justify-center text-[#0F294A] dark:text-[#38BDF8]">
+              <div className="h-10 w-10 rounded-md bg-canvas-subtle flex items-center justify-center text-text-secondary">
                 <Building2 className="h-5 w-5" />
               </div>
             </CardContent>
           </Card>
 
-          <Card className="border-l-4 border-l-[#B45309] dark:border-l-[#F59E0B]">
+          <Card className="border-t-2 border-t-[#B45309] dark:border-t-[#F59E0B]">
             <CardContent className="p-4 flex items-center justify-between">
               <div>
                 <p className="text-xs font-medium text-text-muted">Programmes</p>
-                <p className="mt-1 text-2xl font-semibold font-mono tabular-nums">
+                <p className="mt-1 text-3xl font-semibold tabular-nums">
                   {data?.counts.programmes ?? 0}
                 </p>
                 <p className="mt-1 text-[11px] text-text-secondary">UG · PG · Ph.D. tracks</p>
               </div>
-              <div className="h-10 w-10 rounded-lg bg-[#B45309]/10 flex items-center justify-center text-[#B45309] dark:text-[#F59E0B]">
+              <div className="h-10 w-10 rounded-md bg-canvas-subtle flex items-center justify-center text-text-secondary">
                 <GraduationCap className="h-5 w-5" />
               </div>
             </CardContent>
           </Card>
 
-          <Card className="border-l-4 border-l-[#047857] dark:border-l-[#6EE7B7]">
+          <Card className="border-t-2 border-t-[#047857] dark:border-t-[#6EE7B7]">
             <CardContent className="p-4 flex items-center justify-between">
               <div>
                 <p className="text-xs font-medium text-text-muted">Courses &amp; Offerings</p>
-                <p className="mt-1 text-2xl font-semibold font-mono tabular-nums">
+                <p className="mt-1 text-3xl font-semibold tabular-nums">
                   {data?.counts.courses ?? 0}{' '}
                   <span className="text-sm text-text-muted">/ {data?.counts.courseOfferings ?? 0}</span>
                 </p>
                 <p className="mt-1 text-[11px] text-text-secondary">Catalog / Active offerings</p>
               </div>
-              <div className="h-10 w-10 rounded-lg bg-[#047857]/10 flex items-center justify-center text-[#047857] dark:text-[#6EE7B7]">
+              <div className="h-10 w-10 rounded-md bg-canvas-subtle flex items-center justify-center text-text-secondary">
                 <BookOpen className="h-5 w-5" />
               </div>
             </CardContent>
           </Card>
 
           {roleCode === 'ADMIN' ? (
-            <Card className="border-l-4 border-l-[#1D4ED8] dark:border-l-[#93C5FD]">
+            <Card className="border-t-2 border-t-[#1D4ED8] dark:border-t-[#93C5FD]">
               <CardContent className="p-4 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-medium text-text-muted">Active Accounts</p>
-                  <p className="mt-1 text-2xl font-semibold font-mono tabular-nums">
+                  <p className="mt-1 text-3xl font-semibold tabular-nums">
                     {data?.counts.activeUsers ?? 0}
                   </p>
                   <p className="mt-1 text-[11px] text-text-secondary">
                     {data?.counts.activeDelegations ?? 0} active delegations
                   </p>
                 </div>
-                <div className="h-10 w-10 rounded-lg bg-[#1D4ED8]/10 flex items-center justify-center text-[#1D4ED8] dark:text-[#93C5FD]">
+                <div className="h-10 w-10 rounded-md bg-canvas-subtle flex items-center justify-center text-text-secondary">
                   <Users className="h-5 w-5" />
                 </div>
               </CardContent>
             </Card>
           ) : (
-            <Card className="border-l-4 border-l-[#1D4ED8] dark:border-l-[#93C5FD]">
+            <Card className="border-t-2 border-t-[#1D4ED8] dark:border-t-[#93C5FD]">
               <CardContent className="p-4 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-medium text-text-muted">Active Appointments</p>
-                  <p className="mt-1 text-2xl font-semibold font-mono tabular-nums">
+                  <p className="mt-1 text-3xl font-semibold tabular-nums">
                     {assignments.length}
                   </p>
                   <p className="mt-1 text-[11px] text-text-secondary">
@@ -371,19 +358,19 @@ export function DashboardPage() {
                       : 'Active institutional role'}
                   </p>
                 </div>
-                <div className="h-10 w-10 rounded-lg bg-[#1D4ED8]/10 flex items-center justify-center text-[#1D4ED8] dark:text-[#93C5FD]">
+                <div className="h-10 w-10 rounded-md bg-canvas-subtle flex items-center justify-center text-text-secondary">
                   <ShieldCheck className="h-5 w-5" />
                 </div>
               </CardContent>
             </Card>
           )}
         </div>
-      )}
+      ))}
 
       {/* Role-Specific Primary Panels */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div className={`grid grid-cols-1 lg:grid-cols-12 gap-5 ${isStudentRole ? "student-panels" : ""}`}>
         {/* Left Main Section */}
-        <div className="lg:col-span-8 space-y-5">
+        <div className="min-w-0 lg:col-span-8 space-y-5">
           {roleCode === 'STUDENT' && (
             <Card>
               <CardHeader>
@@ -404,7 +391,7 @@ export function DashboardPage() {
                       >
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                            <span className="tabular-nums text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                               {enr.courseOffering.course.code}
                             </span>
                             <span className="font-medium text-text-primary">
@@ -452,7 +439,7 @@ export function DashboardPage() {
                       >
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                            <span className="tabular-nums text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                               {item.courseOffering.course.code}
                             </span>
                             <span className="font-medium">
@@ -465,7 +452,7 @@ export function DashboardPage() {
                             {item.courseOffering.semester.name}
                           </p>
                         </div>
-                        <Badge variant="navy" className="font-mono tabular-nums">
+                        <Badge variant="navy" className="tabular-nums">
                           {item.courseOffering._count.enrolments} Enrolled
                         </Badge>
                       </div>
@@ -494,7 +481,7 @@ export function DashboardPage() {
                     <div key={c.id} className="flex items-center justify-between px-5 py-3.5">
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs font-semibold">
+                          <span className="tabular-nums text-xs font-semibold">
                             {c.student.rollNumber}
                           </span>
                           <span className="font-medium">{c.student.user.fullName}</span>
@@ -607,7 +594,7 @@ export function DashboardPage() {
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                            <span className="tabular-nums text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                               {m.courseOffering.course.code}
                             </span>
                             <span className="font-medium text-sm text-text-primary truncate">
@@ -621,7 +608,7 @@ export function DashboardPage() {
                               v{m.latestVersion?.versionNumber ?? m.latestVersionNumber ?? 1}
                             </span>
                             <span>·</span>
-                            <span className="font-mono tabular-nums">
+                            <span className="tabular-nums">
                               {formatBytes(m.latestVersion?.fileSizeBytes ?? m.totalFileSizeBytes)}
                             </span>
                           </div>
@@ -673,10 +660,10 @@ export function DashboardPage() {
               </CardHeader>
               <CardContent>
                 {canViewCourseMarks ? (
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-canvas p-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-canvas p-4 text-xs">
                     <div>
                       <div className="text-text-muted">Active Correction Requests</div>
-                      <div className="mt-1 font-mono text-xl font-semibold tabular-nums">
+                      <div className="mt-1 tabular-nums text-xl font-semibold tabular-nums">
                         {data?.counts.activeCorrectionRequests ?? 0}
                       </div>
                     </div>
@@ -689,10 +676,10 @@ export function DashboardPage() {
                     {(myMarksQuery.data?.courses ?? []).map((c) => (
                       <div
                         key={c.courseOffering.id}
-                        className="rounded-xl border border-border bg-canvas p-3.5 text-xs"
+                        className="rounded-md border border-border bg-canvas p-3.5 text-xs"
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-mono font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                          <span className="tabular-nums font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                             {c.courseOffering.course.code}
                           </span>
                           <Badge variant="success" className="font-mono">
@@ -748,11 +735,11 @@ export function DashboardPage() {
                     return (
                       <div
                         key={evalType}
-                        className="rounded-xl border border-border bg-canvas p-3.5 flex items-center justify-between gap-2"
+                        className="rounded-md border border-border bg-canvas p-3.5 flex items-center justify-between gap-2"
                       >
                         <div>
                           <div className="text-text-muted">{formatPhdEvalType(evalType)}</div>
-                          <div className="mt-1 font-mono text-sm font-semibold">
+                          <div className="mt-1 tabular-nums text-sm font-semibold">
                             {myPhdQuery.isLoading ? 'Loading...' : outcomeLabel}
                           </div>
                         </div>
@@ -775,24 +762,24 @@ export function DashboardPage() {
                 </CardContent>
               ) : isStudentRole ? (
                 <CardContent className="text-xs">
-                  <div className="rounded-xl border border-border bg-canvas p-3.5">
+                  <div className="rounded-md border border-border bg-canvas p-3.5">
                     <div className="text-text-muted">Active Projects</div>
-                    <div className="mt-1 font-mono text-xl font-semibold tabular-nums">
+                    <div className="mt-1 tabular-nums text-xl font-semibold tabular-nums">
                       {data?.counts.activeProjects ?? 0}
                     </div>
                   </div>
                 </CardContent>
               ) : (
                 <CardContent className="grid sm:grid-cols-2 gap-3 text-xs">
-                  <div className="rounded-xl border border-border bg-canvas p-3.5">
+                  <div className="rounded-md border border-border bg-canvas p-3.5">
                     <div className="text-text-muted">Active Projects</div>
-                    <div className="mt-1 font-mono text-xl font-semibold tabular-nums">
+                    <div className="mt-1 tabular-nums text-xl font-semibold tabular-nums">
                       {data?.counts.activeProjects ?? 0}
                     </div>
                   </div>
-                  <div className="rounded-xl border border-border bg-canvas p-3.5">
-                    <div className="text-text-muted">Ph.D. Scholars in Scope</div>
-                    <div className="mt-1 font-mono text-xl font-semibold tabular-nums">
+                  <div className="rounded-md border border-border bg-canvas p-3.5">
+                    <div className="text-text-muted">Ph.D. scholars</div>
+                    <div className="mt-1 tabular-nums text-xl font-semibold tabular-nums">
                       {data?.counts.phdScholarsInScope ?? 0}
                     </div>
                   </div>
@@ -803,7 +790,7 @@ export function DashboardPage() {
         </div>
 
         {/* Right Column: Today's Schedule, Active Appointments & Quick Links */}
-        <div className="lg:col-span-4 space-y-5">
+        <div className="lg:col-span-4 space-y-5 lg:order-first">
           {canViewTimetable && (
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
@@ -831,10 +818,10 @@ export function DashboardPage() {
                       className="rounded-lg border border-border bg-canvas p-3 text-xs space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                        <span className="tabular-nums font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                           {slot.courseOffering.course.code}
                         </span>
-                        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-text-muted tabular-nums">
+                        <span className="inline-flex items-center gap-1 tabular-nums text-[11px] text-text-muted tabular-nums">
                           <Clock className="h-3 w-3" />
                           {slot.startTime}–{slot.endTime}
                         </span>
@@ -844,7 +831,7 @@ export function DashboardPage() {
                       </div>
                       <div className="flex items-center justify-between text-[11px] text-text-muted">
                         <span className="truncate">{slot.faculty.user.fullName}</span>
-                        <span className="inline-flex items-center gap-0.5 font-mono shrink-0">
+                        <span className="inline-flex items-center gap-0.5 tabular-nums shrink-0">
                           <MapPin className="h-3 w-3" />
                           {slot.room.code}
                         </span>

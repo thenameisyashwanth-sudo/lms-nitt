@@ -54,28 +54,27 @@ export function AuditLogsPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-[24px] font-semibold tracking-[-0.02em] flex items-center gap-2">
-            <FileSearch className="h-5 w-5 text-[#0F294A] dark:text-[#38BDF8]" />
+          <h1 className="workspace-title flex items-center gap-2">
             Activity Logs
           </h1>
           <p className="text-sm text-text-secondary mt-0.5">
-            Review recent portal sign-ins, academic record updates, and administrative actions.
+            Search sign-ins and changes to institute records.
           </p>
         </div>
         <Badge variant="navy">{scopeLabel}</Badge>
       </div>
 
-      <Card>
+      <Card className="audit-register">
         <CardHeader>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <CardTitle>Recent Activity</CardTitle>
               <CardDescription>
-                Select any row to inspect change details and technical event metadata.
+                Select an entry to see who made the change and what was recorded.
               </CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative w-64">
+              <div className="relative w-full sm:w-64">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-text-muted" />
                 <Input
                   value={search}
@@ -149,14 +148,14 @@ export function AuditLogsPage() {
                               <ChevronRight className="h-4 w-4" />
                             )}
                           </td>
-                          <td className="px-3 py-2.5 font-mono text-xs tabular-nums whitespace-nowrap text-text-secondary">
+                          <td className="px-3 py-2.5 tabular-nums text-xs tabular-nums whitespace-nowrap text-text-secondary">
                             {formatTimestamp(log.createdAt)}
                           </td>
                           <td className="px-3 py-2.5">
                             <div className="font-medium text-text-primary truncate max-w-[190px]">
                               {log.actor?.fullName ?? 'System'}
                             </div>
-                            <div className="font-mono text-[11px] text-text-muted truncate max-w-[190px]">
+                            <div className="tabular-nums text-[11px] text-text-muted truncate max-w-[190px]">
                               {log.actor?.email ?? '—'}
                             </div>
                           </td>
@@ -177,7 +176,7 @@ export function AuditLogsPage() {
                               {formatAuditScope(log.auditScope)}
                             </Badge>
                           </td>
-                          <td className="px-3 py-2.5 font-mono text-xs text-text-muted whitespace-nowrap">
+                          <td className="px-3 py-2.5 tabular-nums text-xs text-text-muted whitespace-nowrap">
                             {log.ipAddress ?? '—'}
                           </td>
                         </tr>
@@ -187,14 +186,14 @@ export function AuditLogsPage() {
                               <div className="mb-3 flex flex-wrap items-center gap-3 text-[11px] text-text-muted">
                                 <span>
                                   Event Code:{' '}
-                                  <code className="rounded bg-canvas-surface border border-border px-1.5 py-0.5 font-mono text-text-secondary">
+                                  <code className="rounded bg-canvas-surface border border-border px-1.5 py-0.5 tabular-nums text-text-secondary">
                                     {log.action}
                                   </code>
                                 </span>
                                 {log.entityId && (
                                   <span>
                                     Record ID:{' '}
-                                    <code className="rounded bg-canvas-surface border border-border px-1.5 py-0.5 font-mono text-text-secondary">
+                                    <code className="rounded bg-canvas-surface border border-border px-1.5 py-0.5 tabular-nums text-text-secondary">
                                       {log.entityId}
                                     </code>
                                   </span>
@@ -205,7 +204,7 @@ export function AuditLogsPage() {
                                   <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#BE123C] dark:text-[#FDA4AF]">
                                     Previous State
                                   </div>
-                                  <pre className="rounded-md border border-border bg-canvas-surface p-3 font-mono text-xs overflow-x-auto max-h-60 text-text-secondary">
+                                  <pre className="rounded-md border border-border bg-canvas-surface p-3 tabular-nums text-xs overflow-x-auto max-h-60 text-text-secondary">
                                     {log.oldValue
                                       ? JSON.stringify(log.oldValue, null, 2)
                                       : 'null (New record / No prior state)'}
@@ -215,7 +214,7 @@ export function AuditLogsPage() {
                                   <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#047857] dark:text-[#6EE7B7]">
                                     Updated State
                                   </div>
-                                  <pre className="rounded-md border border-border bg-canvas-surface p-3 font-mono text-xs overflow-x-auto max-h-60 text-text-secondary">
+                                  <pre className="rounded-md border border-border bg-canvas-surface p-3 tabular-nums text-xs overflow-x-auto max-h-60 text-text-secondary">
                                     {log.newValue
                                       ? JSON.stringify(log.newValue, null, 2)
                                       : 'null (Record removed / No new state)'}
