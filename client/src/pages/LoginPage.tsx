@@ -8,7 +8,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { ApiClientError } from '@/lib/api';
 
-const SHOW_DEV_ACCOUNTS = import.meta.env.VITE_SHOW_DEV_ACCOUNTS === 'true';
+const SHOW_DEV_ACCOUNTS = import.meta.env.DEV && import.meta.env.VITE_SHOW_DEV_ACCOUNTS === 'true';
 
 const DEMO_ACCOUNTS = [
   { email: 'admin@nitt.edu', role: 'System Administrator' },

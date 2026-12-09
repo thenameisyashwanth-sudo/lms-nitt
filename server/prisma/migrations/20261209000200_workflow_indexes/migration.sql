@@ -1,0 +1,13 @@
+BEGIN;
+CREATE INDEX "timetable_entries_faculty_id_idx" ON "timetable_entries" (faculty_id);
+CREATE INDEX "timetable_entries_course_offering_id_idx" ON "timetable_entries" (course_offering_id);
+CREATE INDEX "timetable_entries_day_of_week_idx" ON "timetable_entries" (day_of_week);
+CREATE INDEX "timetable_drafts_status_department_id_idx" ON "timetable_drafts" (status, department_id);
+CREATE UNIQUE INDEX "timetable_drafts_semester_id_department_id_version_number_key" ON "timetable_drafts" (semester_id, department_id, version_number);
+CREATE INDEX "faculty_course_assignments_course_offering_id_idx" ON "faculty_course_assignments" (course_offering_id);
+CREATE INDEX "mark_correction_requests_student_mark_id_idx" ON "mark_correction_requests" (student_mark_id);
+CREATE INDEX "projects_supervisor_id_idx" ON "projects" (supervisor_id);
+CREATE INDEX "projects_panel_user_ids_idx" ON "projects" USING GIN (panel_user_ids);
+CREATE INDEX "phd_scholar_committees_faculty_id_idx" ON "phd_scholar_committees" (faculty_id);
+CREATE UNIQUE INDEX user_role_assignments_active_scope_key ON user_role_assignments (user_id, role_id, scope_type, scope_id) NULLS NOT DISTINCT WHERE is_active AND revoked_at IS NULL;
+COMMIT;

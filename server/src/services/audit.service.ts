@@ -53,11 +53,7 @@ export function extractRequestMeta(req?: Request): {
   if (!req) {
     return { ipAddress: null, userAgent: null };
   }
-  const forwarded = req.headers['x-forwarded-for'];
-  const ip =
-    typeof forwarded === 'string'
-      ? forwarded.split(',')[0].trim()
-      : req.ip || req.socket?.remoteAddress || null;
+  const ip = req.ip || req.socket?.remoteAddress || null;
   const userAgent =
     typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null;
 

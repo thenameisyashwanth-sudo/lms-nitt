@@ -3,12 +3,42 @@ import { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { buildPaginationMeta, parsePagination, sendSuccess } from '../lib/response.js';
-import { authenticate, authorize } from '../middleware/auth.middleware.js';
+import { authenticate, authorize, findAuthorizationMatch, loadAuthContext, getAuthorizedDepartments } from '../middleware/auth.middleware.js';
 import { AppError } from '../middleware/error.middleware.js';
 import { resolveCanonicalPermissionCode } from '../rbac/permissions.js';
 import { auditLog } from '../services/audit.service.js';
 
 const router = Router();
+
+const restrictedPermissions = new Set([
+  'role:assign', 'role:revoke', 'delegation:manage', 'user:delete', 'settings:manage', 'marks:execute_correction',
+]);
+
+async function targetDepartment(type: ScopeType, id: string | null | undefined) {
+  if (type === ScopeType.INSTITUTE) {
+    if (id) throw new AppError(400, 'INVALID_SCOPE', 'Institute authority does not take a resource ID.');
+    return null;
+  }
+  if (!id) throw new AppError(400, 'MISSING_SCOPE_ID', 'Select a resource for this scope.');
+  const where = { id };
+  let departmentId: string | undefined;
+  switch (type) {
+    case ScopeType.DEPARTMENT:
+      departmentId = (await prisma.department.findUnique({ where, select: { id: true } }))?.id;
+      break;
+    case ScopeType.COURSE_OFFERING:
+      departmentId = (await prisma.courseOffering.findUnique({ where, select: { course: { select: { departmentId: true } } } }))?.course.departmentId;
+      break;
+    case ScopeType.PROJECT_PANEL:
+      departmentId = (await prisma.project.findUnique({ where, select: { student: { select: { departmentId: true } } } }))?.student.departmentId;
+      break;
+    case ScopeType.PHD_COMMITTEE:
+      departmentId = (await prisma.studentProfile.findFirst({ where: { id, programme: { level: 'PHD' } }, select: { departmentId: true } }))?.departmentId;
+      break;
+  }
+  if (!departmentId) throw new AppError(404, 'SCOPE_NOT_FOUND', 'The selected scope was not found.');
+  return departmentId;
+}
 
 const createDelegationSchema = z.object({
   delegatorId: z.string().uuid().optional(),
@@ -28,17 +58,17 @@ router.get(
   async (req: Request, res: Response, next) => {
     try {
       const { page, limit, skip, search } = parsePagination(req);
-      const isAdmin = req.auth!.permissionSet.has('delegation:manage');
+      const isAdmin = getAuthorizedDepartments(req.auth!, 'delegation:manage') === 'INSTITUTE';
 
       const where: Prisma.DelegationWhereInput = {
-        ...(isAdmin
+        AND: [isAdmin
           ? {}
           : {
               OR: [
                 { delegatorId: req.auth!.user.id },
                 { delegateeId: req.auth!.user.id },
               ],
-            }),
+            }],
         ...(search
           ? {
               OR: [
@@ -75,7 +105,7 @@ router.get(
 router.post(
   '/',
   authenticate,
-  authorize('delegation:manage'),
+  authorize('delegation:manage', () => ({ scopeType: ScopeType.INSTITUTE })),
   async (req: Request, res: Response, next) => {
     try {
       const input = createDelegationSchema.parse(req.body);
@@ -83,8 +113,8 @@ router.post(
 
       const canonicalCode = resolveCanonicalPermissionCode(input.permissionCode);
       const [delegator, delegatee, permission] = await Promise.all([
-        prisma.user.findUnique({ where: { id: delegatorId }, select: { id: true } }),
-        prisma.user.findUnique({ where: { id: input.delegateeId }, select: { id: true } }),
+        loadAuthContext(delegatorId),
+        prisma.user.findUnique({ where: { id: input.delegateeId, isActive: true }, select: { id: true } }),
         prisma.permission.findUnique({ where: { code: canonicalCode } }),
       ]);
 
@@ -98,12 +128,14 @@ router.post(
         throw new AppError(404, 'PERMISSION_NOT_FOUND', 'Unknown permissionCode.');
       }
 
-      if (input.scopeType !== ScopeType.INSTITUTE && !input.scopeId) {
-        throw new AppError(
-          400,
-          'SCOPE_ID_REQUIRED',
-          `scopeId is required for scopeType '${input.scopeType}'.`
-        );
+      if (delegatorId === input.delegateeId || req.auth!.user.id === input.delegateeId) {
+        throw new AppError(403, 'SELF_DELEGATION', 'You cannot grant authority to yourself.');
+      }
+      const departmentId = await targetDepartment(input.scopeType, input.scopeId);
+      const target = { scopeType: input.scopeType, scopeId: input.scopeId, departmentId };
+      if (restrictedPermissions.has(canonicalCode) ||
+          !findAuthorizationMatch({ ...delegator, delegations: [] }, canonicalCode, [target])) {
+        throw new AppError(403, 'INVALID_GRANT', 'The named grantor cannot delegate this permission for this resource.');
       }
 
       const validFrom = input.validFrom ?? new Date();
@@ -111,31 +143,35 @@ router.post(
         throw new AppError(400, 'INVALID_VALIDITY', 'validUntil must be after validFrom.');
       }
 
-      const created = await prisma.delegation.create({
-        data: {
-          delegatorId,
-          delegateeId: input.delegateeId,
-          permissionCode: input.permissionCode,
-          scopeType: input.scopeType,
-          scopeId: input.scopeType === ScopeType.INSTITUTE ? null : (input.scopeId ?? null),
-          reason: input.reason ?? null,
-          validFrom,
-          validUntil: input.validUntil ?? null,
-        },
-        include: {
-          delegator: { select: { id: true, fullName: true, email: true } },
-          delegatee: { select: { id: true, fullName: true, email: true } },
-        },
-      });
+      const created = await prisma.$transaction(async (tx) => {
+        const created = await tx.delegation.create({
+          data: {
+            delegatorId,
+            delegateeId: input.delegateeId,
+            permissionCode: canonicalCode,
+            scopeType: input.scopeType,
+            scopeId: input.scopeType === ScopeType.INSTITUTE ? null : (input.scopeId ?? null),
+            reason: input.reason ?? null,
+            validFrom,
+            validUntil: input.validUntil ?? null,
+          },
+          include: {
+            delegator: { select: { id: true, fullName: true, email: true } },
+            delegatee: { select: { id: true, fullName: true, email: true } },
+          },
+        });
 
-      await auditLog({
-        action: 'CREATE_DELEGATION',
-        module: 'IDENTITY',
-        auditScope: AuditScope.SYSTEM,
-        entityType: 'Delegation',
-        entityId: created.id,
-        newValue: created,
-        req,
+        await auditLog({
+          tx,
+          action: 'CREATE_DELEGATION',
+          module: 'IDENTITY',
+          auditScope: AuditScope.SYSTEM,
+          entityType: 'Delegation',
+          entityId: created.id,
+          newValue: created,
+          req,
+        });
+        return created;
       });
 
       sendSuccess(res, created, 201);
@@ -151,20 +187,24 @@ async function handleRevokeDelegation(req: Request, res: Response, id: string): 
     throw new AppError(404, 'DELEGATION_NOT_FOUND', 'Delegation not found.');
   }
 
-  const revoked = await prisma.delegation.update({
-    where: { id },
-    data: { isRevoked: true },
-  });
+  const revoked = await prisma.$transaction(async (tx) => {
+    const revoked = await tx.delegation.update({
+      where: { id },
+      data: { isRevoked: true },
+    });
 
-  await auditLog({
-    action: 'REVOKE_DELEGATION',
-    module: 'IDENTITY',
-    auditScope: AuditScope.SYSTEM,
-    entityType: 'Delegation',
-    entityId: revoked.id,
-    oldValue: existing,
-    newValue: revoked,
-    req,
+    await auditLog({
+      tx,
+      action: 'REVOKE_DELEGATION',
+      module: 'IDENTITY',
+      auditScope: AuditScope.SYSTEM,
+      entityType: 'Delegation',
+      entityId: revoked.id,
+      oldValue: existing,
+      newValue: revoked,
+      req,
+    });
+    return revoked;
   });
 
   sendSuccess(res, { revoked: true, delegation: revoked });
@@ -173,7 +213,7 @@ async function handleRevokeDelegation(req: Request, res: Response, id: string): 
 router.delete(
   '/:id',
   authenticate,
-  authorize('delegation:manage'),
+  authorize('delegation:manage', () => ({ scopeType: ScopeType.INSTITUTE })),
   async (req: Request, res: Response, next) => {
     try {
       await handleRevokeDelegation(req, res, String(req.params.id));
@@ -186,7 +226,7 @@ router.delete(
 router.delete(
   '/',
   authenticate,
-  authorize('delegation:manage'),
+  authorize('delegation:manage', () => ({ scopeType: ScopeType.INSTITUTE })),
   async (req: Request, res: Response, next) => {
     try {
       const id =

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronDown, Shield, UserCheck } from 'lucide-react';
+import { KeyRound, Shield, UserCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -10,16 +10,20 @@ import { ApiClientError, apiRequest } from '@/lib/api';
 import { formatScopeType } from '@/lib/utils';
 
 export function ProfilePage() {
-  const { user, assignments, delegations, permissions, hasPermission, refreshSession } = useAuth();
+  const { user, assignments, delegations, hasPermission, refreshSession } = useAuth();
   const { toast } = useToast();
 
   const canFullEdit = hasPermission('profile:edit_own_full');
-  const isSystemAdmin = assignments.some((a) => a.roleCode === 'ADMIN');
 
   const [fullName, setFullName] = useState(user?.fullName ?? '');
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl ?? '');
   const [saving, setSaving] = useState(false);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
 
   useEffect(() => {
     setFullName(user?.fullName ?? '');
@@ -57,6 +61,45 @@ export function ProfilePage() {
     }
   };
 
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPassword.length < 8) {
+      toast('Password too short', {
+        description: 'New password must be at least 8 characters.',
+        variant: 'error',
+      });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast('Passwords do not match', {
+        description: 'New password and confirmation must match.',
+        variant: 'error',
+      });
+      return;
+    }
+    setChangingPassword(true);
+    try {
+      await apiRequest('/profile/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      toast('Password updated', {
+        description: 'Other active refresh sessions have been revoked.',
+        variant: 'success',
+      });
+    } catch (err) {
+      toast('Failed to change password', {
+        description: err instanceof ApiClientError ? err.message : 'Unexpected error',
+        variant: 'error',
+      });
+    } finally {
+      setChangingPassword(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <header className="profile-identity">
@@ -65,6 +108,7 @@ export function ProfilePage() {
       </header>
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(290px,.55fr)]">
         {/* Editable Profile Form */}
+        <div className="min-w-0 space-y-5">
         <Card className="min-w-0">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -80,17 +124,18 @@ export function ProfilePage() {
           <CardContent>
             <form onSubmit={handleSave} className="grid gap-5 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-text-secondary">
+                <label htmlFor="profile-email" className="text-xs font-semibold text-text-secondary">
                   Institutional Email
                 </label>
-                <Input value={user?.email ?? ''} disabled className="font-mono" />
+                <Input id="profile-email" value={user?.email ?? ''} disabled className="font-mono" />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-text-secondary">
+                <label htmlFor="profile-full-name" className="text-xs font-semibold text-text-secondary">
                   Full Name {!canFullEdit && <span className="text-text-muted">(Read-only)</span>}
                 </label>
                 <Input
+                  id="profile-full-name"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   disabled={!canFullEdit}
@@ -98,8 +143,9 @@ export function ProfilePage() {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-text-secondary">Phone Number</label>
+                <label htmlFor="profile-phone" className="text-xs font-semibold text-text-secondary">Phone Number</label>
                 <Input
+                  id="profile-phone"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="+91-431-2503000"
@@ -107,8 +153,9 @@ export function ProfilePage() {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-text-secondary">Avatar URL</label>
+                <label htmlFor="profile-avatar" className="text-xs font-semibold text-text-secondary">Avatar URL</label>
                 <Input
+                  id="profile-avatar"
                   value={avatarUrl}
                   onChange={(e) => setAvatarUrl(e.target.value)}
                   placeholder="https://..."
@@ -122,8 +169,6 @@ export function ProfilePage() {
           </CardContent>
         </Card>
 
-        {/* Academic Record + Appointments */}
-        <div className="min-w-0 space-y-6">
           {(user?.studentProfile || user?.facultyProfile) && (
             <Card>
               <CardHeader>
@@ -155,7 +200,6 @@ export function ProfilePage() {
                     </div>
                   </>
                 )}
-
                 {user.facultyProfile && (
                   <>
                     <div className="flex items-start justify-between gap-6 py-2 border-b border-border">
@@ -179,6 +223,11 @@ export function ProfilePage() {
               </CardContent>
             </Card>
           )}
+
+        </div>
+        {/* Academic Record + Appointments */}
+        <div className="min-w-0 space-y-6">
+
 
           <Card>
             <CardHeader>
@@ -227,24 +276,64 @@ export function ProfilePage() {
                 </div>
               )}
 
-              {isSystemAdmin && (
-                <details className="group rounded-lg border border-border bg-canvas p-3">
-                  <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-semibold text-text-secondary">
-                    <span>Account permissions ({permissions.length})</span>
-                    <ChevronDown className="h-4 w-4 text-text-muted transition-transform group-open:rotate-180" />
-                  </summary>
-                  <div className="mt-3 flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
-                    {permissions.map((perm) => (
-                      <span
-                        key={perm}
-                        className="rounded border border-border bg-canvas-surface px-2 py-0.5 tabular-nums text-[11px] text-text-secondary"
-                      >
-                        {perm}
-                      </span>
-                    ))}
-                  </div>
-                </details>
-              )}
+
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <KeyRound className="h-4.5 w-4.5 text-[#0F294A] dark:text-[#38BDF8]" />
+                Change Password
+              </CardTitle>
+              <CardDescription>
+                Update your account password. Active refresh sessions are revoked on change.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleChangePassword} className="space-y-3.5">
+                <div className="space-y-1">
+                  <label htmlFor="cur-pwd" className="text-xs font-semibold text-text-secondary">
+                    Current Password
+                  </label>
+                  <Input
+                    id="cur-pwd"
+                    type="password"
+                    required
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="new-pwd" className="text-xs font-semibold text-text-secondary">
+                    New Password
+                  </label>
+                  <Input
+                    id="new-pwd"
+                    type="password"
+                    required
+                    minLength={8}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="confirm-pwd" className="text-xs font-semibold text-text-secondary">
+                    Confirm New Password
+                  </label>
+                  <Input
+                    id="confirm-pwd"
+                    type="password"
+                    required
+                    minLength={8}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                  />
+                </div>
+                <Button type="submit" variant="outline" disabled={changingPassword}>
+                  {changingPassword ? 'Updating Password...' : 'Update Password'}
+                </Button>
+              </form>
             </CardContent>
           </Card>
         </div>

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Building2,
@@ -11,26 +12,46 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { SelectInput } from '@/components/ui/input';
 import { TableSkeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { ApiClientError, apiRequest, downloadAuthorizedFile } from '@/lib/api';
-import { formatAuditModule, formatScopeType, formatTimestamp } from '@/lib/utils';
+import {
+  formatAuditModule,
+  formatExportScope,
+  formatReportType,
+  formatTimestamp,
+} from '@/lib/utils';
 import { AdministrativeReportResponse, ReportExportHistoryItem } from '@/types/lms';
 
 export function ReportsPage() {
   const { activeAssignment } = useAuth();
   const { toast } = useToast();
   const qc = useQueryClient();
+  const [selectedSemesterId, setSelectedSemesterId] = useState<string | null>(null);
 
-  const reportQuery = useQuery({
-    queryKey: ['administrative-report'],
+  const initialMetaQuery = useQuery({
+    queryKey: ['reports-semesters-meta'],
     queryFn: async () =>
       (await apiRequest<AdministrativeReportResponse>('/reports/administrative')).data,
   });
 
+  const activeSemId =
+    selectedSemesterId ??
+    initialMetaQuery.data?.semesters?.find((s) => s.isActive)?.id ??
+    'all';
+
+  const reportQuery = useQuery({
+    queryKey: ['administrative-report', activeSemId, activeAssignment?.id],
+    queryFn: async () => {
+      const qs = activeSemId ? `?semesterId=${encodeURIComponent(activeSemId)}` : '';
+      return (await apiRequest<AdministrativeReportResponse>(`/reports/administrative${qs}`)).data;
+    },
+  });
+
   const historyQuery = useQuery({
-    queryKey: ['report-exports-history'],
+    queryKey: ['report-exports-history', activeAssignment?.id],
     queryFn: async () =>
       apiRequest<ReportExportHistoryItem[]>('/reports/history?page=1&limit=15'),
   });
@@ -46,8 +67,11 @@ export function ReportsPage() {
 
   const handleExportCsv = async () => {
     try {
+      const qs = activeSemId
+        ? `&semesterId=${encodeURIComponent(activeSemId)}`
+        : '';
       await downloadAuthorizedFile(
-        '/reports/administrative/export?format=csv',
+        `/reports/administrative/export?format=csv${qs}`,
         `lms-nitt-${(report?.scopeMode ?? 'report').toLowerCase()}-report.csv`
       );
       qc.invalidateQueries({ queryKey: ['report-exports-history'] });
@@ -76,6 +100,7 @@ export function ReportsPage() {
             </div>
             <div className="text-xs text-slate-600">
               LMS-NITT · {scopeBadgeText}
+              {report?.selectedSemesterLabel ? ` · ${report.selectedSemesterLabel}` : ''}
             </div>
           </div>
         </div>
@@ -99,6 +124,21 @@ export function ReportsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {report?.scopeMode !== 'SYSTEM' && (report?.semesters?.length ?? 0) > 0 && (
+            <SelectInput
+              aria-label="Filter report by semester"
+              value={activeSemId}
+              onChange={(e) => setSelectedSemesterId(e.target.value)}
+              className="w-52"
+            >
+              <option value="all">All Semesters</option>
+              {report?.semesters?.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.academicYear.label}){s.isActive ? ' · Active' : ''}
+                </option>
+              ))}
+            </SelectInput>
+          )}
           <Button
             onClick={handleExportCsv}
             className="bg-[#174650] hover:bg-[#103841] text-white"
@@ -115,9 +155,12 @@ export function ReportsPage() {
 
       {reportQuery.isLoading ? (
         <TableSkeleton rows={5} cols={4} />
-      ) : !report ? (
-        <Card className="p-10 text-center text-sm text-[#BE123C]">
-          Unable to load administrative report.
+      ) : reportQuery.isError || !report ? (
+        <Card className="p-8 flex items-center justify-between gap-4">
+          <span className="text-sm text-[#BE123C]">Unable to load administrative report.</span>
+          <Button variant="outline" size="sm" onClick={() => reportQuery.refetch()}>
+            Retry
+          </Button>
         </Card>
       ) : report.scopeMode === 'SYSTEM' && report.technicalSummary ? (
         /* ADMIN SYSTEM OPERATIONS VIEW */
@@ -191,6 +234,7 @@ export function ReportsPage() {
                     <thead>
                       <tr className="border-b border-border bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted">
                         <th className="px-4 py-3">Role</th>
+                        <th className="px-4 py-3 text-right">Unique Users</th>
                         <th className="px-4 py-3 text-right">Active Assignments</th>
                       </tr>
                     </thead>
@@ -199,6 +243,9 @@ export function ReportsPage() {
                         <tr key={r.roleCode} className="h-11">
                           <td className="px-4 font-medium">{r.roleName}</td>
                           <td className="px-4 text-right tabular-nums">
+                            {r.uniqueUsers ?? r.activeAssignments}
+                          </td>
+                          <td className="px-4 text-right tabular-nums text-text-muted">
                             {r.activeAssignments}
                           </td>
                         </tr>
@@ -367,7 +414,7 @@ export function ReportsPage() {
       <Card className="no-print">
         <CardHeader>
           <CardTitle>Recent Exports History</CardTitle>
-          <CardDescription>Previous CSV downloads</CardDescription>
+          <CardDescription>Previous report and timetable exports</CardDescription>
         </CardHeader>
         <CardContent className="p-0">
           {historyQuery.isLoading ? (
@@ -394,9 +441,11 @@ export function ReportsPage() {
                       <td className="px-4 tabular-nums text-xs text-text-secondary whitespace-nowrap">
                         {formatTimestamp(exp.createdAt)}
                       </td>
-                      <td className="px-4 font-medium">{exp.reportType}</td>
+                      <td className="px-4 font-medium">{formatReportType(exp.reportType)}</td>
                       <td className="px-4">
-                        <Badge variant="default">{formatScopeType(exp.scopeType)}</Badge>
+                        <Badge variant="default">
+                          {formatExportScope(exp.reportType, exp.scopeType)}
+                        </Badge>
                       </td>
                       <td className="px-4 text-xs text-text-secondary">
                         {exp.requestedBy.fullName}

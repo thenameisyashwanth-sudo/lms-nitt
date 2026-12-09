@@ -41,4 +41,12 @@ if (!parsed.success) {
   process.exit(1);
 }
 
-export const env = parsed.data;
+const config = parsed.data;
+if (config.NODE_ENV === 'production') {
+  const secrets = [config.JWT_ACCESS_SECRET, config.JWT_REFRESH_SECRET];
+  if (secrets.some(value => value.length < 32 || /^(dev-lms-nitt|change-me)/i.test(value)) || secrets[0] === secrets[1]) {
+    throw new Error('Production requires two distinct, randomly generated JWT secrets of at least 32 characters.');
+  }
+  if (process.env.COOKIE_SECURE === undefined) config.COOKIE_SECURE = true;
+}
+export const env = config;

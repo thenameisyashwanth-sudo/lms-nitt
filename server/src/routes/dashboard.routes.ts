@@ -1,5 +1,8 @@
 import {
+  ChangeRequestStatus,
   CorrectionStatus,
+  MarkStatus,
+  MaterialStatus,
   Prisma,
   ProgrammeLevel,
   RoleCode,
@@ -97,6 +100,10 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
     const jsDay = new Date().getDay();
     const todayDayNum = requestedDay ?? (jsDay === 0 ? 1 : jsDay);
 
+    const hodDeptArray = Array.from(hodDepts);
+    const deptFilter = !instituteWideAcademic && hodDeptArray.length > 0 ? { id: { in: hodDeptArray } } : { isActive: true };
+    const deptRelFilter = !instituteWideAcademic && hodDeptArray.length > 0 ? { departmentId: { in: hodDeptArray } } : {};
+
     const [
       departmentsCount,
       programmesCount,
@@ -112,10 +119,12 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
       myPhdCommittees,
       facultyOfferingIds,
     ] = await Promise.all([
-      prisma.department.count({ where: { isActive: true } }),
-      prisma.programme.count({ where: { isActive: true } }),
-      prisma.course.count({ where: { isActive: true } }),
-      prisma.courseOffering.count(),
+      prisma.department.count({ where: deptFilter }),
+      prisma.programme.count({ where: { isActive: true, ...deptRelFilter } }),
+      prisma.course.count({ where: { isActive: true, ...deptRelFilter } }),
+      prisma.courseOffering.count({
+        where: !instituteWideAcademic && hodDeptArray.length > 0 ? { course: { departmentId: { in: hodDeptArray } } } : {},
+      }),
       prisma.semester.findFirst({
         where: { isActive: true },
         include: { academicYear: { select: { label: true } } },
@@ -123,7 +132,9 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
       prisma.academicYear.findFirst({ where: { isCurrent: true } }),
       perms.has('user:view') ? prisma.user.count({ where: { isActive: true } }) : Promise.resolve(null),
       perms.has('delegation:view')
-        ? prisma.delegation.count({ where: { isRevoked: false } })
+        ? prisma.delegation.count({
+            where: { isRevoked: false, OR: [{ validUntil: null }, { validUntil: { gt: new Date() } }] },
+          })
         : Promise.resolve(null),
       prisma.lmsSetting.findUnique({
         where: { key: 'academic_notice_banner' },
@@ -284,33 +295,28 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
       }
     }
 
-    // 4. Scoped Today's Schedule (Published timetable entries for todayDayNum)
-    const instituteWideSchedule = instituteWideAcademic || isAdmin;
-    const schedOrClauses: Prisma.TimetableEntryWhereInput[] = [];
-    if (!instituteWideSchedule) {
-      if (hodDepts.size > 0) {
-        schedOrClauses.push({
-          draft: { departmentId: { in: Array.from(hodDepts) } },
-        });
-      }
+    // 4. Personal Today's Schedule (strictly classes taught by or enrolled for the user; NEVER exposed for Admin)
+    const personalScheduleOr: Prisma.TimetableEntryWhereInput[] = [];
+    if (!isAdminOnly) {
       if (facultyProf && hasRole(auth, RoleCode.FACULTY)) {
-        schedOrClauses.push({ facultyId: facultyProf.id });
+        personalScheduleOr.push({ facultyId: facultyProf.id });
       }
       if (studentProf && hasRole(auth, RoleCode.STUDENT) && enrolledOfferingIds.length > 0) {
-        schedOrClauses.push({ courseOfferingId: { in: enrolledOfferingIds } });
+        personalScheduleOr.push({ courseOfferingId: { in: enrolledOfferingIds } });
       }
     }
 
     const canQuerySchedule =
+      !isAdminOnly &&
       perms.has('timetable:view_published') &&
-      (instituteWideSchedule || schedOrClauses.length > 0);
+      personalScheduleOr.length > 0;
 
     const todaysSchedule = canQuerySchedule
       ? await prisma.timetableEntry.findMany({
           where: {
             dayOfWeek: todayDayNum,
             draft: { status: TimetableStatus.PUBLISHED },
-            ...(instituteWideSchedule ? {} : { OR: schedOrClauses }),
+            OR: personalScheduleOr,
           },
           orderBy: [{ startTime: 'asc' }],
           select: {
@@ -339,6 +345,121 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
         })
       : [];
 
+    // 5. Timetable Governance Summary for HoD & Dean (Academics)
+    let timetableGovernance: {
+      publishedTimetables: number;
+      draftTimetables: number;
+      submittedTimetables: number;
+      awaitingPublication: number;
+      pendingChangeRequests: number;
+    } | null = null;
+
+    if (!isAdminOnly && (instituteWideAcademic || hodDeptArray.length > 0)) {
+      const govWhere: Prisma.TimetableDraftWhereInput = instituteWideAcademic
+        ? {}
+        : { departmentId: { in: hodDeptArray } };
+      const reqWhere: Prisma.TimetableChangeRequestWhereInput = instituteWideAcademic
+        ? { status: { in: [ChangeRequestStatus.PENDING, ChangeRequestStatus.UNDER_REVIEW] } }
+        : {
+            status: { in: [ChangeRequestStatus.PENDING, ChangeRequestStatus.UNDER_REVIEW] },
+            draft: { departmentId: { in: hodDeptArray } },
+          };
+
+      const [
+        publishedTimetables,
+        draftTimetables,
+        submittedTimetables,
+        awaitingPublication,
+        pendingChangeRequests,
+      ] = await Promise.all([
+        prisma.timetableDraft.count({ where: { ...govWhere, status: TimetableStatus.PUBLISHED } }),
+        prisma.timetableDraft.count({ where: { ...govWhere, status: { in: [TimetableStatus.DRAFT, TimetableStatus.HOD_REJECTED] } } }),
+        prisma.timetableDraft.count({ where: { ...govWhere, status: TimetableStatus.SUBMITTED } }),
+        prisma.timetableDraft.count({ where: { ...govWhere, status: TimetableStatus.HOD_APPROVED } }),
+        prisma.timetableChangeRequest.count({ where: reqWhere }),
+      ]);
+
+      timetableGovernance = {
+        publishedTimetables,
+        draftTimetables,
+        submittedTimetables,
+        awaitingPublication,
+        pendingChangeRequests,
+      };
+    }
+
+    // 6. Role-specific KPI summaries (Faculty, Student, Admin Technical)
+    let facultySummary: {
+      assignedCoursesCount: number;
+      enrolledStudentsCount: number;
+      draftComponentsCount: number;
+    } | null = null;
+
+    if (!isAdminOnly && facultyProf && hasRole(auth, RoleCode.FACULTY)) {
+      const facOffIds = Array.from(facultyOfferingIds);
+      const draftComponentsCount =
+        facOffIds.length > 0
+          ? await prisma.assessmentComponent.count({
+              where: { courseOfferingId: { in: facOffIds }, isLocked: false },
+            })
+          : 0;
+      const enrolledStudentsCount = myOfferings.reduce(
+        (sum, item) => sum + item.courseOffering._count.enrolments,
+        0
+      );
+      facultySummary = {
+        assignedCoursesCount: myOfferings.length,
+        enrolledStudentsCount,
+        draftComponentsCount,
+      };
+    }
+
+    let studentSummary: {
+      enrolledCoursesCount: number;
+      availableMaterialsCount: number;
+      publishedResultsCount: number;
+    } | null = null;
+
+    if (!isAdminOnly && studentProf && hasRole(auth, RoleCode.STUDENT)) {
+      const [availableMaterialsCount, publishedResultsCount] = await Promise.all([
+        enrolledOfferingIds.length > 0
+          ? prisma.learningMaterial.count({
+              where: {
+                courseOfferingId: { in: enrolledOfferingIds },
+                status: MaterialStatus.PUBLISHED,
+              },
+            })
+          : Promise.resolve(0),
+        prisma.studentMark.count({
+          where: { studentId: studentProf.id, status: MarkStatus.PUBLISHED },
+        }),
+      ]);
+      studentSummary = {
+        enrolledCoursesCount: myEnrolments.length,
+        availableMaterialsCount,
+        publishedResultsCount,
+      };
+    }
+
+    let systemSummary: {
+      totalMaterials: number;
+      storageUsedMb: number;
+      totalAuditEvents: number;
+    } | null = null;
+
+    if (isAdmin) {
+      const [totalMaterials, versionSizes, totalAuditEvents] = await Promise.all([
+        prisma.learningMaterial.count(),
+        prisma.materialVersion.aggregate({ _sum: { fileSizeBytes: true } }),
+        prisma.auditLog.count(),
+      ]);
+      systemSummary = {
+        totalMaterials,
+        storageUsedMb: Number(((versionSizes._sum.fileSizeBytes ?? 0) / (1024 * 1024)).toFixed(2)),
+        totalAuditEvents,
+      };
+    }
+
     sendSuccess(res, {
       academicContext: {
         currentAcademicYear: currentYear?.label ?? '2026-27',
@@ -364,10 +485,14 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
         phdScholarsInScope,
         todaysScheduleCount: todaysSchedule.length,
       },
+      timetableGovernance,
+      facultySummary,
+      studentSummary,
+      systemSummary,
       todaysSchedule,
-      myEnrolments,
-      myOfferings,
-      myPhdCommittees,
+      myEnrolments: isAdminOnly ? [] : myEnrolments,
+      myOfferings: isAdminOnly ? [] : myOfferings,
+      myPhdCommittees: isAdminOnly ? [] : myPhdCommittees,
     });
   } catch (err) {
     next(err);

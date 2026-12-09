@@ -6,6 +6,7 @@ import { buildPaginationMeta, parsePagination, sendSuccess } from '../lib/respon
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 import { AppError } from '../middleware/error.middleware.js';
 import { auditLog } from '../services/audit.service.js';
+import { resolveAcademicScope } from '../services/academicScope.js';
 
 const router = Router();
 
@@ -32,17 +33,6 @@ const updateDepartmentSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
-function hasFullAcademicView(req: Request): boolean {
-  const perms = req.auth!.permissionSet;
-  return (
-    perms.has('department:edit') ||
-    perms.has('department:create') ||
-    perms.has('audit:view_department') ||
-    perms.has('audit:view_academic') ||
-    perms.has('audit:view_system')
-  );
-}
-
 router.get(
   '/',
   authenticate,
@@ -50,10 +40,14 @@ router.get(
   async (req: Request, res: Response, next) => {
     try {
       const { page, limit, skip, search } = parsePagination(req);
-      const fullView = hasFullAcademicView(req);
+      const scope = await resolveAcademicScope(req.auth!);
+      const fullView = scope.fullCounts;
 
       const where: Prisma.DepartmentWhereInput = {
         ...(fullView ? {} : { isActive: true }),
+        ...(scope.isInstituteWide
+          ? {}
+          : { id: { in: scope.fullCounts ? scope.governedDepartmentIds : scope.visibleDepartmentIds } }),
         ...(search
           ? {
               OR: [
@@ -116,9 +110,13 @@ router.get(
   authorize('department:view'),
   async (req: Request, res: Response, next) => {
     try {
-      const fullView = hasFullAcademicView(req);
+      const id = String(req.params.id);
+      const scope = await resolveAcademicScope(req.auth!);
+      const fullView = scope.fullCounts;
+      const allowedIds = scope.fullCounts ? scope.governedDepartmentIds : scope.visibleDepartmentIds;
+
       const department = await prisma.department.findUnique({
-        where: { id: String(req.params.id) },
+        where: { id },
         select: fullView
           ? {
               id: true,
@@ -148,6 +146,10 @@ router.get(
         throw new AppError(404, 'DEPARTMENT_NOT_FOUND', 'Department not found.');
       }
 
+      if (!scope.isInstituteWide && !allowedIds.includes(department.id)) {
+        throw new AppError(403, 'FORBIDDEN', 'You do not have access to this department.');
+      }
+
       sendSuccess(res, department);
     } catch (err) {
       next(err);
@@ -163,19 +165,23 @@ router.post(
     try {
       const input = createDepartmentSchema.parse(req.body);
 
-      const created = await prisma.department.create({
-        data: input,
-      });
+      const created = await prisma.$transaction(async (tx) => {
+        const created = await tx.department.create({
+          data: input,
+        });
 
-      await auditLog({
-        action: 'CREATE_DEPARTMENT',
-        module: 'ACADEMIC_DATA',
-        auditScope: AuditScope.DEPARTMENT,
-        departmentId: created.id,
-        entityType: 'Department',
-        entityId: created.id,
-        newValue: created,
-        req,
+        await auditLog({
+          tx,
+          action: 'CREATE_DEPARTMENT',
+          module: 'ACADEMIC_DATA',
+          auditScope: AuditScope.DEPARTMENT,
+          departmentId: created.id,
+          entityType: 'Department',
+          entityId: created.id,
+          newValue: created,
+          req,
+        });
+        return created;
       });
 
       sendSuccess(res, created, 201);
@@ -203,21 +209,25 @@ router.patch(
         throw new AppError(404, 'DEPARTMENT_NOT_FOUND', 'Department not found.');
       }
 
-      const updated = await prisma.department.update({
-        where: { id },
-        data: input,
-      });
+      const updated = await prisma.$transaction(async (tx) => {
+        const updated = await tx.department.update({
+          where: { id },
+          data: input,
+        });
 
-      await auditLog({
-        action: 'UPDATE_DEPARTMENT',
-        module: 'ACADEMIC_DATA',
-        auditScope: AuditScope.DEPARTMENT,
-        departmentId: updated.id,
-        entityType: 'Department',
-        entityId: updated.id,
-        oldValue: existing,
-        newValue: updated,
-        req,
+        await auditLog({
+          tx,
+          action: 'UPDATE_DEPARTMENT',
+          module: 'ACADEMIC_DATA',
+          auditScope: AuditScope.DEPARTMENT,
+          departmentId: updated.id,
+          entityType: 'Department',
+          entityId: updated.id,
+          oldValue: existing,
+          newValue: updated,
+          req,
+        });
+        return updated;
       });
 
       sendSuccess(res, updated);
@@ -239,19 +249,23 @@ router.delete(
         throw new AppError(404, 'DEPARTMENT_NOT_FOUND', 'Department not found.');
       }
 
-      const deleted = await prisma.department.delete({
-        where: { id },
-      });
+      const deleted = await prisma.$transaction(async (tx) => {
+        const deleted = await tx.department.delete({
+          where: { id },
+        });
 
-      await auditLog({
-        action: 'DELETE_DEPARTMENT',
-        module: 'ACADEMIC_DATA',
-        auditScope: AuditScope.DEPARTMENT,
-        departmentId: deleted.id,
-        entityType: 'Department',
-        entityId: deleted.id,
-        oldValue: existing,
-        req,
+        await auditLog({
+          tx,
+          action: 'DELETE_DEPARTMENT',
+          module: 'ACADEMIC_DATA',
+          auditScope: AuditScope.DEPARTMENT,
+          departmentId: deleted.id,
+          entityType: 'Department',
+          entityId: deleted.id,
+          oldValue: existing,
+          req,
+        });
+        return deleted;
       });
 
       sendSuccess(res, { deleted: true, id: deleted.id });

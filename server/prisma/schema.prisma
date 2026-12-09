@@ -109,6 +109,7 @@ enum AuditScope {
 // ============================================================================
 
 model User {
+  refreshSessions RefreshSession[]
   id           String    @id @default(uuid())
   email        String    @unique
   passwordHash String    @map("password_hash")
@@ -408,6 +409,7 @@ model FacultyCourseAssignment {
   courseOffering CourseOffering @relation(fields: [courseOfferingId], references: [id], onDelete: Cascade)
 
   @@unique([facultyId, courseOfferingId])
+  @@index([courseOfferingId])
   @@map("faculty_course_assignments")
 }
 
@@ -534,6 +536,8 @@ model TimetableDraft {
   changeRequests TimetableChangeRequest[]
 
   @@index([semesterId, departmentId, status])
+  @@index([status, departmentId])
+  @@unique([semesterId, departmentId, versionNumber])
   @@map("timetable_drafts")
 }
 
@@ -556,6 +560,9 @@ model TimetableEntry {
   conflictsAsB   TimetableConflict[] @relation("ConflictEntryB")
 
   @@index([draftId, dayOfWeek])
+  @@index([facultyId])
+  @@index([courseOfferingId])
+  @@index([dayOfWeek])
   @@map("timetable_entries")
 }
 
@@ -687,6 +694,7 @@ model MarkCorrectionRequest {
   deanDecidedBy User?       @relation("CorrectionDeanDecider", fields: [deanDecidedById], references: [id])
 
   @@index([status, createdAt])
+  @@index([studentMarkId])
   @@map("mark_correction_requests")
 }
 
@@ -704,6 +712,8 @@ model Project {
   reviews    ProjectReview[]
 
   @@index([studentId])
+  @@index([supervisorId])
+  @@index([panelUserIds], type: Gin)
   @@map("projects")
 }
 
@@ -739,6 +749,7 @@ model PhdScholarCommittee {
   faculty FacultyProfile @relation(fields: [facultyId], references: [id], onDelete: Cascade)
 
   @@unique([studentId, facultyId])
+  @@index([facultyId])
   @@map("phd_scholar_committees")
 }
 
@@ -806,4 +817,15 @@ model ReportExport {
 
   @@index([requestedById, createdAt])
   @@map("report_exports")
+}
+model RefreshSession {
+  id        String   @id
+  userId    String   @map("user_id")
+  tokenHash String   @map("token_hash")
+  expiresAt DateTime @map("expires_at")
+  revoked   Boolean  @default(false)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_sessions")
 }

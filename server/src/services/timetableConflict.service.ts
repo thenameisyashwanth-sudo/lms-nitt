@@ -33,9 +33,10 @@ const entryInclude = {
   courseOffering: {
     select: {
       id: true,
+      semesterId: true,
       section: true,
       batchLabel: true,
-      course: { select: { id: true, code: true, title: true } },
+      course: { select: { id: true, code: true, departmentId: true, title: true } },
     },
   },
   faculty: {
@@ -57,10 +58,10 @@ function isSameBatch(a: EntryWithRelations, b: EntryWithRelations): boolean {
     return true;
   }
   if (
-    a.courseOffering.batchLabel &&
-    b.courseOffering.batchLabel &&
-    a.courseOffering.batchLabel.trim().toLowerCase() ===
-      b.courseOffering.batchLabel.trim().toLowerCase() &&
+    a.courseOffering.semesterId === b.courseOffering.semesterId &&
+    a.courseOffering.course.departmentId === b.courseOffering.course.departmentId &&
+    (a.courseOffering.batchLabel ?? '').trim().toLowerCase() ===
+      (b.courseOffering.batchLabel ?? '').trim().toLowerCase() &&
     a.courseOffering.section.trim().toLowerCase() ===
       b.courseOffering.section.trim().toLowerCase()
   ) {
@@ -81,7 +82,7 @@ export async function recomputeDraftConflicts(
   const run = async (tx: Prisma.TransactionClient) => {
     const draft = await tx.timetableDraft.findUnique({
       where: { id: draftId },
-      select: { id: true, semesterId: true },
+      select: { id: true, semesterId: true, departmentId: true },
     });
     if (!draft) {
       return [];
@@ -98,6 +99,7 @@ export async function recomputeDraftConflicts(
           draftId: { not: draftId },
           draft: {
             semesterId: draft.semesterId,
+            departmentId: { not: draft.departmentId },
             status: TimetableStatus.PUBLISHED,
           },
         },

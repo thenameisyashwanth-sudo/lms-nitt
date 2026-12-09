@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -30,7 +30,7 @@ import { Badge } from '@/components/ui/badge';
 import { BrandCrest } from '@/components/ui/brand-crest';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest } from '@/lib/api';
-import { cn, formatRelativeTime, formatRolePill, formatScopeType } from '@/lib/utils';
+import { canAccessAcademics, cn, formatRelativeTime, formatRolePill, formatScopeType } from '@/lib/utils';
 import type { NotificationsResponse } from '@/types/lms';
 import { CommandPalette } from './CommandPalette';
 
@@ -67,6 +67,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+
+  useEffect(() => {
+    if (!notifOpen && !roleMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setNotifOpen(false);
+        setRoleMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [notifOpen, roleMenuOpen]);
 
   const notificationsQuery = useQuery({
     queryKey: ['portal-notifications'],
@@ -151,7 +163,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         to: '/academic-data',
         label: 'Academics',
         icon: Building2,
-        visible: activePerms.has('department:view') || activePerms.has('course:view'),
+        visible: canAccessAcademics(activePerms),
       },
       {
         to: '/reports',
@@ -170,7 +182,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       },
       {
         to: '/audit-logs',
-        label: 'Activity Logs',
+        label: activeAssignment?.roleCode === 'FACULTY' ? 'My activity' : 'Activity Logs',
         icon: FileSearch,
         visible:
           activePerms.has('audit:view_own') ||
@@ -481,7 +493,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Live Notification Center Slide-Over Drawer */}
       {notifOpen && (
-        <div className="no-print fixed inset-0 z-50 flex justify-end">
+        <div
+          className="no-print fixed inset-0 z-50 flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Notifications"
+        >
           <div
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
             onClick={() => setNotifOpen(false)}

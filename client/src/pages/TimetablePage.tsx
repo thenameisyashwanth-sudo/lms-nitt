@@ -15,7 +15,7 @@ import {
   MessageSquarePlus,
   Plus,
   Printer,
-  RotateCcw,
+  ArrowLeft,
   Send,
   ShieldAlert,
   Trash2,
@@ -99,8 +99,8 @@ export function TimetablePage() {
     else if (requestedTab === 'requests' && canRequestChange) setTab('requests');
     else if (requestedTab === 'published') setTab('published');
   }, [requestedTab, canSeeDrafts, canRequestChange]);
-  const [filterSemesterId, setFilterSemesterId] = useState('');
-  const [filterDeptId, setFilterDeptId] = useState('');
+  const [selectedSemesterId, setFilterSemesterId] = useState<string | null>(null);
+  const [selectedDeptId, setFilterDeptId] = useState<string | null>(null);
   const [showSaturday, setShowSaturday] = useState(false);
 
   // Drafts list & active draft editor
@@ -149,7 +149,14 @@ export function TimetablePage() {
     queryFn: async () => (await apiRequest<TimetableMetaResponse>('/timetables/meta')).data,
   });
 
+  const filterSemesterId = selectedSemesterId ?? metaQuery.data?.semesters.find(s => s.isActive)?.id ?? '';
+  const shouldDefaultDepartment = isDean || isAdmin;
+  const filterDeptId =
+    selectedDeptId ??
+    (shouldDefaultDepartment ? metaQuery.data?.departments[0]?.id ?? '' : '');
+
   const publishedQuery = useQuery({
+    enabled: !!metaQuery.data,
     queryKey: ['timetable-published', filterSemesterId, filterDeptId],
     queryFn: async () => {
       const p = new URLSearchParams();
@@ -164,7 +171,7 @@ export function TimetablePage() {
 
   const draftsQuery = useQuery({
     queryKey: ['timetable-drafts', draftsPage, filterSemesterId, filterDeptId],
-    enabled: canSeeDrafts && tab === 'drafts',
+    enabled: !!metaQuery.data && canSeeDrafts && tab === 'drafts',
     queryFn: async () => {
       const p = new URLSearchParams({ page: String(draftsPage), limit: '15' });
       if (filterSemesterId) p.set('semesterId', filterSemesterId);
@@ -451,6 +458,32 @@ export function TimetablePage() {
 
   return (
     <div className="module-layout space-y-6">
+      {/* Official Print Letterhead (Visible when printing) */}
+      <div className="hidden print:flex items-center justify-between border-b-2 border-[#0B1F3A] pb-3 mb-4">
+        <div className="flex items-center gap-3">
+          <img
+            src="/nitt-logo.jpg"
+            alt="NIT Tiruchirappalli"
+            className="h-12 w-12 rounded-full object-contain"
+          />
+          <div>
+            <div className="text-base font-bold text-[#0B1F3A]">
+              National Institute of Technology, Tiruchirappalli
+            </div>
+            <div className="text-xs text-slate-600">
+              Official Weekly Timetable ·{' '}
+              {(meta?.semesters.find((s) => s.id === filterSemesterId)?.name ?? 'All Semesters')}
+              {filterDeptId
+                ? ` · ${meta?.departments.find((d) => d.id === filterDeptId)?.code ?? ''}`
+                : ''}
+            </div>
+          </div>
+        </div>
+        <div className="text-right text-[11px] tabular-nums text-slate-600">
+          Printed: {formatTimestamp(new Date().toISOString())}
+        </div>
+      </div>
+
       {/* Page Header */}
       <div className="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
@@ -545,14 +578,15 @@ export function TimetablePage() {
 
           {(isDean || isAdmin || (meta?.departments.length ?? 0) > 1) && (
             <SelectInput
+              aria-label="Filter timetable by department"
               value={filterDeptId}
               onChange={(e) => {
                 setFilterDeptId(e.target.value);
                 setDraftsPage(1);
               }}
-              className="w-44 h-8 text-xs"
+              className="w-48 h-8 text-xs"
             >
-              <option value="">All Departments</option>
+              {!shouldDefaultDepartment && <option value="">All Departments</option>}
               {(meta?.departments ?? []).map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.code} — {d.name}
@@ -744,7 +778,7 @@ export function TimetablePage() {
                   }}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
+                  <ArrowLeft className="h-3.5 w-3.5" />
                   Back to All Drafts
                 </button>
 

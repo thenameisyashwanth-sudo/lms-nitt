@@ -4,6 +4,9 @@ import { prisma } from '../lib/prisma.js';
 import { buildPaginationMeta, parsePagination, sendSuccess } from '../lib/response.js';
 import { authenticate, authorizeAny } from '../middleware/auth.middleware.js';
 
+import { enrolmentVisibility } from '../services/enrolmentVisibility.js';
+import { getAuthorizedDepartments } from '../middleware/auth.middleware.js';
+
 const router = Router();
 
 router.get(
@@ -14,23 +17,14 @@ router.get(
     try {
       const { page, limit, skip, search } = parsePagination(req);
       const auth = req.auth!;
-      const isInstitute =
-        auth.permissionSet.has('user:view') ||
-        auth.permissionSet.has('audit:view_academic') ||
-        auth.permissionSet.has('audit:view_system');
-
-      const deptIds = auth.assignments
-        .filter((a) => a.scopeType === 'DEPARTMENT' && a.scopeId)
-        .map((a) => a.scopeId!);
-
+      const management = getAuthorizedDepartments(auth, 'user:view');
+      const enrolmentManagement = getAuthorizedDepartments(auth, 'enrolment:create');
       const where: Prisma.StudentProfileWhereInput = {
-        ...(!isInstitute && deptIds.length > 0
-          ? { departmentId: { in: deptIds } }
-          : !isInstitute && auth.user.studentProfile
-          ? { id: auth.user.studentProfile.id }
-          : !isInstitute
-          ? { id: '__none__' }
-          : {}),
+        AND: management === 'INSTITUTE' || enrolmentManagement === 'INSTITUTE' ? [] : [{ OR: [
+          { departmentId: { in: [...management, ...enrolmentManagement] } },
+          { enrolments: { some: enrolmentVisibility(auth) } },
+          ...(auth.user.studentProfile ? [{ id: auth.user.studentProfile.id }] : []),
+        ] }],
         ...(search
           ? {
               OR: [
@@ -71,16 +65,26 @@ router.get(
   async (req: Request, res: Response, next) => {
     try {
       const { page, limit, skip, search } = parsePagination(req);
-      const where: Prisma.FacultyProfileWhereInput = search
+      const auth = req.auth!;
+      const scope = getAuthorizedDepartments(auth, 'user:view');
+      const academicScope = getAuthorizedDepartments(auth, 'audit:view_academic');
+      const hodScope = getAuthorizedDepartments(auth, 'audit:view_department');
+      const visibility: Prisma.FacultyProfileWhereInput = [scope, academicScope, hodScope].includes('INSTITUTE') ? {} : {
+        OR: [
+          { departmentId: { in: [...(scope === 'INSTITUTE' ? [] : scope), ...(academicScope === 'INSTITUTE' ? [] : academicScope), ...(hodScope === 'INSTITUTE' ? [] : hodScope)] } },
+          { userId: auth.user.id },
+          { courseAssignments: { some: { courseOffering: { enrolments: { some: enrolmentVisibility(auth) } } } } },
+        ],
+      };
+      const searchFilter: Prisma.FacultyProfileWhereInput = search
         ? {
             OR: [
-              { employeeCode: { contains: search, mode: 'insensitive' } },
               { user: { fullName: { contains: search, mode: 'insensitive' } } },
-              { user: { email: { contains: search, mode: 'insensitive' } } },
             ],
           }
         : {};
 
+      const where: Prisma.FacultyProfileWhereInput = { AND: [visibility, searchFilter] };
       const [total, items] = await Promise.all([
         prisma.facultyProfile.count({ where }),
         prisma.facultyProfile.findMany({
@@ -88,8 +92,9 @@ router.get(
           skip,
           take: limit,
           orderBy: { employeeCode: 'asc' },
-          include: {
-            user: { select: { id: true, fullName: true, email: true, isActive: true } },
+          select: {
+            id: true, designation: true,
+            user: { select: { id: true, fullName: true } },
             department: { select: { id: true, code: true, name: true } },
           },
         }),

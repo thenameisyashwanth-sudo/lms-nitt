@@ -1,10 +1,9 @@
+import { csvEscape } from '../lib/csv.js';
 import {
   AuditScope,
-  MarkStatus,
-  ProgrammeLevel,
+  Prisma,
   RoleCode,
   ScopeType,
-  TimetableStatus,
 } from '@prisma/client';
 import { Request, Response, Router } from 'express';
 import { prisma } from '../lib/prisma.js';
@@ -36,12 +35,7 @@ function hasInstituteHod(auth: AuthContext): boolean {
   );
 }
 
-function csvEscape(value: string): string {
-  if (/[",\r\n]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
-  }
-  return value;
-}
+
 
 type ReportScopeMode = 'DEPARTMENT' | 'INSTITUTE' | 'SYSTEM';
 
@@ -94,106 +88,58 @@ function resolveReportCaller(auth: AuthContext, requestedDeptId?: string): {
   };
 }
 
-async function buildDepartmentOrInstituteReport(departmentIds: string[] | null) {
-  const deptWhere = departmentIds ? { id: { in: departmentIds } } : { isActive: true };
-  const departments = await prisma.department.findMany({
-    where: deptWhere,
-    orderBy: { code: 'asc' },
-  });
-
-  const rows = await Promise.all(
-    departments.map(async (dept) => {
-      const [
-        coursesCount,
-        offeringsCount,
-        enrolmentsCount,
-        facultyCount,
-        publishedTimetables,
-        draftTimetables,
-        totalComponents,
-        lockedComponents,
-        publishedMarks,
-        totalMarks,
-        pendingCorrections,
-        projectReviewsCount,
-        phdScholarsCount,
-        phdEvaluationsPublished,
-      ] = await Promise.all([
-        prisma.course.count({ where: { departmentId: dept.id, isActive: true } }),
-        prisma.courseOffering.count({ where: { course: { departmentId: dept.id } } }),
-        prisma.enrolment.count({
-          where: { isActive: true, courseOffering: { course: { departmentId: dept.id } } },
-        }),
-        prisma.facultyProfile.count({ where: { departmentId: dept.id } }),
-        prisma.timetableDraft.count({
-          where: { departmentId: dept.id, status: TimetableStatus.PUBLISHED },
-        }),
-        prisma.timetableDraft.count({
-          where: {
-            departmentId: dept.id,
-            status: { in: [TimetableStatus.DRAFT, TimetableStatus.SUBMITTED, TimetableStatus.HOD_APPROVED] },
-          },
-        }),
-        prisma.assessmentComponent.count({
-          where: { courseOffering: { course: { departmentId: dept.id } } },
-        }),
-        prisma.assessmentComponent.count({
-          where: { isLocked: true, courseOffering: { course: { departmentId: dept.id } } },
-        }),
-        prisma.studentMark.count({
-          where: {
-            status: MarkStatus.PUBLISHED,
-            component: { courseOffering: { course: { departmentId: dept.id } } },
-          },
-        }),
-        prisma.studentMark.count({
-          where: {
-            component: { courseOffering: { course: { departmentId: dept.id } } },
-          },
-        }),
-        prisma.markCorrectionRequest.count({
-          where: {
-            status: { in: ['REQUESTED', 'HOD_REVIEWED'] },
-            studentMark: {
-              component: { courseOffering: { course: { departmentId: dept.id } } },
-            },
-          },
-        }),
-        prisma.projectReview.count({
-          where: { project: { student: { departmentId: dept.id } } },
-        }),
-        prisma.studentProfile.count({
-          where: { departmentId: dept.id, programme: { level: ProgrammeLevel.PHD } },
-        }),
-        prisma.phdEvaluation.count({
-          where: {
-            isPublished: true,
-            student: { departmentId: dept.id },
-          },
-        }),
-      ]);
-
-      return {
-        departmentId: dept.id,
-        departmentCode: dept.code,
-        departmentName: dept.name,
-        coursesCount,
-        offeringsCount,
-        enrolmentsCount,
-        facultyCount,
-        publishedTimetables,
-        draftTimetables,
-        totalComponents,
-        lockedComponents,
-        publishedMarks,
-        totalMarks,
-        pendingCorrections,
-        projectReviewsCount,
-        phdScholarsCount,
-        phdEvaluationsPublished,
-      };
-    })
-  );
+async function buildDepartmentOrInstituteReport(
+  departmentIds: string[] | null,
+  semesterId?: string
+) {
+  const scope = departmentIds === null ? Prisma.sql`is_active`
+    : departmentIds.length ? Prisma.sql`id IN (${Prisma.join(departmentIds)})` : Prisma.sql`FALSE`;
+  const term = semesterId ? Prisma.sql`AND semester_id = ${semesterId}` : Prisma.empty;
+  const rows = await prisma.$queryRaw<Array<{
+    departmentId: string; departmentCode: string; departmentName: string;
+    coursesCount: number;
+    facultyCount: number;
+    offeringsCount: number;
+    enrolmentsCount: number;
+    publishedTimetables: number;
+    draftTimetables: number;
+    totalComponents: number;
+    lockedComponents: number;
+    publishedMarks: number;
+    totalMarks: number;
+    pendingCorrections: number;
+    projectReviewsCount: number;
+    phdScholarsCount: number;
+    phdEvaluationsPublished: number;
+  }>>`
+    WITH selected_departments AS (SELECT id, code, name FROM departments WHERE ${scope}),
+    selected_offerings AS (
+      SELECT o.id, c.department_id FROM course_offerings o JOIN courses c ON c.id = o.course_id
+      JOIN selected_departments d ON d.id = c.department_id WHERE TRUE ${term}
+    ), selected_drafts AS (
+      SELECT status, department_id FROM timetable_drafts JOIN selected_departments d ON department_id = d.id WHERE TRUE ${term}
+    ), selected_components AS (
+      SELECT c.id, c.is_locked, o.department_id FROM assessment_components c JOIN selected_offerings o ON o.id = c.course_offering_id
+    ), selected_marks AS (
+      SELECT m.id, m.status, c.department_id FROM student_marks m JOIN selected_components c ON c.id = m.component_id
+    )
+    SELECT d.id AS "departmentId", d.code AS "departmentCode", d.name AS "departmentName",
+      (SELECT count(*)::int FROM courses c WHERE c.department_id = d.id AND c.is_active) AS "coursesCount",
+      (SELECT count(*)::int FROM faculty_profiles f WHERE f.department_id = d.id) AS "facultyCount",
+      (SELECT count(*)::int FROM selected_offerings o WHERE o.department_id = d.id) AS "offeringsCount",
+      (SELECT count(*)::int FROM enrolments e JOIN selected_offerings o ON o.id = e.course_offering_id WHERE o.department_id = d.id AND e.is_active) AS "enrolmentsCount",
+      (SELECT count(*)::int FROM selected_drafts t WHERE t.department_id = d.id AND t.status = 'PUBLISHED') AS "publishedTimetables",
+      (SELECT count(*)::int FROM selected_drafts t WHERE t.department_id = d.id AND t.status IN ('DRAFT','SUBMITTED','HOD_APPROVED')) AS "draftTimetables",
+      (SELECT count(*)::int FROM selected_components c WHERE c.department_id = d.id) AS "totalComponents",
+      (SELECT count(*)::int FROM selected_components c WHERE c.department_id = d.id AND c.is_locked) AS "lockedComponents",
+      (SELECT count(*)::int FROM selected_marks m WHERE m.department_id = d.id AND m.status = 'PUBLISHED') AS "publishedMarks",
+      (SELECT count(*)::int FROM selected_marks m WHERE m.department_id = d.id) AS "totalMarks",
+      (SELECT count(*)::int FROM mark_correction_requests r JOIN selected_marks m ON m.id = r.student_mark_id WHERE m.department_id = d.id AND r.status IN ('REQUESTED','HOD_REVIEWED')) AS "pendingCorrections",
+      (SELECT count(*)::int FROM project_reviews r JOIN projects p ON p.id = r.project_id JOIN student_profiles s ON s.id = p.student_id WHERE s.department_id = d.id) AS "projectReviewsCount",
+      (SELECT count(*)::int FROM student_profiles s JOIN programmes p ON p.id = s.programme_id WHERE s.department_id = d.id AND p.level = 'PHD') AS "phdScholarsCount",
+      (SELECT count(*)::int FROM phd_evaluations e JOIN student_profiles s ON s.id = e.student_id WHERE s.department_id = d.id AND e.is_published) AS "phdEvaluationsPublished"
+    FROM selected_departments d ORDER BY d.code
+  `;
 
   const totals = rows.reduce(
     (acc, r) => ({
@@ -240,7 +186,7 @@ async function buildSystemTechnicalReport() {
   const [
     totalUsers,
     activeUsers,
-    roleCountsRaw,
+    activeAssignmentsRaw,
     activeDelegations,
     totalMaterials,
     versionSizes,
@@ -249,10 +195,9 @@ async function buildSystemTechnicalReport() {
   ] = await Promise.all([
     prisma.user.count(),
     prisma.user.count({ where: { isActive: true } }),
-    prisma.userRoleAssignment.groupBy({
-      by: ['roleId'],
+    prisma.userRoleAssignment.findMany({
       where: { isActive: true, revokedAt: null },
-      _count: { _all: true },
+      select: { roleId: true, userId: true },
     }),
     prisma.delegation.count({
       where: {
@@ -275,10 +220,22 @@ async function buildSystemTechnicalReport() {
   const roles = await prisma.role.findMany({ select: { id: true, code: true, name: true } });
   const roleMap = new Map(roles.map((r) => [r.id, r]));
 
-  const usersByRole = roleCountsRaw.map((rc) => ({
-    roleCode: roleMap.get(rc.roleId)?.code ?? 'UNKNOWN',
-    roleName: roleMap.get(rc.roleId)?.name ?? 'Unknown',
-    activeAssignments: rc._count._all,
+  const roleStats = new Map<string, { assignments: number; userIds: Set<string> }>();
+  for (const row of activeAssignmentsRaw) {
+    let entry = roleStats.get(row.roleId);
+    if (!entry) {
+      entry = { assignments: 0, userIds: new Set<string>() };
+      roleStats.set(row.roleId, entry);
+    }
+    entry.assignments += 1;
+    entry.userIds.add(row.userId);
+  }
+
+  const usersByRole = Array.from(roleStats.entries()).map(([roleId, stat]) => ({
+    roleCode: roleMap.get(roleId)?.code ?? 'UNKNOWN',
+    roleName: roleMap.get(roleId)?.name ?? 'Unknown',
+    activeAssignments: stat.assignments,
+    uniqueUsers: stat.userIds.size,
   }));
 
   const auditByModule = auditByModuleRaw.map((a) => ({
@@ -311,26 +268,60 @@ router.get('/administrative', authenticate, async (req: Request, res: Response, 
   try {
     const auth = req.auth!;
     const requestedDeptId =
-      typeof req.query.departmentId === 'string' && req.query.departmentId
-        ? req.query.departmentId
+      typeof req.query.departmentId === 'string' && req.query.departmentId.trim()
+        ? req.query.departmentId.trim()
+        : undefined;
+    const requestedSemesterId =
+      typeof req.query.semesterId === 'string' &&
+      req.query.semesterId.trim() &&
+      req.query.semesterId.trim() !== 'all'
+        ? req.query.semesterId.trim()
         : undefined;
 
     const caller = resolveReportCaller(auth, requestedDeptId);
+
+    const semesters = await prisma.semester.findMany({
+      orderBy: [{ startDate: 'desc' }],
+      select: {
+        id: true,
+        name: true,
+        isActive: true,
+        academicYear: { select: { id: true, label: true } },
+      },
+    });
+
+    if (requestedSemesterId && !semesters.some((s) => s.id === requestedSemesterId)) {
+      throw new AppError(404, 'SEMESTER_NOT_FOUND', 'Requested semester was not found.');
+    }
 
     if (caller.mode === 'SYSTEM') {
       const sysReport = await buildSystemTechnicalReport();
       sendSuccess(res, {
         scopeMode: 'SYSTEM',
         generatedAt: new Date().toISOString(),
+        semesters,
+        selectedSemesterId: requestedSemesterId ?? null,
         ...sysReport,
       });
       return;
     }
 
-    const acadReport = await buildDepartmentOrInstituteReport(caller.departmentIds);
+    const acadReport = await buildDepartmentOrInstituteReport(
+      caller.departmentIds,
+      requestedSemesterId
+    );
+    const selectedSem = requestedSemesterId
+      ? semesters.find((s) => s.id === requestedSemesterId) ?? null
+      : null;
+
     sendSuccess(res, {
       scopeMode: caller.mode,
       generatedAt: new Date().toISOString(),
+      semesters,
+      selectedSemesterId: requestedSemesterId ?? null,
+      selectedSemesterLabel: selectedSem
+        ? `${selectedSem.name} (${selectedSem.academicYear.label})`
+        : 'All Semesters',
       ...acadReport,
     });
   } catch (err) {
@@ -350,11 +341,26 @@ router.get('/administrative/export', authenticate, async (req: Request, res: Res
     }
 
     const requestedDeptId =
-      typeof req.query.departmentId === 'string' && req.query.departmentId
-        ? req.query.departmentId
+      typeof req.query.departmentId === 'string' && req.query.departmentId.trim()
+        ? req.query.departmentId.trim()
+        : undefined;
+    const requestedSemesterId =
+      typeof req.query.semesterId === 'string' &&
+      req.query.semesterId.trim() &&
+      req.query.semesterId.trim() !== 'all'
+        ? req.query.semesterId.trim()
         : undefined;
 
     const caller = resolveReportCaller(auth, requestedDeptId);
+    const selectedSem = requestedSemesterId
+      ? await prisma.semester.findUnique({
+          where: { id: requestedSemesterId },
+          include: { academicYear: { select: { label: true } } },
+        })
+      : null;
+    if (requestedSemesterId && !selectedSem) {
+      throw new AppError(404, 'SEMESTER_NOT_FOUND', 'Requested semester was not found.');
+    }
 
     let csvContent = '';
     const scopeType: ScopeType =
@@ -366,26 +372,34 @@ router.get('/administrative/export', authenticate, async (req: Request, res: Res
 
     if (caller.mode === 'SYSTEM') {
       const sys = await buildSystemTechnicalReport();
-      const header = ['Metric Category', 'Item', 'Count / Value'].map(csvEscape).join(',');
+      const header = ['Metric Category', 'Item', 'Active Assignments', 'Unique Users'].map(csvEscape).join(',');
       const rows: string[][] = [
-        ['Users', 'Total Accounts', String(sys.technicalSummary.totalUsers)],
-        ['Users', 'Active Accounts', String(sys.technicalSummary.activeUsers)],
-        ['Governance', 'Active Delegations', String(sys.technicalSummary.activeDelegations)],
-        ['Storage', 'Learning Materials Count', String(sys.technicalSummary.totalMaterials)],
-        ['Storage', 'Material Versions Count', String(sys.technicalSummary.totalMaterialVersions)],
-        ['Storage', 'Storage Used (MB)', String(sys.technicalSummary.storageUsedMb)],
-        ['Settings', 'Configured LMS Flags', String(sys.technicalSummary.settingsCount)],
+        ['Users', 'Total Accounts', String(sys.technicalSummary.totalUsers), String(sys.technicalSummary.totalUsers)],
+        ['Users', 'Active Accounts', String(sys.technicalSummary.activeUsers), String(sys.technicalSummary.activeUsers)],
+        ['Governance', 'Active Delegations', String(sys.technicalSummary.activeDelegations), ''],
+        ['Storage', 'Learning Materials Count', String(sys.technicalSummary.totalMaterials), ''],
+        ['Storage', 'Material Versions Count', String(sys.technicalSummary.totalMaterialVersions), ''],
+        ['Storage', 'Storage Used (MB)', String(sys.technicalSummary.storageUsedMb), ''],
+        ['Settings', 'Configured LMS Flags', String(sys.technicalSummary.settingsCount), ''],
         ...sys.usersByRole.map((r) => [
           'Role Assignments',
           r.roleName,
           String(r.activeAssignments),
+          String(r.uniqueUsers),
         ]),
-        ...sys.auditByModule.map((m) => ['Audit Volume', m.module, String(m.eventCount)]),
+        ...sys.auditByModule.map((m) => ['Audit Volume', m.module, String(m.eventCount), '']),
       ];
       csvContent = [header, ...rows.map((r) => r.map(csvEscape).join(','))].join('\r\n');
     } else {
-      const acad = await buildDepartmentOrInstituteReport(caller.departmentIds);
+      const acad = await buildDepartmentOrInstituteReport(
+        caller.departmentIds,
+        requestedSemesterId
+      );
+      const semLabel = selectedSem
+        ? `${selectedSem.name} (${selectedSem.academicYear.label})`
+        : 'All Semesters';
       const header = [
+        'Semester',
         'Department Code',
         'Department Name',
         'Courses',
@@ -407,6 +421,7 @@ router.get('/administrative/export', authenticate, async (req: Request, res: Res
 
       const rows = acad.breakdown.map((d) =>
         [
+          semLabel,
           d.departmentCode,
           d.departmentName,
           String(d.coursesCount),
@@ -451,7 +466,11 @@ router.get('/administrative/export', authenticate, async (req: Request, res: Res
             : AuditScope.DEPARTMENT,
         departmentId: scopeId,
         entityType: 'ReportExport',
-        newValue: { scopeMode: caller.mode, format: 'csv' },
+        newValue: {
+          scopeMode: caller.mode,
+          semesterId: requestedSemesterId ?? 'all',
+          format: 'csv',
+        },
         req,
         tx,
       });
@@ -478,7 +497,9 @@ router.get('/history', authenticate, async (req: Request, res: Response, next) =
     const { page, limit, skip } = parsePagination(req);
 
     const where =
-      caller.mode === 'SYSTEM' ? {} : { requestedById: auth.user.id };
+      caller.mode === 'SYSTEM'
+        ? { OR: [{ requestedById: auth.user.id }, { reportType: { in: ['ADMINISTRATIVE_SYSTEM', 'ASSESSMENT_TECHNICAL_SUMMARY'] } }] }
+        : { requestedById: auth.user.id };
 
     const [total, items] = await Promise.all([
       prisma.reportExport.count({ where }),

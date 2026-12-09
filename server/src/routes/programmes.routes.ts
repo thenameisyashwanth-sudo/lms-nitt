@@ -3,9 +3,10 @@ import { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { buildPaginationMeta, parsePagination, sendSuccess } from '../lib/response.js';
-import { authenticate, authorize } from '../middleware/auth.middleware.js';
+import { authenticate, authorize, findAuthorizationMatch } from '../middleware/auth.middleware.js';
 import { AppError } from '../middleware/error.middleware.js';
 import { auditLog } from '../services/audit.service.js';
+import { resolveAcademicScope } from '../services/academicScope.js';
 
 const router = Router();
 
@@ -38,17 +39,6 @@ const updateProgrammeSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
-function hasFullProgrammeView(req: Request): boolean {
-  const perms = req.auth!.permissionSet;
-  return (
-    perms.has('programme:edit') ||
-    perms.has('programme:create') ||
-    perms.has('audit:view_department') ||
-    perms.has('audit:view_academic') ||
-    perms.has('audit:view_system')
-  );
-}
-
 router.get(
   '/',
   authenticate,
@@ -60,11 +50,23 @@ router.get(
         typeof req.query.departmentId === 'string' && req.query.departmentId
           ? req.query.departmentId
           : undefined;
-      const fullView = hasFullProgrammeView(req);
+      const scope = await resolveAcademicScope(req.auth!);
+      const fullView = scope.fullCounts;
+      const allowedDepts = scope.fullCounts ? scope.governedDepartmentIds : scope.visibleDepartmentIds;
+
+      if (!scope.isInstituteWide && departmentId && !allowedDepts.includes(departmentId)) {
+        throw new AppError(403, 'FORBIDDEN', 'You cannot view programmes outside your assigned department.');
+      }
 
       const where: Prisma.ProgrammeWhereInput = {
         ...(fullView ? {} : { isActive: true }),
-        ...(departmentId ? { departmentId } : {}),
+        ...(scope.isInstituteWide
+          ? departmentId
+            ? { departmentId }
+            : {}
+          : scope.visibleProgrammeIds
+          ? { id: { in: scope.visibleProgrammeIds } }
+          : { departmentId: departmentId ?? { in: allowedDepts } }),
         ...(search
           ? {
               OR: [
@@ -129,22 +131,26 @@ router.post(
         throw new AppError(404, 'DEPARTMENT_NOT_FOUND', 'Target department not found.');
       }
 
-      const created = await prisma.programme.create({
-        data: input,
-        include: {
-          department: { select: { id: true, code: true, name: true } },
-        },
-      });
+      const created = await prisma.$transaction(async (tx) => {
+        const created = await tx.programme.create({
+          data: input,
+          include: {
+            department: { select: { id: true, code: true, name: true } },
+          },
+        });
 
-      await auditLog({
-        action: 'CREATE_PROGRAMME',
-        module: 'ACADEMIC_DATA',
-        auditScope: AuditScope.DEPARTMENT,
-        departmentId: created.departmentId,
-        entityType: 'Programme',
-        entityId: created.id,
-        newValue: created,
-        req,
+        await auditLog({
+          tx,
+          action: 'CREATE_PROGRAMME',
+          module: 'ACADEMIC_DATA',
+          auditScope: AuditScope.DEPARTMENT,
+          departmentId: created.departmentId,
+          entityType: 'Programme',
+          entityId: created.id,
+          newValue: created,
+          req,
+        });
+        return created;
       });
 
       sendSuccess(res, created, 201);
@@ -179,24 +185,35 @@ router.patch(
         throw new AppError(404, 'PROGRAMME_NOT_FOUND', 'Programme not found.');
       }
 
-      const updated = await prisma.programme.update({
-        where: { id },
-        data: input,
-        include: {
-          department: { select: { id: true, code: true, name: true } },
-        },
-      });
+      const departments = new Set([existing.departmentId, input.departmentId ?? existing.departmentId]);
+      for (const departmentId of departments) {
+        if (!findAuthorizationMatch(req.auth!, 'programme:edit', [{ scopeType: 'DEPARTMENT', scopeId: departmentId }])) {
+          throw new AppError(403, 'FORBIDDEN', 'Editing this record requires authority in both departments.');
+        }
+      }
 
-      await auditLog({
-        action: 'UPDATE_PROGRAMME',
-        module: 'ACADEMIC_DATA',
-        auditScope: AuditScope.DEPARTMENT,
-        departmentId: updated.departmentId,
-        entityType: 'Programme',
-        entityId: updated.id,
-        oldValue: existing,
-        newValue: updated,
-        req,
+      const updated = await prisma.$transaction(async (tx) => {
+        const updated = await tx.programme.update({
+          where: { id, departmentId: existing.departmentId },
+          data: input,
+          include: {
+            department: { select: { id: true, code: true, name: true } },
+          },
+        });
+
+        await auditLog({
+          tx,
+          action: 'UPDATE_PROGRAMME',
+          module: 'ACADEMIC_DATA',
+          auditScope: AuditScope.DEPARTMENT,
+          departmentId: updated.departmentId,
+          entityType: 'Programme',
+          entityId: updated.id,
+          oldValue: existing,
+          newValue: updated,
+          req,
+        });
+        return updated;
       });
 
       sendSuccess(res, updated);
@@ -218,17 +235,21 @@ router.delete(
         throw new AppError(404, 'PROGRAMME_NOT_FOUND', 'Programme not found.');
       }
 
-      const deleted = await prisma.programme.delete({ where: { id } });
+      const deleted = await prisma.$transaction(async (tx) => {
+        const deleted = await tx.programme.delete({ where: { id } });
 
-      await auditLog({
-        action: 'DELETE_PROGRAMME',
-        module: 'ACADEMIC_DATA',
-        auditScope: AuditScope.DEPARTMENT,
-        departmentId: deleted.departmentId,
-        entityType: 'Programme',
-        entityId: deleted.id,
-        oldValue: existing,
-        req,
+        await auditLog({
+          tx,
+          action: 'DELETE_PROGRAMME',
+          module: 'ACADEMIC_DATA',
+          auditScope: AuditScope.DEPARTMENT,
+          departmentId: deleted.departmentId,
+          entityType: 'Programme',
+          entityId: deleted.id,
+          oldValue: existing,
+          req,
+        });
+        return deleted;
       });
 
       sendSuccess(res, { deleted: true, id: deleted.id });

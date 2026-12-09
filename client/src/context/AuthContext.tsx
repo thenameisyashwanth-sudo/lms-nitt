@@ -1,5 +1,12 @@
+import { useQueryClient } from '@tanstack/react-query';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { apiRequest, setAccessToken } from '@/lib/api';
+import {
+  apiRequest,
+  bumpAuthEpoch,
+  refreshAccessToken,
+  registerAuthListeners,
+  setAccessToken,
+} from '@/lib/api';
 import { AuthPayload, AuthUser, Delegation, RoleAssignment } from '@/types/lms';
 
 interface AuthContextValue {
@@ -7,6 +14,7 @@ interface AuthContextValue {
   assignments: RoleAssignment[];
   delegations: Delegation[];
   permissions: string[];
+  activePermissions: string[];
   activeAssignment: RoleAssignment | null;
   setActiveAssignmentId: (id: string) => void;
   isLoading: boolean;
@@ -21,6 +29,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [assignments, setAssignments] = useState<RoleAssignment[]>([]);
   const [delegations, setDelegations] = useState<Delegation[]>([]);
@@ -68,24 +77,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setActiveAssignmentId = useCallback((id: string) => {
+    queryClient.clear();
     setActiveAssignmentIdState(id);
     sessionStorage.setItem('lms_nitt_active_role', id);
-  }, []);
+  }, [queryClient]);
 
   const refreshSession = useCallback(async () => {
     try {
-      const res = await apiRequest<AuthPayload>('/auth/refresh', { method: 'POST' }, false);
-      applyAuthPayload(res.data);
-    } catch {
-      setAccessToken(null);
-      setUser(null);
-      setAssignments([]);
-      setDelegations([]);
-      setPermissions([]);
+      await refreshAccessToken();
     } finally {
       setIsLoading(false);
     }
-  }, [applyAuthPayload]);
+  }, []);
+
+  useEffect(() => {
+    registerAuthListeners({
+      onRefreshed: (payload) => applyAuthPayload(payload),
+      onRefreshFailed: () => {
+        queryClient.clear();
+        setUser(null);
+        setAssignments([]);
+        setDelegations([]);
+        setPermissions([]);
+      },
+    });
+    return () => registerAuthListeners({});
+  }, [applyAuthPayload, queryClient]);
 
   useEffect(() => {
     void refreshSession();
@@ -101,18 +118,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         },
         false
       );
+      bumpAuthEpoch();
+      queryClient.clear();
       applyAuthPayload(res.data);
     },
-    [applyAuthPayload]
+    [applyAuthPayload, queryClient]
   );
 
   const logout = useCallback(async () => {
+    bumpAuthEpoch();
     try {
       await apiRequest('/auth/logout', { method: 'POST' }, false);
     } catch {
       // Ignore network errors on logout
     } finally {
       setAccessToken(null);
+      queryClient.clear();
       sessionStorage.removeItem('lms_nitt_active_role');
       setUser(null);
       setAssignments([]);
@@ -120,16 +141,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setPermissions([]);
       setActiveAssignmentIdState(null);
     }
-  }, []);
+  }, [queryClient]);
 
   const activeAssignment = useMemo(() => {
     if (!assignments.length) return null;
     return assignments.find((a) => a.id === activeAssignmentId) ?? assignments[0];
   }, [assignments, activeAssignmentId]);
 
+  const activePermissions = useMemo(() => {
+    if (!activeAssignment) return permissions;
+    const set = new Set<string>(activeAssignment.permissions ?? []);
+    for (const d of delegations) {
+      set.add(d.permissionCode);
+    }
+    return Array.from(set);
+  }, [activeAssignment, delegations, permissions]);
+
   const hasPermission = useCallback(
-    (code: string) => permissions.includes(code),
-    [permissions]
+    (code: string) => activePermissions.includes(code),
+    [activePermissions]
   );
 
   const value = useMemo<AuthContextValue>(
@@ -138,6 +168,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       assignments,
       delegations,
       permissions,
+      activePermissions,
       activeAssignment,
       setActiveAssignmentId,
       isLoading,
@@ -153,6 +184,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       assignments,
       delegations,
       permissions,
+      activePermissions,
       activeAssignment,
       setActiveAssignmentId,
       isLoading,

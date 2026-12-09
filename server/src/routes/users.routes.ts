@@ -45,7 +45,7 @@ const createUserSchema = z.object({
 const updateUserSchema = z.object({
   fullName: z.string().trim().min(2).max(120).optional(),
   phone: z.string().trim().max(24).nullable().optional(),
-  avatarUrl: z.string().url().max(500).nullable().or(z.literal('')).optional(),
+  avatarUrl: z.string().url().regex(/^https?:\/\//i).max(500).nullable().or(z.literal('')).optional(),
   isActive: z.boolean().optional(),
   password: z.string().min(8).max(128).optional(),
 });
@@ -266,21 +266,28 @@ router.patch(
         data.passwordHash = await bcrypt.hash(input.password, 12);
       }
 
-      const updated = await prisma.user.update({
-        where: { id },
-        data,
-        select: userSelectSafe,
-      });
+      const updated = await prisma.$transaction(async (tx) => {
+        const updated = await tx.user.update({
+          where: { id },
+          data,
+          select: userSelectSafe,
+        });
 
-      await auditLog({
-        action: 'UPDATE_USER',
-        module: 'IDENTITY',
-        auditScope: AuditScope.SYSTEM,
-        entityType: 'User',
-        entityId: updated.id,
-        oldValue: existing,
-        newValue: updated,
-        req,
+        if (input.password || input.isActive === false) {
+          await tx.refreshSession.updateMany({ where: { userId: id, revoked: false }, data: { revoked: true } });
+        }
+        await auditLog({
+          tx,
+          action: 'UPDATE_USER',
+          module: 'IDENTITY',
+          auditScope: AuditScope.SYSTEM,
+          entityType: 'User',
+          entityId: updated.id,
+          oldValue: existing,
+          newValue: updated,
+          req,
+        });
+        return updated;
       });
 
       sendSuccess(res, updated);
@@ -310,21 +317,28 @@ router.delete(
       }
 
       // Soft deactivate to preserve audit trail & institutional referential integrity
-      const deactivated = await prisma.user.update({
-        where: { id },
-        data: { isActive: false },
-        select: userSelectSafe,
-      });
+      const deactivated = await prisma.$transaction(async (tx) => {
+        const deactivated = await tx.user.update({
+          where: { id },
+          data: { isActive: false },
+          select: userSelectSafe,
+        });
 
-      await auditLog({
-        action: 'DEACTIVATE_USER',
-        module: 'IDENTITY',
-        auditScope: AuditScope.SYSTEM,
-        entityType: 'User',
-        entityId: deactivated.id,
-        oldValue: existing,
-        newValue: deactivated,
-        req,
+        {
+          await tx.refreshSession.updateMany({ where: { userId: id, revoked: false }, data: { revoked: true } });
+        }
+        await auditLog({
+          tx,
+          action: 'DEACTIVATE_USER',
+          module: 'IDENTITY',
+          auditScope: AuditScope.SYSTEM,
+          entityType: 'User',
+          entityId: deactivated.id,
+          oldValue: existing,
+          newValue: deactivated,
+          req,
+        });
+        return deactivated;
       });
 
       sendSuccess(res, { deactivated: true, user: deactivated });
@@ -378,32 +392,36 @@ router.post(
         throw new AppError(409, 'ROLE_ALREADY_ASSIGNED', 'User already holds this scoped role.');
       }
 
-      const assignment = await prisma.userRoleAssignment.create({
-        data: {
-          userId,
-          roleId: role.id,
-          scopeType: input.scopeType,
-          scopeId,
-        },
-        include: {
-          role: { select: { id: true, code: true, name: true } },
-        },
-      });
+      const assignment = await prisma.$transaction(async (tx) => {
+        const assignment = await tx.userRoleAssignment.create({
+          data: {
+            userId,
+            roleId: role.id,
+            scopeType: input.scopeType,
+            scopeId,
+          },
+          include: {
+            role: { select: { id: true, code: true, name: true } },
+          },
+        });
 
-      await auditLog({
-        action: 'ASSIGN_ROLE',
-        module: 'IDENTITY',
-        auditScope: AuditScope.SYSTEM,
-        entityType: 'UserRoleAssignment',
-        entityId: assignment.id,
-        newValue: {
-          userId,
-          email: targetUser.email,
-          roleCode: role.code,
-          scopeType: assignment.scopeType,
-          scopeId: assignment.scopeId,
-        },
-        req,
+        await auditLog({
+          tx,
+          action: 'ASSIGN_ROLE',
+          module: 'IDENTITY',
+          auditScope: AuditScope.SYSTEM,
+          entityType: 'UserRoleAssignment',
+          entityId: assignment.id,
+          newValue: {
+            userId,
+            email: targetUser.email,
+            roleCode: role.code,
+            scopeType: assignment.scopeType,
+            scopeId: assignment.scopeId,
+          },
+          req,
+        });
+        return assignment;
       });
 
       sendSuccess(res, assignment, 201);
@@ -445,24 +463,28 @@ async function handleRevokeRole(req: Request, res: Response): Promise<void> {
     throw new AppError(404, 'ROLE_ASSIGNMENT_NOT_FOUND', 'Active role assignment not found.');
   }
 
-  const revoked = await prisma.userRoleAssignment.update({
-    where: { id: existing.id },
-    data: { isActive: false, revokedAt: new Date() },
-    include: { role: { select: { id: true, code: true, name: true } } },
+  const revoked = await prisma.$transaction(async (tx) => {
+    const revoked = await tx.userRoleAssignment.update({
+      where: { id: existing.id },
+      data: { isActive: false, revokedAt: new Date() },
+      include: { role: { select: { id: true, code: true, name: true } } },
+    });
+
+    await auditLog({
+      tx,
+      action: 'REVOKE_ROLE',
+      module: 'IDENTITY',
+      auditScope: AuditScope.SYSTEM,
+      entityType: 'UserRoleAssignment',
+      entityId: revoked.id,
+      oldValue: existing,
+      newValue: revoked,
+      req,
+    });
+    return revoked;
   });
 
-  await auditLog({
-    action: 'REVOKE_ROLE',
-    module: 'IDENTITY',
-    auditScope: AuditScope.SYSTEM,
-    entityType: 'UserRoleAssignment',
-    entityId: revoked.id,
-    oldValue: existing,
-    newValue: revoked,
-    req,
-  });
-
-  sendSuccess(res, { revoked: true, assignment: revoked });
+  sendSuccess(res, { revokedAt: new Date(), assignment: revoked });
 }
 
 router.delete(

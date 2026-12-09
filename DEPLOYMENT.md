@@ -43,7 +43,17 @@ Create a root `.env` file (copied from `.env.example`) and ensure **every** valu
 
 ---
 
-## 3. Database Migration & Initial Seed
+## 3. Database migration and production bootstrap
+
+The workflow-index migration expects one version number per semester and department, and one active appointment per user, role and scope. Run these read-only checks on an existing deployment before upgrading. Resolve any returned duplicates with the academic or identity administrator while preserving their audit history.
+
+```sql
+SELECT semester_id, department_id, version_number, count(*) FROM timetable_drafts
+GROUP BY semester_id, department_id, version_number HAVING count(*) > 1;
+SELECT user_id, role_id, scope_type, scope_id, count(*) FROM user_role_assignments
+WHERE is_active AND revoked_at IS NULL
+GROUP BY user_id, role_id, scope_type, scope_id HAVING count(*) > 1;
+```
 
 The `server` container runs `npx prisma migrate deploy && npm start` on boot (see `docker-compose.yml`). To run migrations manually or seed initial institutional roles/settings:
 
@@ -52,10 +62,10 @@ The `server` container runs `npx prisma migrate deploy && npm start` on boot (se
 docker compose exec server npx prisma migrate deploy
 
 # Optional: Initial institutional roles, permissions & baseline LMS settings
-docker compose exec server npm run prisma:seed
+docker compose exec -e BOOTSTRAP_ADMIN_EMAIL -e BOOTSTRAP_ADMIN_PASSWORD server npm run prisma:bootstrap
 ```
 
-> **Important:** After seeding an initial Admin account on a fresh production database, immediately rotate all seeded passwords and disable `VITE_SHOW_DEV_ACCOUNTS=false`.
+Export the administrator email and a unique initial password of at least 16 characters in the operator shell before bootstrap. Unset the password afterwards. Repeating bootstrap preserves the existing password and settings. Demo seeding is restricted to development and testing.
 
 ---
 
@@ -79,7 +89,7 @@ server {
     ssl_protocols       TLSv1.2 TLSv1.3;
     ssl_prefer_server_ciphers on;
 
-    # Match or exceed max_material_upload_mb in lms_settings
+    # Match the client proxy: 100 MB portal upload plus multipart overhead.
     client_max_body_size 105M;
 
     # Security Headers
@@ -114,16 +124,32 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ---
 
-## 5. Daily Automated PostgreSQL Backup (`pg_dump`)
+## 5. Back up and restore PostgreSQL and material files together
 
-Schedule a daily cron job (e.g. `02:00 IST`) to compress and retain PostgreSQL backups, alongside an archive of `server/storage/materials/`:
+From the Compose project directory on the Linux deployment host, run the following with a protected, empty backup directory. Stop application writes until both snapshots finish. Keep an encrypted off-host copy of the completed set.
 
 ```bash
-# /etc/cron.d/lms-nitt-backup
-0 2 * * * root docker exec lms_nitt_postgres pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc > /var/backups/lms-nitt/db_$(date +\%F).dump && find /var/backups/lms-nitt -name "db_*.dump" -mtime +30 -delete
+set -eu
+umask 077
+backup=$(mktemp -d /var/backups/lms-nitt/backup.XXXXXXXX)
+docker compose stop server
+trap 'docker compose start server' EXIT
+docker compose exec -T postgres sh -ec 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$backup/database.dump"
+docker compose run --rm -T --no-deps --entrypoint tar server -C /app/storage/materials -czf - . > "$backup/materials.tar.gz"
+(cd "$backup" && sha256sum database.dump materials.tar.gz > SHA256SUMS)
+docker compose start server
+trap - EXIT
 ```
 
-To restore from a backup file:
+Restore to a fresh Compose project with empty database and materials volumes, on an isolated host. Use the matching application version. With the API stopped, run the following from the backup directory with COMPOSE_FILE pointing at the recovery deployment.
+
 ```bash
-cat /var/backups/lms-nitt/db_YYYY-MM-DD.dump | docker exec -i lms_nitt_postgres pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists
+set -eu
+sha256sum -c SHA256SUMS
+docker compose up -d --wait postgres
+docker compose exec -T postgres sh -ec 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --exit-on-error --single-transaction' < database.dump
+docker compose run --rm -T --no-deps --entrypoint tar server -C /app/storage/materials -xzf - < materials.tar.gz
+docker compose up -d
 ```
+
+Check the health endpoint, sign in, and download a known material version. Compare its SHA-256 with its stored checksum before switching traffic.

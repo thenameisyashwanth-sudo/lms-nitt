@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist/bootstrap",
+    "sourceMap": false
+  },
+  "include": ["prisma/bootstrap.ts", "prisma/baseline.ts"]
+}

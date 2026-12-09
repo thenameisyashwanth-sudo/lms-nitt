@@ -1,3 +1,4 @@
+import { randomUUID, createHash } from 'node:crypto';
 import bcrypt from 'bcrypt';
 import { AuditScope, ScopeType } from '@prisma/client';
 import { Request, Response, Router } from 'express';
@@ -43,87 +44,35 @@ function signAccessToken(userId: string, email: string): string {
   });
 }
 
-function signRefreshToken(userId: string, email: string): string {
-  return jwt.sign({ sub: userId, email, type: 'refresh' }, env.JWT_REFRESH_SECRET, {
+const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
+const cookieOptions = { httpOnly: true, secure: env.COOKIE_SECURE, sameSite: 'lax' as const, path: '/api/v1/auth' };
+const dummyPasswordHash = bcrypt.hashSync(randomUUID(), 12);
+
+function signRefreshToken(userId: string, email: string, sid: string): string {
+  return jwt.sign({ sub: userId, email, sid, jti: randomUUID(), type: 'refresh' }, env.JWT_REFRESH_SECRET, {
     expiresIn: `${env.JWT_REFRESH_EXPIRES_DAYS}d`,
   });
 }
 
 function setRefreshCookie(res: Response, refreshToken: string): void {
   res.cookie(REFRESH_COOKIE_NAME, refreshToken, {
-    httpOnly: true,
-    secure: env.COOKIE_SECURE,
-    sameSite: 'lax',
-    path: '/api/v1/auth',
+    ...cookieOptions,
     maxAge: env.JWT_REFRESH_EXPIRES_DAYS * 24 * 60 * 60 * 1000,
   });
 }
 
-async function resolveScopeLabel(scopeType: ScopeType, scopeId: string | null): Promise<string> {
-  if (scopeType === ScopeType.INSTITUTE || !scopeId) {
-    return 'NIT Trichy (Institute)';
-  }
-
-  if (scopeType === ScopeType.DEPARTMENT) {
-    const dept = await prisma.department.findUnique({
-      where: { id: scopeId },
-      select: { code: true, name: true },
-    });
-    return dept ? `${dept.code} — ${dept.name}` : `Department (${scopeId})`;
-  }
-
-  if (scopeType === ScopeType.COURSE_OFFERING) {
-    const offering = await prisma.courseOffering.findUnique({
-      where: { id: scopeId },
-      select: {
-        section: true,
-        course: { select: { code: true, title: true } },
-        semester: { select: { name: true } },
-      },
-    });
-    return offering
-      ? `${offering.course.code} — ${offering.course.title} (Sec ${offering.section}, ${offering.semester.name})`
-      : `Course Offering (${scopeId})`;
-  }
-
-  if (scopeType === ScopeType.PHD_COMMITTEE) {
-    const student = await prisma.studentProfile.findUnique({
-      where: { id: scopeId },
-      select: {
-        rollNumber: true,
-        user: { select: { fullName: true } },
-      },
-    });
-    return student
-      ? `Ph.D. Committee — ${student.user.fullName} (${student.rollNumber})`
-      : `Ph.D. Committee (${scopeId})`;
-  }
-
-  if (scopeType === ScopeType.PROJECT_PANEL) {
-    const project = await prisma.project.findUnique({
-      where: { id: scopeId },
-      select: { title: true },
-    });
-    return project ? `Project Panel — ${project.title}` : `Project Panel (${scopeId})`;
-  }
-
-  return `${scopeType} (${scopeId})`;
-}
-
 export async function buildEnrichedAuthResponse(auth: AuthContext) {
-  const [enrichedAssignments, enrichedDelegations, deptName, progName] = await Promise.all([
-    Promise.all(
-      auth.assignments.map(async (a) => ({
-        ...a,
-        scopeLabel: await resolveScopeLabel(a.scopeType, a.scopeId),
-      }))
-    ),
-    Promise.all(
-      auth.delegations.map(async (d) => ({
-        ...d,
-        scopeLabel: await resolveScopeLabel(d.scopeType, d.scopeId),
-      }))
-    ),
+  const scopes = [...auth.assignments, ...auth.delegations];
+  const ids = (type: ScopeType) => [...new Set(scopes.filter(s => s.scopeType === type && s.scopeId).map(s => s.scopeId!))];
+  const [departments, offerings, scholars, projects, deptName, progName] = await Promise.all([
+    prisma.department.findMany({ where: { id: { in: ids('DEPARTMENT') } }, select: { id: true, code: true, name: true } }),
+    prisma.courseOffering.findMany({ where: { id: { in: ids('COURSE_OFFERING') } }, select: {
+      id: true, section: true, course: { select: { code: true, title: true } }, semester: { select: { name: true } },
+    } }),
+    prisma.studentProfile.findMany({ where: { id: { in: ids('PHD_COMMITTEE') } }, select: {
+      id: true, rollNumber: true, user: { select: { fullName: true } },
+    } }),
+    prisma.project.findMany({ where: { id: { in: ids('PROJECT_PANEL') } }, select: { id: true, title: true } }),
     auth.user.studentProfile?.departmentId || auth.user.facultyProfile?.departmentId
       ? prisma.department.findUnique({
           where: {
@@ -141,14 +90,24 @@ export async function buildEnrichedAuthResponse(auth: AuthContext) {
       : Promise.resolve(null),
   ]);
 
+  const labels = new Map<string, string>();
+  for (const d of departments) labels.set('DEPARTMENT/' + d.id, `${d.code} ? ${d.name}`);
+  for (const o of offerings) labels.set('COURSE_OFFERING/' + o.id, `${o.course.code} ? ${o.course.title} (Sec ${o.section}, ${o.semester.name})`);
+  for (const s of scholars) labels.set('PHD_COMMITTEE/' + s.id, `Ph.D. Committee ? ${s.user.fullName} (${s.rollNumber})`);
+  for (const p of projects) labels.set('PROJECT_PANEL/' + p.id, `Project Panel ? ${p.title}`);
+  function enrich<T extends { scopeType: ScopeType; scopeId: string | null }>(s: T) {
+    const scopeLabel = s.scopeType === 'INSTITUTE' ? 'NIT Trichy (Institute)'
+      : labels.get(s.scopeType + '/' + s.scopeId) ?? `${s.scopeType} (${s.scopeId})`;
+    return { ...s, scopeLabel };
+  }
   return {
     user: {
       ...auth.user,
       department: deptName,
       programme: progName,
     },
-    assignments: enrichedAssignments,
-    delegations: enrichedDelegations,
+    assignments: auth.assignments.map(enrich),
+    delegations: auth.delegations.map(enrich),
     permissions: Array.from(auth.permissionSet).sort(),
   };
 }
@@ -168,23 +127,15 @@ router.post('/login', loginLimiter, async (req: Request, res: Response, next) =>
       },
     });
 
-    if (!user) {
-      throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid institutional email or password.');
-    }
-
-    if (!user.isActive) {
-      throw new AppError(403, 'ACCOUNT_DISABLED', 'Your institutional account is deactivated.');
-    }
-
-    const passwordValid = await bcrypt.compare(password, user.passwordHash);
-    if (!passwordValid) {
+    const passwordValid = await bcrypt.compare(password, user?.passwordHash ?? dummyPasswordHash);
+    if (!user || !user.isActive || !passwordValid) {
       await auditLog({
-        actorId: user.id,
+        actorId: user?.id ?? null,
         action: 'LOGIN_FAILED',
         module: 'IDENTITY',
         auditScope: AuditScope.OWN,
         entityType: 'User',
-        entityId: user.id,
+        entityId: user?.id ?? null,
         newValue: { email: normalizedEmail, reason: 'Invalid password' },
         req,
       });
@@ -202,7 +153,10 @@ router.post('/login', loginLimiter, async (req: Request, res: Response, next) =>
     }
 
     const accessToken = signAccessToken(user.id, user.email);
-    const refreshToken = signRefreshToken(user.id, user.email);
+    const sid = randomUUID();
+    const refreshToken = signRefreshToken(user.id, user.email, sid);
+    await prisma.refreshSession.create({ data: { id: sid, userId: user.id, tokenHash: tokenHash(refreshToken),
+      expiresAt: new Date(Date.now() + env.JWT_REFRESH_EXPIRES_DAYS * 86400000) } });
     setRefreshCookie(res, refreshToken);
 
     const deptId =
@@ -240,33 +194,38 @@ router.post('/refresh', async (req: Request, res: Response, next) => {
       return;
     }
 
-    let decoded: { sub: string; email: string; type: string };
+    let decoded: jwt.JwtPayload;
     try {
-      decoded = jwt.verify(token, env.JWT_REFRESH_SECRET) as {
-        sub: string;
-        email: string;
-        type: string;
-      };
+      decoded = jwt.verify(token, env.JWT_REFRESH_SECRET, { algorithms: ['HS256'] }) as jwt.JwtPayload;
     } catch {
-      res.clearCookie(REFRESH_COOKIE_NAME, { path: '/api/v1/auth' });
+      res.clearCookie(REFRESH_COOKIE_NAME, cookieOptions);
       sendError(res, 401, 'INVALID_REFRESH_TOKEN', 'Refresh token is invalid or expired.');
       return;
     }
 
-    if (decoded.type !== 'refresh' || !decoded.sub) {
+    if (decoded.type !== 'refresh' || !decoded.sub || typeof decoded.sid !== 'string') {
       sendError(res, 401, 'INVALID_REFRESH_TOKEN', 'Invalid refresh token payload.');
       return;
     }
 
     const authContext = await loadAuthContext(decoded.sub);
     if (!authContext) {
-      res.clearCookie(REFRESH_COOKIE_NAME, { path: '/api/v1/auth' });
+      res.clearCookie(REFRESH_COOKIE_NAME, cookieOptions);
       sendError(res, 401, 'ACCOUNT_INACTIVE', 'Account is inactive or not found.');
       return;
     }
 
     const accessToken = signAccessToken(authContext.user.id, authContext.user.email);
-    const newRefreshToken = signRefreshToken(authContext.user.id, authContext.user.email);
+    const newRefreshToken = signRefreshToken(authContext.user.id, authContext.user.email, decoded.sid);
+    const rotated = await prisma.refreshSession.updateMany({
+      where: { id: decoded.sid, userId: decoded.sub, tokenHash: tokenHash(token), revoked: false, expiresAt: { gt: new Date() } },
+      data: { tokenHash: tokenHash(newRefreshToken), expiresAt: new Date(Date.now() + env.JWT_REFRESH_EXPIRES_DAYS * 86400000) },
+    });
+    if (!rotated.count) {
+      await prisma.refreshSession.updateMany({ where: { id: decoded.sid, userId: decoded.sub }, data: { revoked: true } });
+      res.clearCookie(REFRESH_COOKIE_NAME, cookieOptions);
+      throw new AppError(401, 'SESSION_REVOKED', 'Sign in again to continue.');
+    }
     setRefreshCookie(res, newRefreshToken);
 
     const payload = await buildEnrichedAuthResponse(authContext);
@@ -287,7 +246,7 @@ router.post('/logout', async (req: Request, res: Response, next) => {
       try {
         const decoded = jwt.verify(
           authHeader.slice('Bearer '.length).trim(),
-          env.JWT_ACCESS_SECRET
+          env.JWT_ACCESS_SECRET, { algorithms: ['HS256'] }
         ) as { sub: string };
         actorId = decoded.sub;
       } catch {
@@ -295,6 +254,14 @@ router.post('/logout', async (req: Request, res: Response, next) => {
       }
     }
 
+    const refresh = req.cookies?.[REFRESH_COOKIE_NAME];
+    if (typeof refresh === 'string') {
+      let session: jwt.JwtPayload | undefined;
+      try { session = jwt.verify(refresh, env.JWT_REFRESH_SECRET, { algorithms: ['HS256'] }) as jwt.JwtPayload; }
+      catch { /* Expired cookies can still be cleared locally. */ }
+      if (session?.type === 'refresh' && typeof session.sid === 'string' && session.sub)
+        await prisma.refreshSession.updateMany({ where: { id: session.sid, userId: session.sub }, data: { revoked: true } });
+    }
     if (actorId) {
       await auditLog({
         actorId,
@@ -307,7 +274,7 @@ router.post('/logout', async (req: Request, res: Response, next) => {
       });
     }
 
-    res.clearCookie(REFRESH_COOKIE_NAME, { path: '/api/v1/auth' });
+    res.clearCookie(REFRESH_COOKIE_NAME, cookieOptions);
     sendSuccess(res, { loggedOut: true });
   } catch (err) {
     next(err);

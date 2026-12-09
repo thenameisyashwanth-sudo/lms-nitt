@@ -67,14 +67,15 @@ export function validateUploadedFileMeta(originalName: string, mimeType: string)
   };
 }
 
-export function uploadMaterialMiddleware(fieldName = 'file') {
+export function uploadMaterialMiddleware(authorizeFile: (req: Request) => Promise<void>, fieldName = 'file') {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const maxMb = await getMaxMaterialUploadMb();
       const maxBytes = Math.floor(maxMb * 1024 * 1024);
 
+      ensureMaterialsStorageDir();
       const upload = multer({
-        storage: multer.memoryStorage(),
+        storage: multer.diskStorage({ destination: MATERIALS_STORAGE_DIR }),
         limits: {
           fileSize: maxBytes,
           files: 1,
@@ -82,7 +83,7 @@ export function uploadMaterialMiddleware(fieldName = 'file') {
         fileFilter: (_req, file, cb) => {
           try {
             validateUploadedFileMeta(file.originalname, file.mimetype);
-            cb(null, true);
+            void authorizeFile(_req).then(() => cb(null, true), error => cb(error));
           } catch (err) {
             cb(err as Error);
           }
@@ -91,6 +92,8 @@ export function uploadMaterialMiddleware(fieldName = 'file') {
 
       upload(req, res, (err: unknown) => {
         if (!err) {
+          const staged = req.file?.path;
+          if (staged) res.once('close', () => void fs.promises.rm(staged, { force: true }).catch(() => {}));
           next();
           return;
         }
@@ -116,16 +119,27 @@ export function uploadMaterialMiddleware(fieldName = 'file') {
   };
 }
 
-export function saveMaterialBufferToDisk(
-  buffer: Buffer,
-  ext: string
-): { storageKey: string; checksumSha256: string; absolutePath: string } {
-  ensureMaterialsStorageDir();
+export async function storeUploadedMaterial(stagedPath: string, ext: string) {
+  const signatures: Record<string, string> = {
+    '.pdf': '255044462d', '.png': '89504e470d0a1a0a',
+    '.jpg': 'ffd8ff', '.jpeg': 'ffd8ff',
+    '.zip': '504b0304', '.docx': '504b0304', '.pptx': '504b0304', '.xlsx': '504b0304',
+  };
+  const signature = signatures[ext];
+  const hash = crypto.createHash('sha256');
+  const stream = fs.createReadStream(stagedPath);
+  let prefix = Buffer.alloc(0);
+  for await (const chunk of stream) {
+    const bytes = Buffer.from(chunk);
+    if (prefix.length < 8) prefix = Buffer.concat([prefix, bytes.subarray(0, 8 - prefix.length)]);
+    hash.update(bytes);
+  }
+  if (signature && !prefix.toString('hex').startsWith(signature)) {
+    throw new AppError(400, 'INVALID_FILE_TYPE', 'File contents do not match the declared format.');
+  }
   const storageKey = `${crypto.randomUUID()}${ext}`;
-  const absolutePath = path.resolve(MATERIALS_STORAGE_DIR, storageKey);
-  const checksumSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
-  fs.writeFileSync(absolutePath, buffer);
-  return { storageKey, checksumSha256, absolutePath };
+  await fs.promises.rename(stagedPath, resolveStoredMaterialPath(storageKey));
+  return { storageKey, checksumSha256: hash.digest('hex') };
 }
 
 export function resolveStoredMaterialPath(storageKey: string): string {

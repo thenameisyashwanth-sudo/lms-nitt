@@ -6,6 +6,7 @@ import { buildPaginationMeta, parsePagination, sendSuccess } from '../lib/respon
 import { authenticate, authorize } from '../middleware/auth.middleware.js';
 import { AppError } from '../middleware/error.middleware.js';
 import { auditLog } from '../services/audit.service.js';
+import { buildOfferingVisibilityWhere, resolveAcademicScope } from '../services/academicScope.js';
 
 const router = Router();
 
@@ -37,19 +38,29 @@ router.get(
         typeof req.query.departmentId === 'string' && req.query.departmentId
           ? req.query.departmentId
           : undefined;
+      const scope = await resolveAcademicScope(req.auth!);
+
+      if (!scope.isInstituteWide && departmentId && !scope.governedDepartmentIds.includes(departmentId)) {
+        throw new AppError(403, 'FORBIDDEN', 'You cannot view course offerings outside your authorized scope.');
+      }
 
       const where: Prisma.CourseOfferingWhereInput = {
-        ...(semesterId ? { semesterId } : {}),
-        ...(departmentId ? { course: { departmentId } } : {}),
-        ...(search
-          ? {
-              OR: [
-                { course: { code: { contains: search, mode: 'insensitive' } } },
-                { course: { title: { contains: search, mode: 'insensitive' } } },
-                { batchLabel: { contains: search, mode: 'insensitive' } },
-              ],
-            }
-          : {}),
+        AND: [
+          buildOfferingVisibilityWhere(scope),
+          ...(semesterId ? [{ semesterId }] : []),
+          ...(departmentId ? [{ course: { departmentId } }] : []),
+          ...(search
+            ? [
+                {
+                  OR: [
+                    { course: { code: { contains: search, mode: 'insensitive' as const } } },
+                    { course: { title: { contains: search, mode: 'insensitive' as const } } },
+                    { batchLabel: { contains: search, mode: 'insensitive' as const } },
+                  ],
+                },
+              ]
+            : []),
+        ],
       };
 
       const [total, items] = await Promise.all([
@@ -198,25 +209,29 @@ router.patch(
         throw new AppError(404, 'COURSE_OFFERING_NOT_FOUND', 'Course offering not found.');
       }
 
-      const updated = await prisma.courseOffering.update({
-        where: { id },
-        data: input,
-        include: {
-          course: { include: { department: { select: { id: true, code: true, name: true } } } },
-          semester: true,
-        },
-      });
+      const updated = await prisma.$transaction(async (tx) => {
+        const updated = await tx.courseOffering.update({
+          where: { id },
+          data: input,
+          include: {
+            course: { include: { department: { select: { id: true, code: true, name: true } } } },
+            semester: true,
+          },
+        });
 
-      await auditLog({
-        action: 'UPDATE_COURSE_OFFERING',
-        module: 'ACADEMIC_DATA',
-        auditScope: AuditScope.DEPARTMENT,
-        departmentId: existing.course.departmentId,
-        entityType: 'CourseOffering',
-        entityId: updated.id,
-        oldValue: existing,
-        newValue: updated,
-        req,
+        await auditLog({
+          tx,
+          action: 'UPDATE_COURSE_OFFERING',
+          module: 'ACADEMIC_DATA',
+          auditScope: AuditScope.DEPARTMENT,
+          departmentId: existing.course.departmentId,
+          entityType: 'CourseOffering',
+          entityId: updated.id,
+          oldValue: existing,
+          newValue: updated,
+          req,
+        });
+        return updated;
       });
 
       sendSuccess(res, updated);

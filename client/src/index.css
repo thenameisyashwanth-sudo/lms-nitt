@@ -62,6 +62,25 @@
 }
 
 @media print {
+  @page {
+    size: landscape;
+    margin: 12mm;
+  }
+
+  :root,
+  .dark {
+    --bg-canvas: #ffffff;
+    --bg-surface: #ffffff;
+    --bg-subtle: #f8fafc;
+    --border-color: #cbd5e1;
+    --text-primary: #0f172a;
+    --text-secondary: #334155;
+    --text-muted: #64748b;
+    --brand-primary: #0f294a;
+    --brand-accent: #b45309;
+    color-scheme: light;
+  }
+
   .no-print {
     display: none !important;
   }
@@ -74,6 +93,10 @@
   main {
     padding: 0 !important;
     max-width: 100% !important;
+  }
+
+  table {
+    min-width: 0 !important;
   }
 }
 

@@ -38,9 +38,33 @@ router.get(
         Object.values(AuditScope).includes(req.query.auditScope as AuditScope)
           ? (req.query.auditScope as AuditScope)
           : undefined;
+      const fromRaw =
+        typeof req.query.from === 'string' && req.query.from.trim() ? req.query.from.trim() : undefined;
+      const toRaw =
+        typeof req.query.to === 'string' && req.query.to.trim() ? req.query.to.trim() : undefined;
 
-      const hasSystem = auth.permissionSet.has('audit:view_system');
-      const hasAcademic = auth.permissionSet.has('audit:view_academic');
+      let fromDate: Date | undefined;
+      let toDate: Date | undefined;
+      if (fromRaw) {
+        const parsed = new Date(fromRaw);
+        if (Number.isNaN(parsed.getTime())) {
+          throw new AppError(400, 'INVALID_DATE', "Invalid 'from' date parameter.");
+        }
+        fromDate = parsed;
+      }
+      if (toRaw) {
+        const parsed = /^\d{4}-\d{2}-\d{2}$/.test(toRaw)
+          ? new Date(`${toRaw}T23:59:59.999Z`)
+          : new Date(toRaw);
+        if (Number.isNaN(parsed.getTime())) {
+          throw new AppError(400, 'INVALID_DATE', "Invalid 'to' date parameter.");
+        }
+        toDate = parsed;
+      }
+
+      const hasSystem = getAuthorizedDepartments(auth, 'audit:view_system') === 'INSTITUTE';
+      const academicScope = getAuthorizedDepartments(auth, 'audit:view_academic');
+      const hasAcademic = academicScope === 'INSTITUTE';
       const hasDepartment = auth.permissionSet.has('audit:view_department');
       const hasOwn = auth.permissionSet.has('audit:view_own');
 
@@ -55,7 +79,7 @@ router.get(
         );
       }
 
-      if (departmentFilter && !hasSystem && !hasAcademic) {
+      if (departmentFilter && !hasSystem && academicScope !== 'INSTITUTE' && !academicScope.includes(departmentFilter)) {
         if (
           !hasDepartment ||
           (authorizedDeptScope !== 'INSTITUTE' && !authorizedDeptScope.includes(departmentFilter))
@@ -72,8 +96,9 @@ router.get(
       if (!hasSystem) {
         const orClauses: Prisma.AuditLogWhereInput[] = [];
 
-        if (hasAcademic) {
+        if (academicScope === 'INSTITUTE' || academicScope.length > 0) {
           orClauses.push({
+            ...(academicScope === 'INSTITUTE' ? {} : { departmentId: { in: academicScope } }),
             auditScope: { in: [AuditScope.ACADEMIC_WORKFLOW, AuditScope.DEPARTMENT] },
           });
         }
@@ -112,6 +137,16 @@ router.get(
           ...(actionFilter ? [{ action: { contains: actionFilter, mode: 'insensitive' as const } }] : []),
           ...(departmentFilter ? [{ departmentId: departmentFilter }] : []),
           ...(auditScopeFilter ? [{ auditScope: auditScopeFilter }] : []),
+          ...(fromDate || toDate
+            ? [
+                {
+                  createdAt: {
+                    ...(fromDate ? { gte: fromDate } : {}),
+                    ...(toDate ? { lte: toDate } : {}),
+                  },
+                },
+              ]
+            : []),
           ...(search
             ? [
                 {
@@ -148,7 +183,7 @@ router.get(
         if (!hasSystem || item.module !== 'ASSESSMENT') return item;
         const departmentAccess = hasDepartment && (authorizedDeptScope === 'INSTITUTE' ||
           (item.departmentId !== null && authorizedDeptScope.includes(item.departmentId)));
-        if (hasAcademic || departmentAccess || (hasOwn && item.actorId === auth.user.id)) return item;
+        if (hasAcademic || (item.departmentId && academicScope.includes(item.departmentId)) || departmentAccess || (hasOwn && item.actorId === auth.user.id)) return item;
         return { ...item, oldValue: null, newValue: null };
       });
       sendSuccess(res, visibleItems, 200, buildPaginationMeta(page, limit, total));

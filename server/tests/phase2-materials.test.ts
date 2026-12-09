@@ -179,6 +179,7 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
       .set('Authorization', `Bearer ${studentCse.token}`);
     expect(dlRes.status).toBe(200);
     expect(dlRes.headers['content-disposition']).toContain('attachment');
+    expect(dlRes.headers['content-disposition']).toContain("filename*=UTF-8''");
 
     // Inspecting or downloading draft CS301 material returns 403
     const draftDetailRes = await request(app)
@@ -212,6 +213,12 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
 
   it('2. HOD (dual-hatted) CAN upload & publish to CS301, but gets 403 uploading or publishing to CS302 without assignment/delegation', async () => {
     // HoD CSE IS assigned as FACULTY on CS301 -> upload & publish allowed
+    const invalid = await request(app).post('/api/v1/materials')
+      .set('Authorization', `Bearer ${hodCse.token}`).field('courseOfferingId', cs301OfferingId)
+      .field('title', 'Invalid PDF').field('category', 'LECTURE_NOTES')
+      .attach('file', Buffer.from('plain text'), { filename: 'notes.pdf', contentType: 'application/pdf' });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error.code).toBe('INVALID_FILE_TYPE');
     const upCs301Res = await request(app)
       .post('/api/v1/materials')
       .set('Authorization', `Bearer ${hodCse.token}`)
@@ -253,11 +260,28 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
     expect(pubCs302Res.status).toBe(403);
   });
 
+  it('rejects a missing academic grantor, wrong offering, self grant, restricted power and absent target', async () => {
+    const grant = { delegatorId: facultyCse.userId, delegateeId: hodCse.userId,
+      permissionCode: 'materials.publish', scopeType: 'COURSE_OFFERING', scopeId: cs302OfferingId };
+    for (const [overrides, status] of [
+      [{ delegatorId: admin.userId }, 403],
+      [{ scopeId: cs301OfferingId }, 403],
+      [{ delegateeId: facultyCse.userId }, 403],
+      [{ permissionCode: 'role:assign', delegatorId: admin.userId }, 403],
+      [{ scopeId: '00000000-0000-4000-8000-000000000000' }, 404],
+    ] as const) {
+      const response = await request(app).post('/api/v1/delegations')
+        .set('Authorization', `Bearer ${admin.token}`).send({ ...grant, ...overrides });
+      expect(response.status).toBe(status);
+    }
+  });
+
   it('3. Explicit materials.publish delegation on CS302 enables hod.cse@nitt.edu to publish/unpublish CS302 material', async () => {
     const delegRes = await request(app)
       .post('/api/v1/delegations')
       .set('Authorization', `Bearer ${admin.token}`)
       .send({
+        delegatorId: facultyCse.userId,
         delegateeId: hodCse.userId,
         permissionCode: 'materials.publish',
         scopeType: 'COURSE_OFFERING',

@@ -1,3 +1,4 @@
+import { useAuth } from '@/context/AuthContext';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -16,7 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Input, SelectInput } from '@/components/ui/input';
 import { PaginationBar, TableSkeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/context/ToastContext';
-import { ApiClientError, apiRequest } from '@/lib/api';
+import { ApiClientError, apiRequest, fetchAllPages } from '@/lib/api';
 import { formatRoleCode, formatScopeType, formatTimestamp } from '@/lib/utils';
 import {
   CourseOffering,
@@ -46,6 +47,7 @@ export function AdminUsersPage() {
     else if (requestedTab === 'delegations') setTab('delegations');
     else if (requestedTab === 'users') setTab('users');
   }, [requestedTab]);
+  const { permissions } = useAuth();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
 
@@ -75,29 +77,37 @@ export function AdminUsersPage() {
 
   const { data: allDepts } = useQuery({
     queryKey: ['departments-lookup'],
-    queryFn: async () => (await apiRequest<Department[]>('/departments?page=1&limit=100')).data,
+    queryFn: () => fetchAllPages<Department>('/departments'),
   });
 
   const { data: allOfferings } = useQuery({
     queryKey: ['offerings-lookup'],
-    queryFn: async () =>
-      (await apiRequest<CourseOffering[]>('/course-offerings?page=1&limit=100')).data,
+    queryFn: () => fetchAllPages<CourseOffering>('/course-offerings'),
   });
 
   const { data: allUsersLookup } = useQuery({
     queryKey: ['users-lookup'],
     enabled: tab === 'delegations',
-    queryFn: async () => (await apiRequest<ManagedUser[]>('/users?page=1&limit=100')).data,
+    queryFn: () => fetchAllPages<ManagedUser>('/users'),
   });
 
   // Create User Modal
   const [createUserOpen, setCreateUserOpen] = useState(false);
   const [newEmail, setNewEmail] = useState('');
   const [newName, setNewName] = useState('');
-  const [newPassword, setNewPassword] = useState('Nitt@2026');
+  const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState<RoleCode>('FACULTY');
   const [newScopeType, setNewScopeType] = useState<ScopeType>('DEPARTMENT');
   const [newScopeId, setNewScopeId] = useState('');
+
+  // Edit / Reset Password Modal
+  const [editUserModal, setEditUserModal] = useState<{ open: boolean; user: ManagedUser | null }>({
+    open: false,
+    user: null,
+  });
+  const [editFullName, setEditFullName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editPassword, setEditPassword] = useState('');
 
   // Assign Role Modal
   const [assignModal, setAssignModal] = useState<{ open: boolean; user: ManagedUser | null }>({
@@ -110,6 +120,7 @@ export function AdminUsersPage() {
 
   // Create Delegation Modal
   const [delegModalOpen, setDelegModalOpen] = useState(false);
+  const [delegatorId, setDelegatorId] = useState('');
   const [delegateeId, setDelegateeId] = useState('');
   const [delegPerm, setDelegPerm] = useState('timetable:approve');
   const [delegScopeType, setDelegScopeType] = useState<ScopeType>('DEPARTMENT');
@@ -151,6 +162,44 @@ export function AdminUsersPage() {
       qc.invalidateQueries({ queryKey: ['admin-users'] });
       setCreateUserOpen(false);
       toast('User account created', { variant: 'success' });
+    },
+    onError,
+  });
+
+  const updateUser = useMutation({
+    mutationFn: async () => {
+      if (!editUserModal.user) return;
+      const payload: Record<string, string | null> = {
+        fullName: editFullName.trim(),
+        phone: editPhone.trim() || null,
+      };
+      if (editPassword.trim()) {
+        payload.password = editPassword.trim();
+      }
+      return apiRequest(`/users/${editUserModal.user.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+      setEditUserModal({ open: false, user: null });
+      setEditPassword('');
+      toast('User account updated', { variant: 'success' });
+    },
+    onError,
+  });
+
+  const reactivateUser = useMutation({
+    mutationFn: async (id: string) =>
+      apiRequest(`/users/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: true }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+      setConfirmAction(null);
+      toast('User account reactivated', { variant: 'success' });
     },
     onError,
   });
@@ -199,6 +248,7 @@ export function AdminUsersPage() {
       apiRequest('/delegations', {
         method: 'POST',
         body: JSON.stringify({
+          delegatorId,
           delegateeId,
           permissionCode: delegPerm,
           scopeType: delegScopeType,
@@ -301,7 +351,7 @@ export function AdminUsersPage() {
                 onClick={() => {
                   setNewEmail('');
                   setNewName('');
-                  setNewPassword('Nitt@2026');
+                  setNewPassword('');
                   setNewRole('FACULTY');
                   setNewScopeType('DEPARTMENT');
                   setNewScopeId(allDepts?.[0]?.id ?? '');
@@ -374,16 +424,27 @@ export function AdminUsersPage() {
                             size="sm"
                             variant="outline"
                             onClick={() => {
+                              setEditFullName(u.fullName);
+                              setEditPhone(u.phone ?? '');
+                              setEditPassword('');
+                              setEditUserModal({ open: true, user: u });
+                            }}
+                          >
+                            Edit / Reset
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
                               setRoleCode('FACULTY');
                               setScopeType('DEPARTMENT');
                               setScopeId(allDepts?.[0]?.id ?? '');
                               setAssignModal({ open: true, user: u });
                             }}
                           >
-                            
                             Assign Role
                           </Button>
-                          {u.isActive && (
+                          {u.isActive ? (
                             <Button
                               size="sm"
                               variant="ghost"
@@ -398,6 +459,22 @@ export function AdminUsersPage() {
                               }
                             >
                               Deactivate
+                            </Button>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="text-[#047857] dark:text-[#6EE7B7]"
+                              onClick={() =>
+                                setConfirmAction({
+                                  title: 'Reactivate User Account',
+                                  description: `Restore portal access for ${u.fullName} (${u.email})?`,
+                                  confirmLabel: 'Reactivate User',
+                                  onConfirm: () => reactivateUser.mutate(u.id),
+                                })
+                              }
+                            >
+                              Reactivate
                             </Button>
                           )}
                         </td>
@@ -418,7 +495,9 @@ export function AdminUsersPage() {
           <CardHeader>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <CardTitle>Explicit Authority Delegations</CardTitle>
+                <CardTitle>Temporary delegations</CardTitle>
+                <Input aria-label="Search delegations" placeholder="Search delegations" value={search}
+                  onChange={e => { setSearch(e.target.value); setPage(1); }} />
                 <CardDescription>
                   Time-bound granular permissions granted outside baseline role assignments.
                 </CardDescription>
@@ -511,6 +590,18 @@ export function AdminUsersPage() {
       )}
 
       {/* SETTINGS TAB */}
+      {tab === 'settings' && (
+        <details className="rounded-md border border-border bg-canvas-surface p-4">
+          <summary className="cursor-pointer font-semibold">My account permissions</summary>
+          <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+            {Array.from(new Set(permissions.map(code => code.split(':')[0]))).sort().map(group => (
+              <div key={group}><dt className="capitalize font-semibold">{group.replace(/_/g, ' ')}</dt>
+                <dd>{permissions.filter(code => code.startsWith(group + ':')).map(code => code.split(':')[1]?.replace(/_/g, ' ')).join(', ')}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
       {tab === 'settings' && (
         <Card>
           <CardHeader>
@@ -638,11 +729,13 @@ export function AdminUsersPage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Initial Password</label>
+              <label htmlFor="new-user-password" className="text-xs font-semibold">Initial password</label>
               <Input
                 type="password"
                 required
                 minLength={8}
+                id="new-user-password"
+                autoComplete="new-password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
               />
@@ -697,6 +790,73 @@ export function AdminUsersPage() {
               </Button>
               <Button type="submit" disabled={createUser.isPending}>
                 {createUser.isPending ? 'Creating...' : 'Create User'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* EDIT / RESET PASSWORD DIALOG */}
+      <Dialog
+        open={editUserModal.open}
+        onOpenChange={(open) => setEditUserModal((s) => ({ ...s, open }))}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Account &amp; Reset Password</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateUser.mutate();
+            }}
+            className="space-y-3.5"
+          >
+            <div className="space-y-1">
+              <label htmlFor="edit-user-name" className="text-xs font-semibold">
+                Full Name
+              </label>
+              <Input
+                id="edit-user-name"
+                required
+                value={editFullName}
+                onChange={(e) => setEditFullName(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="edit-user-phone" className="text-xs font-semibold">
+                Phone Number
+              </label>
+              <Input
+                id="edit-user-phone"
+                value={editPhone}
+                onChange={(e) => setEditPhone(e.target.value)}
+                placeholder="+91-431-2503000"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="edit-user-password" className="text-xs font-semibold">
+                Reset Password (Optional, min 8 characters)
+              </label>
+              <Input
+                id="edit-user-password"
+                type="password"
+                minLength={8}
+                value={editPassword}
+                onChange={(e) => setEditPassword(e.target.value)}
+                placeholder="Leave blank to keep existing password"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditUserModal({ open: false, user: null })}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={updateUser.isPending}>
+                {updateUser.isPending ? 'Saving...' : 'Save Account'}
               </Button>
             </div>
           </form>
@@ -792,6 +952,15 @@ export function AdminUsersPage() {
             }}
             className="space-y-3.5"
           >
+            <label className="block space-y-1 text-xs font-semibold">
+              Authorizing officer
+              <SelectInput value={delegatorId} onChange={e => setDelegatorId(e.target.value)} required>
+                <option value="">Select the officer granting authority</option>
+                {allUsersLookup?.filter(u => u.isActive).map(u =>
+                  <option key={u.id} value={u.id}>{u.fullName} ({u.email})</option>
+                )}
+              </SelectInput>
+            </label>
             <div className="space-y-1">
               <label className="text-xs font-semibold">Delegatee</label>
               <SelectInput
@@ -885,7 +1054,10 @@ export function AdminUsersPage() {
           description={confirmAction.description}
           confirmLabel={confirmAction.confirmLabel}
           isLoading={
-            deactivateUser.isPending || revokeRole.isPending || revokeDelegation.isPending
+            deactivateUser.isPending ||
+            reactivateUser.isPending ||
+            revokeRole.isPending ||
+            revokeDelegation.isPending
           }
           onConfirm={confirmAction.onConfirm}
         />

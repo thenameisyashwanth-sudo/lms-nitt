@@ -24,7 +24,7 @@ import { Input, SelectInput } from '@/components/ui/input';
 import { TableSkeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
-import { ApiClientError, apiRequest, downloadAuthorizedFile } from '@/lib/api';
+import { ApiClientError, apiRequest, downloadAuthorizedFile, fetchAllPages } from '@/lib/api';
 import { cn, formatCorrectionStatus, formatMarkStatus, formatTimestamp } from '@/lib/utils';
 import {
   AssessmentConfig,
@@ -94,15 +94,58 @@ export function AssessmentsPage() {
     if (!isStudent && tab === 'results') setTab('marks');
   }, [isStudent, tab]);
 
-  const offerings = contextsQuery.data?.offerings ?? [];
+  const allOfferings = contextsQuery.data?.offerings ?? [];
+
+  const availableDepts = useMemo(() => {
+    const map = new Map<string, { id: string; code: string; name: string }>();
+    for (const o of allOfferings) {
+      map.set(o.course.department.id, o.course.department);
+    }
+    return Array.from(map.values()).sort((a, b) => a.code.localeCompare(b.code));
+  }, [allOfferings]);
+
+  const availableSemesters = useMemo(() => {
+    const map = new Map<
+      string,
+      { id: string; name: string; isActive?: boolean; yearLabel: string }
+    >();
+    for (const o of allOfferings) {
+      map.set(o.semester.id, {
+        id: o.semester.id,
+        name: o.semester.name,
+        isActive: o.semester.isActive,
+        yearLabel: o.semester.academicYear.label,
+      });
+    }
+    return Array.from(map.values());
+  }, [allOfferings]);
+
+  const [deptFilter, setDeptFilter] = useState('');
+  const [selectedSemFilter, setSemFilter] = useState<string | null>(null);
+  const semFilter =
+    selectedSemFilter ?? availableSemesters.find((s) => s.isActive)?.id ?? '';
+
+  const offerings = useMemo(
+    () =>
+      allOfferings.filter(
+        (o) =>
+          (!deptFilter || o.course.department.id === deptFilter) &&
+          (!semFilter || o.semester.id === semFilter)
+      ),
+    [allOfferings, deptFilter, semFilter]
+  );
+
   const [selectedOfferingId, setSelectedOfferingId] = useState('');
-  const activeOfferingId = selectedOfferingId || offerings[0]?.id || '';
+  const activeOffering =
+    offerings.find((o) => o.id === selectedOfferingId) ?? offerings[0] ?? null;
+  const activeOfferingId = activeOffering?.id ?? '';
 
   const [selectedComponentId, setSelectedComponentId] = useState('');
 
   // Editable marks state
   const [draftMarks, setDraftMarks] = useState<Record<string, DraftMarkCell>>({});
   const [dirtyMarks, setDirtyMarks] = useState(false);
+  const syncedKeyRef = useRef<string>('');
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
 
   // Component modal
@@ -158,6 +201,7 @@ export function AssessmentsPage() {
   const courseMarksQuery = useQuery({
     queryKey: ['assessments-course-marks', activeOfferingId],
     enabled: !isStudent && !isAdminOnly && Boolean(activeOfferingId) && tab === 'marks',
+    refetchOnWindowFocus: !dirtyMarks,
     queryFn: async () =>
       (await apiRequest<CourseMarksResponse>(`/assessments/courses/${activeOfferingId}/marks`)).data,
   });
@@ -178,26 +222,31 @@ export function AssessmentsPage() {
   const semestersLookup = useQuery({
     queryKey: ['assessments-semesters'],
     enabled: isDean && policyModalOpen,
-    queryFn: async () =>
-      (await apiRequest<Array<{ id: string; name: string }>>('/semesters?page=1&limit=50')).data,
+    queryFn: () => fetchAllPages<{ id: string; name: string }>('/semesters'),
   });
 
   const programmesLookup = useQuery({
     queryKey: ['assessments-programmes'],
     enabled: isDean && policyModalOpen,
-    queryFn: async () =>
-      (await apiRequest<Array<{ id: string; code: string; name: string }>>('/programmes?page=1&limit=50')).data,
+    queryFn: () => fetchAllPages<{ id: string; code: string; name: string }>('/programmes'),
   });
 
   const components = courseMarksQuery.data?.components ?? [];
   const activeComponent =
     components.find((c) => c.id === selectedComponentId) ?? components[0] ?? null;
 
-  // Sync draftMarks state whenever selected component or server data changes
+  // Sync draftMarks state when selected component changes or when clean data arrives
   useEffect(() => {
     if (!courseMarksQuery.data || !activeComponent) {
-      setDraftMarks({});
-      setDirtyMarks(false);
+      if (!dirtyMarks) {
+        setDraftMarks({});
+        setDirtyMarks(false);
+        syncedKeyRef.current = '';
+      }
+      return;
+    }
+    const nextKey = `${activeOfferingId}:${activeComponent.id}`;
+    if (dirtyMarks && syncedKeyRef.current === nextKey) {
       return;
     }
     const next: Record<string, DraftMarkCell> = {};
@@ -209,9 +258,31 @@ export function AssessmentsPage() {
         isAbsent: Boolean(m?.isAbsent),
       };
     }
+    syncedKeyRef.current = nextKey;
     setDraftMarks(next);
     setDirtyMarks(false);
-  }, [courseMarksQuery.data, activeComponent?.id]);
+  }, [courseMarksQuery.data, activeComponent?.id, activeOfferingId, dirtyMarks]);
+
+  useEffect(() => {
+    if (!dirtyMarks) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [dirtyMarks]);
+
+  const confirmDiscardIfDirty = (action: () => void) => {
+    if (
+      dirtyMarks &&
+      !window.confirm('You have unsaved marks edits. Discard changes and continue?')
+    ) {
+      return;
+    }
+    setDirtyMarks(false);
+    action();
+  };
 
   const invalidateAll = () => {
     qc.invalidateQueries({ queryKey: ['assessments-course-marks'] });
@@ -280,8 +351,9 @@ export function AssessmentsPage() {
       });
     },
     onSuccess: () => {
-      invalidateAll();
+      syncedKeyRef.current = '';
       setDirtyMarks(false);
+      invalidateAll();
       toast('Draft marks saved', { variant: 'success' });
     },
     onError,
@@ -553,7 +625,7 @@ export function AssessmentsPage() {
         ) : (
           <button
             type="button"
-            onClick={() => setTab('marks')}
+            onClick={() => confirmDiscardIfDirty(() => setTab('marks'))}
             className={cn(
               'rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors',
               tab === 'marks'
@@ -567,7 +639,7 @@ export function AssessmentsPage() {
 
         <button
           type="button"
-          onClick={() => setTab('corrections')}
+          onClick={() => confirmDiscardIfDirty(() => setTab('corrections'))}
           className={cn(
             'rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors',
             tab === 'corrections'
@@ -581,7 +653,7 @@ export function AssessmentsPage() {
         {isDean && (
           <button
             type="button"
-            onClick={() => setTab('policies')}
+            onClick={() => confirmDiscardIfDirty(() => setTab('policies'))}
             className={cn(
               'rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors',
               tab === 'policies'
@@ -714,31 +786,104 @@ export function AssessmentsPage() {
       {/* TAB 2 (FACULTY / HOD / DEAN): COURSE MARKS */}
       {tab === 'marks' && !isStudent && (
         <div className="space-y-5">
-          {/* Course Offering Pills */}
+          {/* Cascading Department & Semester Selectors */}
+          {(availableDepts.length > 1 || availableSemesters.length > 0) && (
+            <div className="flex flex-wrap items-center gap-2.5">
+              {availableDepts.length > 1 && (
+                <SelectInput
+                  aria-label="Filter assessment courses by department"
+                  value={deptFilter}
+                  onChange={(e) =>
+                    confirmDiscardIfDirty(() => {
+                      setDeptFilter(e.target.value);
+                      setSelectedOfferingId('');
+                      setSelectedComponentId('');
+                    })
+                  }
+                  className="w-52 h-8 text-xs"
+                >
+                  <option value="">All Departments</option>
+                  {availableDepts.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.code} — {d.name}
+                    </option>
+                  ))}
+                </SelectInput>
+              )}
+              {availableSemesters.length > 0 && (
+                <SelectInput
+                  aria-label="Filter assessment courses by semester"
+                  value={semFilter}
+                  onChange={(e) =>
+                    confirmDiscardIfDirty(() => {
+                      setSemFilter(e.target.value);
+                      setSelectedOfferingId('');
+                      setSelectedComponentId('');
+                    })
+                  }
+                  className="w-52 h-8 text-xs"
+                >
+                  <option value="">All Semesters</option>
+                  {availableSemesters.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.yearLabel})
+                    </option>
+                  ))}
+                </SelectInput>
+              )}
+            </div>
+          )}
+
+          {/* Course Offering Selector */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              {offerings.map((o) => {
-                const active = o.id === activeOfferingId;
-                return (
-                  <button
-                    key={o.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedOfferingId(o.id);
+              {offerings.length <= 6 ? (
+                offerings.map((o) => {
+                  const active = o.id === activeOfferingId;
+                  return (
+                    <button
+                      key={o.id}
+                      type="button"
+                      onClick={() =>
+                        confirmDiscardIfDirty(() => {
+                          setSelectedOfferingId(o.id);
+                          setSelectedComponentId('');
+                        })
+                      }
+                      className={cn(
+                        'inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-medium transition-colors',
+                        active
+                          ? 'bg-[#0B1F3A] text-white border-[#0B1F3A] dark:bg-[#38BDF8] dark:text-[#0B1120] dark:border-[#38BDF8]'
+                          : 'bg-white dark:bg-canvas-surface border-slate-200 dark:border-border text-text-secondary hover:border-slate-300'
+                      )}
+                    >
+                      <span className="tabular-nums font-semibold">{o.course.code}</span>
+                      <span className="hidden sm:inline opacity-85">
+                        · {o.course.title} (Sec {o.section})
+                      </span>
+                    </button>
+                  );
+                })
+              ) : (
+                <SelectInput
+                  aria-label="Select course offering"
+                  value={activeOfferingId}
+                  onChange={(e) =>
+                    confirmDiscardIfDirty(() => {
+                      setSelectedOfferingId(e.target.value);
                       setSelectedComponentId('');
-                    }}
-                    className={cn(
-                      'inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-medium transition-colors',
-                      active
-                        ? 'bg-[#0B1F3A] text-white border-[#0B1F3A] dark:bg-[#38BDF8] dark:text-[#0B1120] dark:border-[#38BDF8]'
-                        : 'bg-white dark:bg-canvas-surface border-slate-200 dark:border-border text-text-secondary hover:border-slate-300'
-                    )}
-                  >
-                    <span className="tabular-nums font-semibold">{o.course.code}</span>
-                    <span className="hidden sm:inline opacity-85">· {o.course.title}</span>
-                  </button>
-                );
-              })}
+                    })
+                  }
+                  className="w-80 text-xs"
+                >
+                  {offerings.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.course.department.code} · {o.course.code} — {o.course.title} (Sec{' '}
+                      {o.section}, {o.semester.name})
+                    </option>
+                  ))}
+                </SelectInput>
+              )}
             </div>
 
             {caps?.canCreateComponent && (
@@ -757,6 +902,30 @@ export function AssessmentsPage() {
               </Button>
             )}
           </div>
+
+          {/* Unmistakable Context Banner */}
+          {activeOffering && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-canvas-subtle/60 px-4 py-2.5 text-xs text-text-secondary">
+              <div>
+                <span className="font-semibold text-text-primary">
+                  {activeOffering.course.department.code}
+                </span>
+                {' · '}
+                <span>
+                  {activeOffering.semester.name} ({activeOffering.semester.academicYear.label})
+                </span>
+                {' · '}
+                <span className="font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                  {activeOffering.course.code} — {activeOffering.course.title}
+                </span>
+                {' · '}
+                <span>Sec {activeOffering.section}</span>
+              </div>
+              {dirtyMarks && (
+                <Badge variant="warning">Unsaved marks edits</Badge>
+              )}
+            </div>
+          )}
 
           {courseMarksQuery.isLoading ? (
             <Card>
@@ -781,7 +950,9 @@ export function AssessmentsPage() {
                       <button
                         key={c.id}
                         type="button"
-                        onClick={() => setSelectedComponentId(c.id)}
+                        onClick={() =>
+                          confirmDiscardIfDirty(() => setSelectedComponentId(c.id))
+                        }
                         className={cn(
                           'inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
                           active
@@ -927,7 +1098,7 @@ export function AssessmentsPage() {
                       ))}
                     </div>
 
-                    {activeComponent.isLocked && (
+                    {activeComponent.isLocked ? (
                       <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30 px-3.5 py-2 text-xs text-amber-900 dark:text-amber-200">
                         <Lock className="h-3.5 w-3.5 shrink-0" />
                         <span>
@@ -935,6 +1106,78 @@ export function AssessmentsPage() {
                           post-publication changes require a formal correction request.
                         </span>
                       </div>
+                    ) : (
+                      caps?.canEnterMarks && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <span className="text-[11px] text-text-muted">
+                            Bulk upload CSV (<code className="font-mono">rollNumber,marks</code> or{' '}
+                            <code className="font-mono">rollNumber,ABSENT</code>) to populate draft marks.
+                          </span>
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-canvas px-3 py-1.5 text-xs font-medium text-text-primary hover:bg-canvas-subtle">
+                            <FileSpreadsheet className="h-3.5 w-3.5" />
+                            <span>Import Marks CSV</span>
+                            <input
+                              type="file"
+                              accept=".csv,.txt"
+                              className="sr-only"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                if (!file || !courseMarksQuery.data) return;
+                                const text = await file.text();
+                                const rollMap = new Map(
+                                  courseMarksQuery.data.students.map((s) => [
+                                    s.rollNumber.toUpperCase(),
+                                    s.studentId,
+                                  ])
+                                );
+                                const imported = new Set<string>();
+                                let matched = 0;
+                                const next = { ...draftMarks };
+                                for (const rawLine of text.split(/\r?\n/)) {
+                                  const line = rawLine.trim();
+                                  if (!line) continue;
+                                  const parts = line.split(/[,\t;]/).map((p) => p.trim());
+                                  if (parts[0].toLowerCase() === 'rollnumber') continue;
+                                  if (parts.length !== 2) {
+                                    toast('Each CSV row needs a roll number and mark.', { variant: 'error' });
+                                    return;
+                                  }
+                                  const studentId = rollMap.get(parts[0].toUpperCase());
+                                  if (!studentId || imported.has(studentId)) {
+                                    toast('Unknown or repeated roll number: ' + parts[0], { variant: 'error' });
+                                    return;
+                                  }
+                                  imported.add(studentId);
+                                  const val = parts[1].toUpperCase();
+                                  if (val === 'AB' || val === 'ABSENT') {
+                                    next[studentId] = { marks: '', isAbsent: true };
+                                  } else {
+                                    if (!/^\d+(?:\.\d{1,2})?$/.test(val) || Number(val) > activeComponent.maxMarks) {
+                                      toast('Invalid mark for ' + parts[0], { variant: 'error' });
+                                      return;
+                                    }
+                                    next[studentId] = { marks: parts[1], isAbsent: false };
+                                  }
+                                  matched += 1;
+                                }
+                                if (matched > 0) {
+                                  setDraftMarks(next);
+                                  setDirtyMarks(true);
+                                  toast(`Imported ${matched} mark row(s)`, {
+                                    description: 'Review the grid and click Save Draft Marks to persist.',
+                                    variant: 'success',
+                                  });
+                                } else {
+                                  toast('No matching roll numbers found in CSV', {
+                                    variant: 'error',
+                                  });
+                                }
+                              }}
+                            />
+                          </label>
+                        </div>
+                      )
                     )}
                   </CardContent>
                 </Card>

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import {
   resolveStoredMaterialPath,
   removeStoredMaterialQuietly,
-  saveMaterialBufferToDisk,
+  storeUploadedMaterial,
   uploadMaterialMiddleware,
   validateUploadedFileMeta,
 } from '../lib/materialStorage.js';
@@ -274,6 +274,7 @@ const offeringSelect = {
     select: {
       id: true,
       name: true,
+      isActive: true,
       academicYear: { select: { id: true, label: true } },
     },
   },
@@ -359,6 +360,14 @@ router.get('/', authenticate, async (req: Request, res: Response, next) => {
       typeof req.query.courseOfferingId === 'string' && req.query.courseOfferingId
         ? req.query.courseOfferingId
         : undefined;
+    const semesterId =
+      typeof req.query.semesterId === 'string' && req.query.semesterId
+        ? req.query.semesterId
+        : undefined;
+    const departmentId =
+      typeof req.query.departmentId === 'string' && req.query.departmentId
+        ? req.query.departmentId
+        : undefined;
     const category =
       typeof req.query.category === 'string' && req.query.category ? req.query.category : undefined;
     const rawStatus =
@@ -423,6 +432,12 @@ router.get('/', authenticate, async (req: Request, res: Response, next) => {
 
     if (courseOfferingId) {
       andFilters.push({ courseOfferingId });
+    }
+    if (semesterId) {
+      andFilters.push({ courseOffering: { semesterId } });
+    }
+    if (departmentId) {
+      andFilters.push({ courseOffering: { course: { departmentId } } });
     }
     if (category) {
       andFilters.push({ category });
@@ -628,7 +643,12 @@ router.get('/:id', authenticate, async (req: Request, res: Response, next) => {
 router.post(
   '/',
   authenticate,
-  uploadMaterialMiddleware('file'),
+  uploadMaterialMiddleware(async req => {
+    const ids = await getFacultyAssignedOfferingIds(req.auth!);
+    if (!req.auth!.permissionSet.has('material:upload') || !ids.has(req.body.courseOfferingId)) {
+      throw new AppError(403, 'FORBIDDEN', 'Select an assigned course offering before attaching the file.');
+    }
+  }),
   async (req: Request, res: Response, next) => {
     try {
       const auth = req.auth!;
@@ -657,7 +677,7 @@ router.post(
         );
       }
 
-      const { storageKey, checksumSha256 } = saveMaterialBufferToDisk(req.file.buffer, fileMeta.ext);
+      const { storageKey, checksumSha256 } = await storeUploadedMaterial(req.file.path, fileMeta.ext);
 
       let created;
       try {
@@ -835,7 +855,17 @@ router.patch('/:id', authenticate, async (req: Request, res: Response, next) => 
 router.post(
   '/:id/versions',
   authenticate,
-  uploadMaterialMiddleware('file'),
+  uploadMaterialMiddleware(async req => {
+    const material = await prisma.learningMaterial.findUnique({
+      where: { id: String(req.params.id) }, include: { courseOffering: { select: offeringSelect } },
+    });
+    if (!material) throw new AppError(404, 'MATERIAL_NOT_FOUND', 'Learning material not found.');
+    const caps = await resolveOfferingCapabilities(req.auth!, {
+      id: material.courseOfferingId, departmentId: material.courseOffering.course.departmentId,
+    });
+    if (!caps.canUploadVersion) throw new AppError(403, 'FORBIDDEN', 'Version upload is restricted.');
+    if (material.status === MaterialStatus.ARCHIVED) throw new AppError(400, 'MATERIAL_ARCHIVED', 'Material is archived.');
+  }),
   async (req: Request, res: Response, next) => {
     try {
       const auth = req.auth!;
@@ -879,7 +909,7 @@ router.post(
         );
       }
 
-      const { storageKey, checksumSha256 } = saveMaterialBufferToDisk(req.file.buffer, fileMeta.ext);
+      const { storageKey, checksumSha256 } = await storeUploadedMaterial(req.file.path, fileMeta.ext);
 
       let newVersion;
       try {
@@ -1170,7 +1200,7 @@ router.get(
 
       const safeDownloadName = version.fileName.replace(/[\r\n"]/g, '_');
       res.setHeader('Content-Type', version.mimeType);
-      res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName}"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName.replace(/[^a-zA-Z0-9._ -]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(safeDownloadName).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase())}`);
       res.setHeader('Content-Length', String(version.fileSizeBytes));
       res.setHeader('X-Content-Type-Options', 'nosniff');
 

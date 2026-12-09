@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, SelectInput } from '@/components/ui/input';
 import { PaginationBar, TableSkeleton } from '@/components/ui/skeleton';
@@ -27,10 +28,12 @@ export function AuditLogsPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [moduleFilter, setModuleFilter] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['audit-logs', page, search, moduleFilter],
+    queryKey: ['audit-logs', page, search, moduleFilter, fromDate, toDate],
     queryFn: async () => {
       const params = new URLSearchParams({
         page: String(page),
@@ -38,6 +41,8 @@ export function AuditLogsPage() {
       });
       if (search.trim()) params.set('search', search.trim());
       if (moduleFilter) params.set('module', moduleFilter);
+      if (fromDate) params.set('from', fromDate);
+      if (toDate) params.set('to', toDate);
       return apiRequest<AuditLogEntry[]>(`/audit-logs?${params.toString()}`);
     },
   });
@@ -50,12 +55,13 @@ export function AuditLogsPage() {
     ? 'Department Records'
     : 'Personal Activity';
 
+  const personal = scopeLabel === 'Personal Activity';
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="workspace-title flex items-center gap-2">
-            Activity Logs
+            {personal ? 'My activity' : 'Activity Logs'}
           </h1>
           <p className="text-sm text-text-secondary mt-0.5">
             Search sign-ins and changes to institute records.
@@ -87,12 +93,13 @@ export function AuditLogsPage() {
                 />
               </div>
               <SelectInput
+                aria-label="Filter activity by category"
                 value={moduleFilter}
                 onChange={(e) => {
                   setModuleFilter(e.target.value);
                   setPage(1);
                 }}
-                className="w-44"
+                className="w-40"
               >
                 <option value="">All Categories</option>
                 <option value="IDENTITY">Authentication</option>
@@ -103,6 +110,44 @@ export function AuditLogsPage() {
                 <option value="ASSESSMENT">Assessments &amp; Marks</option>
                 <option value="ADMINISTRATION">Administration</option>
               </SelectInput>
+              <Input
+                type="date"
+                aria-label="From date"
+                title="From date"
+                value={fromDate}
+                onChange={(e) => {
+                  setFromDate(e.target.value);
+                  setPage(1);
+                }}
+                className="w-36 text-xs"
+              />
+              <Input
+                type="date"
+                aria-label="To date"
+                title="To date"
+                value={toDate}
+                onChange={(e) => {
+                  setToDate(e.target.value);
+                  setPage(1);
+                }}
+                className="w-36 text-xs"
+              />
+              {(fromDate || toDate || moduleFilter || search) && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setSearch('');
+                    setModuleFilter('');
+                    setFromDate('');
+                    setToDate('');
+                    setPage(1);
+                  }}
+                >
+                  Clear
+                </Button>
+              )}
             </div>
           </div>
         </CardHeader>
@@ -129,7 +174,7 @@ export function AuditLogsPage() {
                     <th className="px-3 py-3">Action</th>
                     <th className="w-32 px-3 py-3">Category</th>
                     <th className="w-28 px-3 py-3">Level</th>
-                    <th className="w-32 px-3 py-3 whitespace-nowrap">IP Address</th>
+                    {!personal && <th className="w-32 px-3 py-3 whitespace-nowrap">IP Address</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-[13px]">
@@ -138,8 +183,16 @@ export function AuditLogsPage() {
                     return (
                       <React.Fragment key={log.id}>
                         <tr
+                          tabIndex={0}
+                          aria-expanded={isOpen}
                           onClick={() => setExpandedId(isOpen ? null : log.id)}
-                          className="cursor-pointer hover:bg-canvas-subtle/60 transition-colors h-12"
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setExpandedId(isOpen ? null : log.id);
+                            }
+                          }}
+                          className="cursor-pointer hover:bg-canvas-subtle/60 transition-colors h-12 focus:outline-none focus-visible:bg-canvas-subtle"
                         >
                           <td className="px-3 text-text-muted">
                             {isOpen ? (
@@ -165,7 +218,7 @@ export function AuditLogsPage() {
                             </div>
                             <div className="text-[11px] text-text-muted">
                               {log.entityType}
-                              {log.entityId ? ` · ${log.entityId.slice(0, 8)}...` : ''}
+                              {!personal && log.entityId ? ` · ${log.entityId.slice(0, 8)}...` : ''}
                             </div>
                           </td>
                           <td className="px-3 py-2.5 text-xs text-text-secondary whitespace-nowrap">
@@ -176,13 +229,13 @@ export function AuditLogsPage() {
                               {formatAuditScope(log.auditScope)}
                             </Badge>
                           </td>
-                          <td className="px-3 py-2.5 tabular-nums text-xs text-text-muted whitespace-nowrap">
+                          {!personal && <td className="px-3 py-2.5 tabular-nums text-xs text-text-muted whitespace-nowrap">
                             {log.ipAddress ?? '—'}
-                          </td>
+                          </td>}
                         </tr>
                         {isOpen && (
                           <tr className="bg-canvas">
-                            <td colSpan={7} className="px-6 py-4 border-t border-border">
+                            <td colSpan={personal ? 6 : 7} className="px-6 py-4 border-t border-border">
                               <div className="mb-3 flex flex-wrap items-center gap-3 text-[11px] text-text-muted">
                                 <span>
                                   Event Code:{' '}
@@ -190,7 +243,7 @@ export function AuditLogsPage() {
                                     {log.action}
                                   </code>
                                 </span>
-                                {log.entityId && (
+                                {!personal && log.entityId && (
                                   <span>
                                     Record ID:{' '}
                                     <code className="rounded bg-canvas-surface border border-border px-1.5 py-0.5 tabular-nums text-text-secondary">

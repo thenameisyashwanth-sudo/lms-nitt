@@ -43,8 +43,7 @@ export function errorHandler(
         res,
         409,
         'UNIQUE_CONSTRAINT',
-        'A record with the same unique identifier already exists.',
-        err.meta
+        'A record with the same unique identifier already exists.'
       );
       return;
     }
@@ -53,8 +52,7 @@ export function errorHandler(
         res,
         400,
         'FOREIGN_KEY_CONSTRAINT',
-        'Referenced entity does not exist or cannot be removed while referenced.',
-        err.meta
+        'Referenced entity does not exist or cannot be removed while referenced.'
       );
       return;
     }

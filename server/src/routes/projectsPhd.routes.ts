@@ -381,6 +381,11 @@ projectsRouter.post('/', authenticate, async (req: Request, res: Response, next)
     const panelUserIds = Array.from(new Set(input.panelUserIds));
 
     const created = await prisma.$transaction(async (tx) => {
+      const activePanel = await tx.user.count({ where: {
+        id: { in: panelUserIds }, isActive: true,
+        roleAssignments: { some: { isActive: true, revokedAt: null, role: { code: { in: [RoleCode.FACULTY, RoleCode.HOD] } } } },
+      } });
+      if (activePanel !== panelUserIds.length) throw new AppError(400, 'INVALID_PANEL', 'Select active academic staff for the review panel.');
       const proj = await tx.project.create({
         data: {
           title: input.title,
@@ -569,7 +574,7 @@ projectsRouter.patch(
       const allowed =
         !isAdmin(auth) &&
         !hasRole(auth, RoleCode.STUDENT) &&
-        (isSupervisor || isPanelMember || hasGradeDelegation);
+        (((isSupervisor || isPanelMember) && (hasRole(auth, RoleCode.FACULTY) || hasRole(auth, RoleCode.HOD))) || hasGradeDelegation);
 
       if (!allowed) {
         throw new AppError(
@@ -585,6 +590,10 @@ projectsRouter.patch(
 
       const updated = await prisma.$transaction(async (tx) => {
         const now = new Date();
+        const open = await tx.projectReview.updateMany({
+          where: { id: review.id, status: { not: ProjectReviewStatus.PUBLISHED } }, data: { status: nextStatus },
+        });
+        if (!open.count) throw new AppError(409, 'REVIEW_PUBLISHED', 'Published review results cannot be changed.');
         const nextRev = await tx.projectReview.update({
           where: { id: review.id },
           data: {
@@ -626,7 +635,7 @@ projectsRouter.patch(
             data: {
               userId: review.project.student.userId,
               title: `Project Review ${review.reviewNumber} Results Published`,
-              message: `${review.project.title}: ${input.marks} / 50 — ${input.remarks}`,
+              message: `${review.project.title}: ${input.marks} / 100 — ${input.remarks}`,
               module: 'ASSESSMENT',
               entityType: 'ProjectReview',
               entityId: nextRev.id,
@@ -723,7 +732,7 @@ phdRouter.get('/scholars', authenticate, async (req: Request, res: Response, nex
 
     const mapped = scholars.map((s) => {
       const isCommitteeMember = Boolean(
-        facultyProf && s.phdCommittees.some((c) => c.facultyId === facultyProf.id)
+        facultyProf && auth.assignments.some(a => a.roleCode === RoleCode.FACULTY || a.roleCode === RoleCode.HOD) && s.phdCommittees.some((c) => c.facultyId === facultyProf.id)
       );
       const canRecordEvaluation = dean || isCommitteeMember;
       const isOwnScholarOnly =
@@ -816,7 +825,7 @@ phdRouter.put(
       const dean = isDean(auth);
       const facultyProf = auth.user.facultyProfile;
       const isCommitteeMember = Boolean(
-        facultyProf && scholar.phdCommittees.some((c) => c.facultyId === facultyProf.id)
+        facultyProf && auth.assignments.some(a => a.roleCode === RoleCode.FACULTY || a.roleCode === RoleCode.HOD) && scholar.phdCommittees.some((c) => c.facultyId === facultyProf.id)
       );
 
       if (!dean && !isCommitteeMember) {
@@ -827,16 +836,17 @@ phdRouter.put(
         );
       }
 
-      const existing = await prisma.phdEvaluation.findUnique({
-        where: {
-          studentId_evaluationType: {
-            studentId: scholar.id,
-            evaluationType,
-          },
-        },
-      });
-
       const saved = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM student_profiles WHERE id = ${scholar.id} FOR UPDATE`;
+        const existing = await tx.phdEvaluation.findUnique({
+          where: {
+            studentId_evaluationType: {
+              studentId: scholar.id,
+              evaluationType,
+            },
+          },
+        });
+        if (existing?.isPublished) throw new AppError(409, 'EVALUATION_PUBLISHED', 'Published evaluations cannot be changed.');
         const upserted = await tx.phdEvaluation.upsert({
           where: {
             studentId_evaluationType: {

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { useAuth } from '@/context/AuthContext';
+import { canAccessAcademics } from '@/lib/utils';
 
 interface CommandItem {
   id: string;
@@ -35,8 +36,9 @@ export function CommandPalette({
   onOpenChange: (open: boolean) => void;
 }) {
   const navigate = useNavigate();
-  const { activeAssignment, hasPermission, isDark, toggleDarkMode } = useAuth();
+  const { activeAssignment, activePermissions, hasPermission, isDark, toggleDarkMode } = useAuth();
   const [query, setQuery] = useState('');
+  const [selectedIndex, setSelectedIndex] = useState(0);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -50,7 +52,10 @@ export function CommandPalette({
   }, [open, onOpenChange]);
 
   useEffect(() => {
-    if (!open) setQuery('');
+    if (!open) {
+      setQuery('');
+      setSelectedIndex(0);
+    }
   }, [open]);
 
   const items = useMemo<CommandItem[]>(() => {
@@ -63,14 +68,18 @@ export function CommandPalette({
         icon: <LayoutDashboard className="h-4 w-4" />,
         action: () => navigate('/'),
       },
-      {
-        id: 'nav-academic',
-        label: 'Academics (Departments, Programmes, Courses)',
-        section: 'Navigation',
-        keywords: 'academics departments programmes semesters courses offerings enrolments',
-        icon: <Building2 className="h-4 w-4" />,
-        action: () => navigate('/academic-data'),
-      },
+      ...(canAccessAcademics(activePermissions)
+        ? [
+            {
+              id: 'nav-academic',
+              label: 'Academics (Departments, Programmes, Courses)',
+              section: 'Navigation',
+              keywords: 'academics departments programmes semesters courses offerings enrolments',
+              icon: <Building2 className="h-4 w-4" />,
+              action: () => navigate('/academic-data'),
+            },
+          ]
+        : []),
       {
         id: 'nav-profile',
         label: 'My Profile & Appointments',
@@ -170,7 +179,7 @@ export function CommandPalette({
     ) {
       list.push({
         id: 'nav-audit',
-        label: 'Activity Logs',
+        label: activeAssignment?.roleCode === 'FACULTY' ? 'My activity' : 'Activity Logs',
         section: 'Records',
         keywords: 'activity audit logs diff json history',
         icon: <FileSearch className="h-4 w-4" />,
@@ -188,7 +197,7 @@ export function CommandPalette({
     });
 
     return list;
-  }, [activeAssignment?.roleCode, hasPermission, isDark, navigate, toggleDarkMode]);
+  }, [activeAssignment?.roleCode, activePermissions, hasPermission, isDark, navigate, toggleDarkMode]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -201,35 +210,64 @@ export function CommandPalette({
     );
   }, [items, query]);
 
+  const activeIndex = filtered.length > 0 ? Math.min(selectedIndex, filtered.length - 1) : 0;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="p-0 overflow-hidden max-w-xl">
+      <DialogContent className="p-0 overflow-hidden max-w-xl" aria-label="Quick navigation">
         <div className="flex items-center border-b border-border pl-3.5 pr-14 min-h-14">
           <Search className="mr-2.5 h-4 w-4 text-text-muted shrink-0" />
           <input
             autoFocus
+            aria-label="Search pages, academics, or actions"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelectedIndex(0);
+            }}
+            onKeyDown={(e) => {
+              if (filtered.length === 0) return;
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setSelectedIndex((prev) => (prev + 1) % filtered.length);
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setSelectedIndex((prev) => (prev - 1 + filtered.length) % filtered.length);
+              } else if (e.key === 'Enter') {
+                e.preventDefault();
+                const chosen = filtered[activeIndex];
+                if (chosen) {
+                  chosen.action();
+                  onOpenChange(false);
+                }
+              }
+            }}
             placeholder="Search pages, academics, or actions..."
             className="min-w-0 flex-1 bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none"
           />
 
         </div>
-        <div className="max-h-72 overflow-y-auto p-2">
+        <div className="max-h-72 overflow-y-auto p-2" role="listbox">
           {filtered.length === 0 ? (
             <div className="py-8 text-center text-xs text-text-muted">
               No matching pages or actions found.
             </div>
           ) : (
             <div className="space-y-1">
-              {filtered.map((item) => (
+              {filtered.map((item, index) => (
                 <button
                   key={item.id}
+                  type="button"
+                  role="option"
+                  aria-selected={index === activeIndex}
+                  onMouseEnter={() => setSelectedIndex(index)}
                   onClick={() => {
                     item.action();
                     onOpenChange(false);
                   }}
-                  className="flex w-full items-center justify-between rounded-md px-3 py-2.5 text-left text-sm text-text-primary hover:bg-canvas-subtle transition-colors"
+                  className={`flex w-full items-center justify-between rounded-md px-3 py-2.5 text-left text-sm text-text-primary transition-colors ${
+                    index === activeIndex ? 'bg-canvas-subtle' : 'hover:bg-canvas-subtle'
+                  }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <span className="text-text-secondary">{item.icon}</span>

@@ -2,6 +2,7 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
+import { prisma } from './lib/prisma.js';
 import { env } from './config/env.js';
 import { sendSuccess } from './lib/response.js';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware.js';
@@ -55,7 +56,11 @@ app.use(
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 
-app.get('/api/v1/health', (_req, res) => {
+app.get('/api/v1/health', async (_req, res) => {
+  try { await prisma.$queryRaw`SELECT 1`; } catch {
+    res.status(503).json({ success: false, error: { code: 'DATABASE_UNAVAILABLE' } });
+    return;
+  }
   sendSuccess(res, {
     service: 'lms-nitt-api',
     status: 'ok',

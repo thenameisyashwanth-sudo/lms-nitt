@@ -1,9 +1,24 @@
-import { ApiEnvelope, PaginationMeta } from '@/types/lms';
+import { ApiEnvelope, AuthPayload, PaginationMeta } from '@/types/lms';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
 
 let accessTokenStore: string | null = null;
-let refreshPromise: Promise<string | null> | null = null;
+let refreshPromise: Promise<AuthPayload | null> | null = null;
+let authEpoch = 0;
+
+type AuthRefreshListener = {
+  onRefreshed?: (payload: AuthPayload) => void;
+  onRefreshFailed?: () => void;
+};
+let authListeners: AuthRefreshListener = {};
+
+export function registerAuthListeners(listeners: AuthRefreshListener) {
+  authListeners = listeners;
+}
+
+export function bumpAuthEpoch() {
+  authEpoch += 1;
+}
 
 export function setAccessToken(token: string | null) {
   accessTokenStore = token;
@@ -27,9 +42,10 @@ export class ApiClientError extends Error {
   }
 }
 
-async function refreshAccessToken(): Promise<string | null> {
+export async function refreshAccessToken(): Promise<AuthPayload | null> {
   if (refreshPromise) return refreshPromise;
 
+  const startEpoch = authEpoch;
   refreshPromise = (async () => {
     try {
       const res = await fetch(`${API_BASE}/auth/refresh`, {
@@ -37,19 +53,31 @@ async function refreshAccessToken(): Promise<string | null> {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
       });
-      if (!res.ok) {
-        setAccessToken(null);
+      if (startEpoch !== authEpoch) {
         return null;
       }
-      const json = (await res.json()) as ApiEnvelope<{ accessToken: string }>;
+      if (!res.ok) {
+        setAccessToken(null);
+        authListeners.onRefreshFailed?.();
+        return null;
+      }
+      const json = (await res.json()) as ApiEnvelope<AuthPayload>;
+      if (startEpoch !== authEpoch) {
+        return null;
+      }
       if (json.success && json.data?.accessToken) {
         setAccessToken(json.data.accessToken);
-        return json.data.accessToken;
+        authListeners.onRefreshed?.(json.data);
+        return json.data;
       }
       setAccessToken(null);
+      authListeners.onRefreshFailed?.();
       return null;
     } catch {
-      setAccessToken(null);
+      if (startEpoch === authEpoch) {
+        setAccessToken(null);
+        authListeners.onRefreshFailed?.();
+      }
       return null;
     } finally {
       refreshPromise = null;
@@ -106,6 +134,23 @@ export async function apiRequest<T>(
   };
 }
 
+export async function fetchAllPages<T>(
+  basePath: string,
+  pageSize = 100,
+  maxPages = 20
+): Promise<T[]> {
+  const results: T[] = [];
+  const sep = basePath.includes('?') ? '&' : '?';
+  for (let page = 1; page <= maxPages; page++) {
+    const res = await apiRequest<T[]>(`${basePath}${sep}page=${page}&limit=${pageSize}`);
+    results.push(...res.data);
+    if (!res.meta || page >= res.meta.totalPages || res.data.length < pageSize) {
+      break;
+    }
+  }
+  return results;
+}
+
 export async function downloadAuthorizedFile(
   path: string,
   fallbackFileName: string,
@@ -140,8 +185,19 @@ export async function downloadAuthorizedFile(
   }
 
   const disposition = res.headers.get('Content-Disposition') || '';
-  const match = disposition.match(/filename="?([^"]+)"?/i);
-  const fileName = match?.[1] || fallbackFileName;
+  const utf8Match = disposition.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+  const plainMatch =
+    disposition.match(/filename\s*=\s*"([^"]+)"/i) ?? disposition.match(/filename\s*=\s*([^;]+)/i);
+  let fileName = fallbackFileName;
+  if (utf8Match?.[1]) {
+    try {
+      fileName = decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      fileName = utf8Match[1].trim();
+    }
+  } else if (plainMatch?.[1]) {
+    fileName = plainMatch[1].trim();
+  }
 
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);

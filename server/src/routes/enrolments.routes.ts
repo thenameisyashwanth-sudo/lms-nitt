@@ -1,4 +1,4 @@
-import { AuditScope, Prisma, ScopeType } from '@prisma/client';
+import { AuditScope, Prisma } from '@prisma/client';
 import { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
@@ -6,10 +6,12 @@ import { buildPaginationMeta, parsePagination, sendSuccess } from '../lib/respon
 import {
   authenticate,
   authorize,
-  getAuthorizedDepartments,
+
 } from '../middleware/auth.middleware.js';
 import { AppError } from '../middleware/error.middleware.js';
 import { auditLog } from '../services/audit.service.js';
+
+import { enrolmentVisibility } from '../services/enrolmentVisibility.js';
 
 const router = Router();
 
@@ -21,6 +23,14 @@ const createEnrolmentSchema = z.object({
 
 const updateEnrolmentSchema = z.object({
   isActive: z.boolean(),
+});
+
+const bulkEnrolmentSchema = z.object({
+  courseOfferingId: z.string().uuid(),
+  rollNumbers: z
+    .array(z.string().trim().min(2).max(32))
+    .min(1, 'Provide at least one roll number.')
+    .max(500),
 });
 
 router.get(
@@ -39,35 +49,8 @@ router.get(
           ? req.query.studentId
           : undefined;
 
-      const auth = req.auth!;
-      const deptScope = getAuthorizedDepartments(auth, 'enrolment:view');
-
-      let scopeFilter: Prisma.EnrolmentWhereInput = {};
-      if (deptScope !== 'INSTITUTE') {
-        const scopeClauses: Prisma.EnrolmentWhereInput[] = [];
-        if (deptScope.length > 0) {
-          scopeClauses.push({
-            courseOffering: { course: { departmentId: { in: deptScope } } },
-          });
-        }
-        const offeringIds = auth.assignments
-          .filter((a) => a.scopeType === ScopeType.COURSE_OFFERING && a.scopeId)
-          .map((a) => a.scopeId!);
-        if (offeringIds.length > 0) {
-          scopeClauses.push({ courseOfferingId: { in: offeringIds } });
-        }
-        if (auth.user.studentProfile) {
-          scopeClauses.push({ studentId: auth.user.studentProfile.id });
-        }
-        if (scopeClauses.length === 0) {
-          sendSuccess(res, [], 200, buildPaginationMeta(page, limit, 0));
-          return;
-        }
-        scopeFilter = { OR: scopeClauses };
-      }
-
       const where: Prisma.EnrolmentWhereInput = {
-        ...scopeFilter,
+        AND: [enrolmentVisibility(req.auth!)],
         ...(courseOfferingId ? { courseOfferingId } : {}),
         ...(studentId ? { studentId } : {}),
         ...(search
@@ -159,31 +142,35 @@ router.post(
         throw new AppError(404, 'COURSE_OFFERING_NOT_FOUND', 'Course offering not found.');
       }
 
-      const created = await prisma.enrolment.create({
-        data: input,
-        include: {
-          student: {
-            select: {
-              id: true,
-              rollNumber: true,
-              user: { select: { id: true, fullName: true, email: true } },
+      const created = await prisma.$transaction(async (tx) => {
+        const created = await tx.enrolment.create({
+          data: input,
+          include: {
+            student: {
+              select: {
+                id: true,
+                rollNumber: true,
+                user: { select: { id: true, fullName: true, email: true } },
+              },
+            },
+            courseOffering: {
+              include: { course: true, semester: true },
             },
           },
-          courseOffering: {
-            include: { course: true, semester: true },
-          },
-        },
-      });
+        });
 
-      await auditLog({
-        action: 'CREATE_ENROLMENT',
-        module: 'ACADEMIC_DATA',
-        auditScope: AuditScope.DEPARTMENT,
-        departmentId: offering.course.departmentId,
-        entityType: 'Enrolment',
-        entityId: created.id,
-        newValue: created,
-        req,
+        await auditLog({
+          tx,
+          action: 'CREATE_ENROLMENT',
+          module: 'ACADEMIC_DATA',
+          auditScope: AuditScope.DEPARTMENT,
+          departmentId: offering.course.departmentId,
+          entityType: 'Enrolment',
+          entityId: created.id,
+          newValue: created,
+          req,
+        });
+        return created;
       });
 
       sendSuccess(res, created, 201);
@@ -224,24 +211,134 @@ router.patch(
         throw new AppError(404, 'ENROLMENT_NOT_FOUND', 'Enrolment not found.');
       }
 
-      const updated = await prisma.enrolment.update({
-        where: { id },
-        data: input,
-      });
+      const updated = await prisma.$transaction(async (tx) => {
+        const updated = await tx.enrolment.update({
+          where: { id },
+          data: input,
+        });
 
-      await auditLog({
-        action: 'UPDATE_ENROLMENT',
-        module: 'ACADEMIC_DATA',
-        auditScope: AuditScope.DEPARTMENT,
-        departmentId: existing.courseOffering.course.departmentId,
-        entityType: 'Enrolment',
-        entityId: updated.id,
-        oldValue: existing,
-        newValue: updated,
-        req,
+        await auditLog({
+          tx,
+          action: 'UPDATE_ENROLMENT',
+          module: 'ACADEMIC_DATA',
+          auditScope: AuditScope.DEPARTMENT,
+          departmentId: existing.courseOffering.course.departmentId,
+          entityType: 'Enrolment',
+          entityId: updated.id,
+          oldValue: existing,
+          newValue: updated,
+          req,
+        });
+        return updated;
       });
 
       sendSuccess(res, updated);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/bulk',
+  authenticate,
+  authorize('enrolment:create', async (req) => {
+    const offeringId =
+      typeof req.body?.courseOfferingId === 'string' ? req.body.courseOfferingId : '';
+    if (!offeringId) return null;
+    const offering = await prisma.courseOffering.findUnique({
+      where: { id: offeringId },
+      select: { id: true, course: { select: { departmentId: true } } },
+    });
+    if (!offering) return null;
+    return {
+      scopeType: 'COURSE_OFFERING',
+      scopeId: offering.id,
+      departmentId: offering.course.departmentId,
+    };
+  }),
+  async (req: Request, res: Response, next) => {
+    try {
+      const input = bulkEnrolmentSchema.parse(req.body);
+      const uniqueRolls = Array.from(new Set(input.rollNumbers.map((r) => r.trim().toUpperCase())));
+
+      const offering = await prisma.courseOffering.findUnique({
+        where: { id: input.courseOfferingId },
+        include: { course: { select: { code: true, departmentId: true } } },
+      });
+      if (!offering) {
+        throw new AppError(404, 'COURSE_OFFERING_NOT_FOUND', 'Course offering not found.');
+      }
+
+      const students = await prisma.studentProfile.findMany({
+        where: {
+          rollNumber: { in: uniqueRolls, mode: 'insensitive' },
+        },
+        select: { id: true, rollNumber: true },
+      });
+
+      const foundByRoll = new Map(students.map((s) => [s.rollNumber.toUpperCase(), s]));
+      const notFoundRolls = uniqueRolls.filter((r) => !foundByRoll.has(r));
+
+      const existingEnrolments = await prisma.enrolment.findMany({
+        where: {
+          courseOfferingId: offering.id,
+          studentId: { in: students.map((s) => s.id) },
+        },
+        select: { id: true, studentId: true, isActive: true },
+      });
+      const existingMap = new Map(existingEnrolments.map((e) => [e.studentId, e]));
+
+      const result = await prisma.$transaction(async (tx) => {
+        let createdCount = 0;
+        let reactivatedCount = 0;
+        let skippedCount = 0;
+
+        for (const student of students) {
+          const prev = existingMap.get(student.id);
+          if (!prev) {
+            await tx.enrolment.create({
+              data: {
+                studentId: student.id,
+                courseOfferingId: offering.id,
+                isActive: true,
+              },
+            });
+            createdCount += 1;
+          } else if (!prev.isActive) {
+            await tx.enrolment.update({
+              where: { id: prev.id },
+              data: { isActive: true },
+            });
+            reactivatedCount += 1;
+          } else {
+            skippedCount += 1;
+          }
+        }
+
+        await auditLog({
+          tx,
+          action: 'BULK_CREATE_ENROLMENT',
+          module: 'ACADEMIC_DATA',
+          auditScope: AuditScope.DEPARTMENT,
+          departmentId: offering.course.departmentId,
+          entityType: 'CourseOffering',
+          entityId: offering.id,
+          newValue: {
+            courseCode: offering.course.code,
+            requestedCount: uniqueRolls.length,
+            createdCount,
+            reactivatedCount,
+            skippedCount,
+            notFoundCount: notFoundRolls.length,
+          },
+          req,
+        });
+
+        return { createdCount, reactivatedCount, skippedCount, notFoundRolls };
+      });
+
+      sendSuccess(res, result, 201);
     } catch (err) {
       next(err);
     }

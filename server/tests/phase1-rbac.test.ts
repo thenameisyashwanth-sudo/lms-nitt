@@ -1,3 +1,5 @@
+import { enrolmentVisibility } from '../src/services/enrolmentVisibility.js';
+import { loadAuthContext } from '../src/middleware/auth.middleware.js';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { app } from '../src/app.js';
@@ -70,6 +72,112 @@ describe('LMS-NITT Phase 1 — Zero-Trust Scoped RBAC, Dual-Hatting & Audit Trai
       where: { action: 'ECE_TEST_EVENT' },
     });
     await prisma.$disconnect();
+  });
+
+  it('rotates refresh cookies and revokes the session on reuse or logout', async () => {
+    const login = () => request(app).post('/api/v1/auth/login').send({ email: 'student.cse@nitt.edu', password: 'Nitt@2026' });
+    const refresh = (cookie: string) => request(app).post('/api/v1/auth/refresh').set('Cookie', cookie);
+    const cookieOf = (res: request.Response) => res.get('Set-Cookie')![0].split(';')[0];
+    const initial = cookieOf(await login());
+    const rotated = await refresh(initial);
+    expect(rotated.status).toBe(200);
+    const current = cookieOf(rotated);
+    expect(current).not.toBe(initial);
+    expect((await refresh(initial)).status).toBe(401);
+    expect((await refresh(current)).status).toBe(401);
+    const separate = cookieOf(await login());
+    expect((await request(app).post('/api/v1/auth/logout').set('Cookie', separate)).status).toBe(200);
+    expect((await refresh(separate)).status).toBe(401);
+  });
+
+  it('requires both departments for direct course and programme transfers', async () => {
+    const course = await prisma.course.findFirstOrThrow({ where: { departmentId: cseDeptId } });
+    const programme = await prisma.programme.findFirstOrThrow({ where: { departmentId: cseDeptId } });
+    for (const [resource, id, permissionCode] of [
+      ['courses', course.id, 'course:edit'],
+      ['programmes', programme.id, 'programme:edit'],
+    ]) {
+      const grant = await prisma.delegation.create({ data: {
+        delegatorId: dean.userId, delegateeId: studentCse.userId, validFrom: new Date(Date.now() - 60000),
+        permissionCode, scopeType: 'DEPARTMENT', scopeId: cseDeptId,
+      } });
+      try {
+        const patch = (departmentId: string) => request(app).patch(`/api/v1/${resource}/${id}`)
+          .set('Authorization', `Bearer ${studentCse.token}`).send({ departmentId });
+        expect((await patch(cseDeptId)).status).toBe(200);
+        expect((await patch(eceDeptId)).status).toBe(403);
+      } finally {
+        await prisma.delegation.delete({ where: { id: grant.id } });
+      }
+    }
+  });
+
+  it('intersects academic audit searches with the delegated department', async () => {
+    const grant = await prisma.delegation.create({ data: {
+      delegatorId: dean.userId, delegateeId: studentCse.userId, validFrom: new Date(Date.now() - 60000),
+      permissionCode: 'audit:view_academic', scopeType: 'DEPARTMENT', scopeId: cseDeptId,
+    } });
+    const action = `SCOPE_SEARCH_${grant.id}`;
+    try {
+      await prisma.auditLog.createMany({ data: [cseDeptId, eceDeptId].map(departmentId => ({
+        actorId: dean.userId, action, departmentId, module: 'ACADEMIC_DATA',
+        auditScope: 'ACADEMIC_WORKFLOW' as const, entityType: 'Department', entityId: departmentId,
+      })) });
+      const search = (departmentId?: string) => request(app).get('/api/v1/audit-logs')
+        .query({ search: action, departmentId }).set('Authorization', `Bearer ${studentCse.token}`);
+      const roster = await request(app).get('/api/v1/departments').set('Authorization', `Bearer ${studentCse.token}`);
+      expect(roster.status).toBe(200);
+      expect(roster.body.data[0]._count?.students).toBeUndefined();
+      expect(roster.body.data[0]._count?.faculty).toBeUndefined();
+      const visible = await search();
+      expect(visible.status).toBe(200);
+      expect(visible.body.data.map((row: { departmentId: string }) => row.departmentId)).toEqual([cseDeptId]);
+      expect((await search(eceDeptId)).status).toBe(403);
+    } finally {
+      await prisma.auditLog.deleteMany({ where: { action } });
+      await prisma.delegation.delete({ where: { id: grant.id } });
+    }
+  });
+
+  it('keeps student enrolments and student directory search within personal scope', async () => {
+    const own = await prisma.studentProfile.findUniqueOrThrow({ where: { userId: studentCse.userId } });
+    const peer = await prisma.studentProfile.findFirstOrThrow({
+      where: { departmentId: own.departmentId, id: { not: own.id } },
+    });
+    for (const query of [{}, { search: peer.rollNumber }, { studentId: peer.id }]) {
+      const response = await request(app).get('/api/v1/enrolments').query(query)
+        .set('Authorization', `Bearer ${studentCse.token}`);
+      expect(response.status).toBe(200);
+      if (!Object.keys(query).length) expect(response.body.data.length).toBeGreaterThan(0);
+      for (const row of response.body.data) expect(row.student.id).toBe(own.id);
+    }
+    const directory = await request(app).get('/api/v1/directory/students').query({ search: peer.rollNumber })
+      .set('Authorization', `Bearer ${studentCse.token}`);
+    expect(directory.status).toBe(200);
+    expect(directory.body.data).toEqual([]);
+  });
+
+  it('returns no enrolments for an authenticated context without roster grants or a student profile', async () => {
+    const auth = await loadAuthContext(admin.userId);
+    expect(auth).toBeTruthy();
+    const where = enrolmentVisibility({ ...auth!, assignments: [], delegations: [] });
+    expect(await prisma.enrolment.count({ where })).toBe(0);
+  });
+
+  it('rejects an unresolved course scope and omits confidential directory fields', async () => {
+    const missing = await request(app).patch('/api/v1/courses/00000000-0000-4000-8000-000000000000')
+      .set('Authorization', `Bearer ${admin.token}`).send({ title: 'Missing' });
+    expect(missing.status).toBe(404);
+    expect(missing.body.error.code).toBe('SCOPE_NOT_FOUND');
+    const directory = await request(app).get('/api/v1/directory/faculty')
+      .set('Authorization', `Bearer ${studentCse.token}`);
+    expect(directory.status).toBe(200);
+    expect(directory.body.data.length).toBeGreaterThan(0);
+    for (const entry of directory.body.data) {
+      expect(entry).not.toHaveProperty('employeeCode');
+      expect(entry.user).not.toHaveProperty('email');
+      expect(entry.user).not.toHaveProperty('isActive');
+    }
   });
 
   it('1. STUDENT and FACULTY receive 403 on user management, role assignment, and LMS settings', async () => {

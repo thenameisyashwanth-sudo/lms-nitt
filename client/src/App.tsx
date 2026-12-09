@@ -2,19 +2,21 @@ import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
+import { ErrorBoundary } from '@/components/ui/error-boundary';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { ToastProvider } from '@/context/ToastContext';
-import { AcademicDataPage } from '@/pages/AcademicDataPage';
-import { AdminUsersPage } from '@/pages/AdminUsersPage';
-import { AssessmentsPage } from '@/pages/AssessmentsPage';
-import { AuditLogsPage } from '@/pages/AuditLogsPage';
-import { DashboardPage } from '@/pages/DashboardPage';
-import { LearningMaterialsPage } from '@/pages/LearningMaterialsPage';
-import { LoginPage } from '@/pages/LoginPage';
-import { ProfilePage } from '@/pages/ProfilePage';
-import { ProjectsPhdPage } from '@/pages/ProjectsPhdPage';
-import { ReportsPage } from '@/pages/ReportsPage';
-import { TimetablePage } from '@/pages/TimetablePage';
+import { canAccessAcademics } from '@/lib/utils';
+const AcademicDataPage = React.lazy(() => import('@/pages/AcademicDataPage').then(module => ({ default: module.AcademicDataPage })));
+const AdminUsersPage = React.lazy(() => import('@/pages/AdminUsersPage').then(module => ({ default: module.AdminUsersPage })));
+const AssessmentsPage = React.lazy(() => import('@/pages/AssessmentsPage').then(module => ({ default: module.AssessmentsPage })));
+const AuditLogsPage = React.lazy(() => import('@/pages/AuditLogsPage').then(module => ({ default: module.AuditLogsPage })));
+const DashboardPage = React.lazy(() => import('@/pages/DashboardPage').then(module => ({ default: module.DashboardPage })));
+const LearningMaterialsPage = React.lazy(() => import('@/pages/LearningMaterialsPage').then(module => ({ default: module.LearningMaterialsPage })));
+const LoginPage = React.lazy(() => import('@/pages/LoginPage').then(module => ({ default: module.LoginPage })));
+const ProfilePage = React.lazy(() => import('@/pages/ProfilePage').then(module => ({ default: module.ProfilePage })));
+const ProjectsPhdPage = React.lazy(() => import('@/pages/ProjectsPhdPage').then(module => ({ default: module.ProjectsPhdPage })));
+const ReportsPage = React.lazy(() => import('@/pages/ReportsPage').then(module => ({ default: module.ReportsPage })));
+const TimetablePage = React.lazy(() => import('@/pages/TimetablePage').then(module => ({ default: module.TimetablePage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -28,11 +30,15 @@ const queryClient = new QueryClient({
 function ProtectedRoute({
   children,
   requiredAnyPermissions,
+  requireAcademicsAccess,
+  disallowAdminRole,
 }: {
   children: React.ReactNode;
   requiredAnyPermissions?: string[];
+  requireAcademicsAccess?: boolean;
+  disallowAdminRole?: boolean;
 }) {
-  const { user, isLoading, hasPermission } = useAuth();
+  const { user, isLoading, hasPermission, activePermissions, activeAssignment } = useAuth();
 
   if (isLoading) {
     return (
@@ -44,6 +50,14 @@ function ProtectedRoute({
 
   if (!user) {
     return <Navigate to="/login" replace />;
+  }
+
+  if (disallowAdminRole && activeAssignment?.roleCode === 'ADMIN') {
+    return <Navigate to="/" replace />;
+  }
+
+  if (requireAcademicsAccess && !canAccessAcademics(activePermissions)) {
+    return <Navigate to="/" replace />;
   }
 
   if (
@@ -66,11 +80,13 @@ function PublicOnlyRoute({ children }: { children: React.ReactNode }) {
 
 export function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <AuthProvider>
-          <BrowserRouter>
-            <Routes>
+    <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <AuthProvider>
+            <BrowserRouter>
+              <React.Suspense fallback={<p role="status" className="p-6">Loading page?</p>}>
+              <Routes>
               <Route
                 path="/login"
                 element={
@@ -121,7 +137,21 @@ export function App() {
               />
               <Route
                 path="/projects-phd"
-                element={<ProtectedRoute><ProjectsPhdPage /></ProtectedRoute>}
+                element={
+                  <ProtectedRoute
+                    disallowAdminRole
+                    requiredAnyPermissions={[
+                      'project:view_own_results',
+                      'project:schedule_review',
+                      'project:grade_review',
+                      'phd:view_own_evaluation',
+                      'phd:record_first_semester',
+                      'phd:record_comprehensive_viva',
+                    ]}
+                  >
+                    <ProjectsPhdPage />
+                  </ProtectedRoute>
+                }
               />
               <Route
                 path="/reports"
@@ -134,7 +164,7 @@ export function App() {
               <Route
                 path="/academic-data"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute requireAcademicsAccess>
                     <AcademicDataPage />
                   </ProtectedRoute>
                 }
@@ -174,10 +204,12 @@ export function App() {
               />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            </React.Suspense>
           </BrowserRouter>
         </AuthProvider>
       </ToastProvider>
     </QueryClientProvider>
+    </ErrorBoundary>
   );
 }
 

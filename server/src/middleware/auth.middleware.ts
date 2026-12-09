@@ -1,5 +1,6 @@
 import { ScopeType } from '@prisma/client';
 import { NextFunction, Request, Response } from 'express';
+import { resolveCanonicalPermissionCode } from '../rbac/permissions.js';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
@@ -112,7 +113,9 @@ export async function loadAuthContext(userId: string): Promise<AuthContext | nul
     permissions: a.role.permissions.map((rp) => rp.permission.code),
   }));
 
-  const delegations: ActiveDelegation[] = user.delegationsReceived;
+  const delegations: ActiveDelegation[] = user.delegationsReceived.map(d => ({
+    ...d, permissionCode: resolveCanonicalPermissionCode(d.permissionCode),
+  }));
 
   const permissionSet = new Set<string>();
   for (const assignment of assignments) {
@@ -160,7 +163,7 @@ export async function authenticate(
 
   let payload: AccessTokenPayload;
   try {
-    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as AccessTokenPayload;
+    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: ['HS256'] }) as AccessTokenPayload;
     if (!decoded || decoded.type !== 'access' || !decoded.sub) {
       sendError(res, 401, 'INVALID_TOKEN', 'Invalid access token.');
       return;
@@ -171,14 +174,18 @@ export async function authenticate(
     return;
   }
 
-  const authContext = await loadAuthContext(payload.sub);
-  if (!authContext) {
-    sendError(res, 401, 'ACCOUNT_INACTIVE', 'User account is inactive or no longer exists.');
-    return;
-  }
+  try {
+    const authContext = await loadAuthContext(payload.sub);
+    if (!authContext) {
+      sendError(res, 401, 'ACCOUNT_INACTIVE', 'User account is inactive or no longer exists.');
+      return;
+    }
 
-  req.auth = authContext;
-  next();
+    req.auth = authContext;
+    next();
+  } catch (err) {
+    next(err);
+  }
 }
 
 function scopeMatches(
@@ -286,9 +293,11 @@ export function authorize(permissionCode: string, resolveScope?: ScopeResolver) 
       let requiredScopes: ScopeRequirement[] | null = null;
       if (resolveScope) {
         const resolved = await resolveScope(req);
-        if (resolved) {
-          requiredScopes = Array.isArray(resolved) ? resolved : [resolved];
+        if (!resolved || (Array.isArray(resolved) && !resolved.length)) {
+          sendError(res, 404, 'SCOPE_NOT_FOUND', 'The requested resource scope could not be resolved.');
+          return;
         }
+        requiredScopes = Array.isArray(resolved) ? resolved : [resolved];
       }
 
       const match = findAuthorizationMatch(req.auth, permissionCode, requiredScopes);
@@ -324,9 +333,11 @@ export function authorizeAny(permissionCodes: string[], resolveScope?: ScopeReso
       let requiredScopes: ScopeRequirement[] | null = null;
       if (resolveScope) {
         const resolved = await resolveScope(req);
-        if (resolved) {
-          requiredScopes = Array.isArray(resolved) ? resolved : [resolved];
+        if (!resolved || (Array.isArray(resolved) && !resolved.length)) {
+          sendError(res, 404, 'SCOPE_NOT_FOUND', 'The requested resource scope could not be resolved.');
+          return;
         }
+        requiredScopes = Array.isArray(resolved) ? resolved : [resolved];
       }
 
       for (const code of permissionCodes) {

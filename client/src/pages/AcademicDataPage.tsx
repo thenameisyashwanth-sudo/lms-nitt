@@ -20,7 +20,7 @@ import { Input, SelectInput } from '@/components/ui/input';
 import { PaginationBar, TableSkeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
-import { ApiClientError, apiRequest } from '@/lib/api';
+import { ApiClientError, apiRequest, fetchAllPages } from '@/lib/api';
 import {
   AcademicYear,
   Course,
@@ -58,43 +58,40 @@ export function AcademicDataPage() {
   const canCreateOfferings = hasPermission('course_offering:create');
   const canCreateEnrolments = hasPermission('enrolment:create');
 
-  // Shared lookup lists (lightweight)
+  // Shared lookup lists (paginated to fetch complete authorized sets)
   const { data: allDepts } = useQuery({
     queryKey: ['departments-lookup'],
-    queryFn: async () => (await apiRequest<Department[]>('/departments?page=1&limit=100')).data,
+    queryFn: () => fetchAllPages<Department>('/departments'),
   });
 
   const { data: allYears } = useQuery({
     queryKey: ['years-lookup'],
-    queryFn: async () => (await apiRequest<AcademicYear[]>('/academic-years?page=1&limit=50')).data,
+    queryFn: () => fetchAllPages<AcademicYear>('/academic-years'),
   });
 
   const { data: allSemesters } = useQuery({
     queryKey: ['semesters-lookup'],
-    queryFn: async () => (await apiRequest<Semester[]>('/semesters?page=1&limit=50')).data,
+    queryFn: () => fetchAllPages<Semester>('/semesters'),
   });
 
   const { data: allCourses } = useQuery({
     queryKey: ['courses-lookup'],
-    queryFn: async () => (await apiRequest<Course[]>('/courses?page=1&limit=100')).data,
+    queryFn: () => fetchAllPages<Course>('/courses'),
   });
 
   const { data: allOfferings } = useQuery({
     queryKey: ['offerings-lookup'],
     enabled: tab === 'enrolments' && canCreateEnrolments,
-    queryFn: async () =>
-      (await apiRequest<CourseOffering[]>('/course-offerings?page=1&limit=100')).data,
+    queryFn: () => fetchAllPages<CourseOffering>('/course-offerings'),
   });
 
   const { data: allStudents } = useQuery({
     queryKey: ['students-lookup'],
     enabled: tab === 'enrolments' && canCreateEnrolments,
-    queryFn: async () =>
-      (
-        await apiRequest<
-          Array<{ id: string; rollNumber: string; user: { fullName: string; email: string } }>
-        >('/directory/students?page=1&limit=100')
-      ).data,
+    queryFn: () =>
+      fetchAllPages<{ id: string; rollNumber: string; user: { fullName: string; email: string } }>(
+        '/directory/students'
+      ),
   });
 
   // Tab Queries
@@ -183,6 +180,10 @@ export function AcademicDataPage() {
   const [enrolModalOpen, setEnrolModalOpen] = useState(false);
   const [enrolStudentId, setEnrolStudentId] = useState('');
   const [enrolOfferingId, setEnrolOfferingId] = useState('');
+
+  const [bulkEnrolOpen, setBulkEnrolOpen] = useState(false);
+  const [bulkOfferingId, setBulkOfferingId] = useState('');
+  const [bulkRollText, setBulkRollText] = useState('');
 
   const [confirmDelete, setConfirmDelete] = useState<{
     open: boolean;
@@ -343,6 +344,40 @@ export function AcademicDataPage() {
     onError: handleMutationError,
   });
 
+  const bulkEnrol = useMutation({
+    mutationFn: async () => {
+      const rolls = bulkRollText
+        .split(/[\n,;]+/)
+        .map((r) => r.trim())
+        .filter((r) => r && !/^roll/i.test(r));
+      return apiRequest<{
+        createdCount: number;
+        reactivatedCount: number;
+        skippedCount: number;
+        notFoundRolls: string[];
+      }>('/enrolments/bulk', {
+        method: 'POST',
+        body: JSON.stringify({
+          courseOfferingId: bulkOfferingId,
+          rollNumbers: rolls,
+        }),
+      });
+    },
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['enrolments'] });
+      setBulkEnrolOpen(false);
+      setBulkRollText('');
+      const d = res.data;
+      toast('Bulk enrolment processed', {
+        description: `Added ${d.createdCount}, reactivated ${d.reactivatedCount}, skipped ${d.skippedCount}${
+          d.notFoundRolls.length ? `, missing: ${d.notFoundRolls.join(', ')}` : ''
+        }`,
+        variant: 'success',
+      });
+    },
+    onError: handleMutationError,
+  });
+
   const switchTab = (next: TabKey) => {
     setTab(next);
     setPage(1);
@@ -485,17 +520,30 @@ export function AcademicDataPage() {
               )}
 
               {tab === 'enrolments' && canCreateEnrolments && (
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    setEnrolStudentId(allStudents?.[0]?.id ?? '');
-                    setEnrolOfferingId(allOfferings?.[0]?.id ?? '');
-                    setEnrolModalOpen(true);
-                  }}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Enrol Student
-                </Button>
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setBulkOfferingId(allOfferings?.[0]?.id ?? '');
+                      setBulkRollText('');
+                      setBulkEnrolOpen(true);
+                    }}
+                  >
+                    Bulk Import CSV
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setEnrolStudentId(allStudents?.[0]?.id ?? '');
+                      setEnrolOfferingId(allOfferings?.[0]?.id ?? '');
+                      setEnrolModalOpen(true);
+                    }}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Enrol Student
+                  </Button>
+                </>
               )}
             </div>
           </div>
@@ -1199,6 +1247,78 @@ export function AcademicDataPage() {
               </Button>
               <Button type="submit" disabled={createEnrolment.isPending}>
                 Enrol Student
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk CSV Enrolment Modal */}
+      <Dialog open={bulkEnrolOpen} onOpenChange={setBulkEnrolOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Bulk Enrol Students (CSV / Roll Numbers)</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              bulkEnrol.mutate();
+            }}
+            className="space-y-3.5"
+          >
+            <div className="space-y-1">
+              <label htmlFor="bulk-enrol-offering" className="text-xs font-semibold">
+                Course Offering
+              </label>
+              <SelectInput
+                id="bulk-enrol-offering"
+                value={bulkOfferingId}
+                onChange={(e) => setBulkOfferingId(e.target.value)}
+                required
+              >
+                {allOfferings?.map((off) => (
+                  <option key={off.id} value={off.id}>
+                    {off.course.code} — {off.course.title} (Sec {off.section})
+                  </option>
+                ))}
+              </SelectInput>
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="bulk-enrol-file" className="text-xs font-semibold">
+                Upload CSV File (optional)
+              </label>
+              <Input
+                id="bulk-enrol-file"
+                type="file"
+                accept=".csv,.txt"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const text = await file.text();
+                  setBulkRollText(text);
+                }}
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="bulk-enrol-rolls" className="text-xs font-semibold">
+                Roll Numbers (comma or newline separated)
+              </label>
+              <textarea
+                id="bulk-enrol-rolls"
+                rows={5}
+                required
+                value={bulkRollText}
+                onChange={(e) => setBulkRollText(e.target.value)}
+                placeholder={'106124001\n106124002'}
+                className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 font-mono text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-[#0F294A]/30"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setBulkEnrolOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={bulkEnrol.isPending}>
+                {bulkEnrol.isPending ? 'Importing...' : 'Import Enrolments'}
               </Button>
             </div>
           </form>

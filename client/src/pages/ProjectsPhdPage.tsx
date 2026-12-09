@@ -447,7 +447,7 @@ export function ProjectsPhdPage() {
                           {rev.marks !== null && (
                             <div className="pt-2 border-t border-border space-y-1">
                               <div className="tabular-nums text-sm font-semibold tabular-nums text-text-primary">
-                                {rev.marks} <span className="text-xs font-normal text-text-muted">/ 50</span>
+                                {rev.marks} <span className="text-xs font-normal text-text-muted">/ 100</span>
                               </div>
                               {rev.remarks && (
                                 <p className="text-xs text-text-secondary leading-relaxed">
@@ -804,12 +804,12 @@ export function ProjectsPhdPage() {
               </div>
 
               <div className="space-y-1">
-                <label className="font-semibold text-text-secondary">Marks (out of 50)</label>
+                <label className="font-semibold text-text-secondary">Marks (out of 100)</label>
                 <Input
                   type="number"
                   step="0.5"
                   min="0"
-                  max="50"
+                  max="100"
                   required
                   value={gradeMarks}
                   onChange={(e) => setGradeMarks(e.target.value)}

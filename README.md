@@ -71,13 +71,15 @@ npm --prefix client install
 ```
 
 ### 4. Database Migration & Institutional Seed
-Ensure the `lms_nitt` PostgreSQL database exists, then apply schema migrations and seed NIT Trichy sample data:
+For development or evaluation, create the `lms_nitt` PostgreSQL database, then apply migrations and load the sample data.
 
 ```bash
 npm --prefix server run prisma:generate
 npm --prefix server run prisma:migrate
 npm --prefix server run prisma:seed
 ```
+
+For production initialization, apply migrations with `npm --prefix server run prisma:deploy`, then run `npm --prefix server run prisma:bootstrap` from a built release. See the [deployment guide](DEPLOYMENT.md) for the administrator environment variables.
 
 ### 5. Start Development Servers
 ```bash
@@ -87,7 +89,7 @@ npm run dev
 - **REST API:** `http://localhost:4000/api/v1`
 
 ### 6. Run Verification Suite
-Run all 6 integration test suites (31 tests covering RBAC isolation, materials, timetabling, marks & corrections, projects/Ph.D. viva, notifications, reports, and settings):
+Run all 7 integration test suites (44 tests covering RBAC isolation, materials, timetabling, marks & corrections, projects/Ph.D. viva, notifications, reports, and settings):
 
 ```bash
 npm --prefix server test

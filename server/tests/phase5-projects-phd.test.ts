@@ -160,6 +160,9 @@ describe('LMS-NITT Phase 5 — Module 5B: Project Reviews & Ph.D. Evaluations', 
     expect(gradeRes.status).toBe(200);
     expect(gradeRes.body.data.status).toBe('PUBLISHED');
     expect(gradeRes.body.data.marks).toBe(46);
+    const overwrite = await request(app).patch(`/api/v1/projects/reviews/${rev3Id}/results`)
+      .set('Authorization', `Bearer ${facultyCse.token}`).send({ marks: 99, remarks: 'Replacement', publish: false });
+    expect(overwrite.status).toBe(409);
 
     const [notif, audit] = await Promise.all([
       prisma.notification.findFirst({
@@ -232,6 +235,9 @@ describe('LMS-NITT Phase 5 — Module 5B: Project Reviews & Ph.D. Evaluations', 
       });
     expect(deanRes.status).toBe(200);
     expect(deanRes.body.data.isPublished).toBe(true);
+    const overwrite = await request(app).put(`/api/v1/phd/scholars/${phd1StudentId}/evaluations/COMPREHENSIVE_VIVA`)
+      .set('Authorization', `Bearer ${dean.token}`).send({ outcome: 'PASS', remarks: 'Replacement', isPublished: false });
+    expect(overwrite.status).toBe(409);
 
     // Now phd1 sees published outcome & remarks
     const afterRes = await request(app)

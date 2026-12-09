@@ -1,3 +1,4 @@
+import bcrypt from 'bcrypt';
 import { AuditScope } from '@prisma/client';
 import { Request, Response, Router } from 'express';
 import { z } from 'zod';
@@ -13,7 +14,7 @@ const router = Router();
 const updateProfileSchema = z.object({
   fullName: z.string().min(2).max(120).optional(),
   phone: z.string().max(24).nullable().optional(),
-  avatarUrl: z.string().url().max(500).nullable().or(z.literal('')).optional(),
+  avatarUrl: z.string().url().regex(/^https?:\/\//i).max(500).nullable().or(z.literal('')).optional(),
 });
 
 router.get(
@@ -75,43 +76,113 @@ router.patch(
         updateData.avatarUrl = input.avatarUrl ? input.avatarUrl.trim() : null;
       }
 
-      const updated = await prisma.user.update({
-        where: { id: existing.id },
-        data: updateData,
-        select: {
-          id: true,
-          email: true,
-          fullName: true,
-          phone: true,
-          avatarUrl: true,
-          updatedAt: true,
-        },
-      });
+      const updated = await prisma.$transaction(async (tx) => {
+        const updated = await tx.user.update({
+          where: { id: existing.id },
+          data: updateData,
+          select: {
+            id: true,
+            email: true,
+            fullName: true,
+            phone: true,
+            avatarUrl: true,
+            updatedAt: true,
+          },
+        });
 
-      const deptId =
-        existing.facultyProfile?.departmentId ?? existing.studentProfile?.departmentId ?? null;
+        const deptId =
+          existing.facultyProfile?.departmentId ?? existing.studentProfile?.departmentId ?? null;
 
-      await auditLog({
-        action: 'UPDATE_OWN_PROFILE',
-        module: 'PROFILE',
-        auditScope: AuditScope.OWN,
-        departmentId: deptId,
-        entityType: 'User',
-        entityId: existing.id,
-        oldValue: {
-          fullName: existing.fullName,
-          phone: existing.phone,
-          avatarUrl: existing.avatarUrl,
-        },
-        newValue: {
-          fullName: updated.fullName,
-          phone: updated.phone,
-          avatarUrl: updated.avatarUrl,
-        },
-        req,
+        await auditLog({
+          tx,
+          action: 'UPDATE_OWN_PROFILE',
+          module: 'PROFILE',
+          auditScope: AuditScope.OWN,
+          departmentId: deptId,
+          entityType: 'User',
+          entityId: existing.id,
+          oldValue: {
+            fullName: existing.fullName,
+            phone: existing.phone,
+            avatarUrl: existing.avatarUrl,
+          },
+          newValue: {
+            fullName: updated.fullName,
+            phone: updated.phone,
+            avatarUrl: updated.avatarUrl,
+          },
+          req,
+        });
+        return updated;
       });
 
       sendSuccess(res, updated);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Current password is required.'),
+  newPassword: z.string().min(8, 'New password must be at least 8 characters.').max(128),
+});
+
+router.post(
+  '/change-password',
+  authenticate,
+  authorize('profile:view_own'),
+  async (req: Request, res: Response, next) => {
+    try {
+      const input = changePasswordSchema.parse(req.body);
+      if (input.currentPassword === input.newPassword) {
+        throw new AppError(
+          400,
+          'SAME_PASSWORD',
+          'New password must be different from your current password.'
+        );
+      }
+
+      const user = await prisma.user.findUniqueOrThrow({
+        where: { id: req.auth!.user.id },
+        select: {
+          id: true,
+          passwordHash: true,
+          facultyProfile: { select: { departmentId: true } },
+          studentProfile: { select: { departmentId: true } },
+        },
+      });
+
+      const valid = await bcrypt.compare(input.currentPassword, user.passwordHash);
+      if (!valid) {
+        throw new AppError(400, 'INVALID_CURRENT_PASSWORD', 'Current password is incorrect.');
+      }
+
+      const nextHash = await bcrypt.hash(input.newPassword, 12);
+      const deptId = user.facultyProfile?.departmentId ?? user.studentProfile?.departmentId ?? null;
+
+      await prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: user.id },
+          data: { passwordHash: nextHash },
+        });
+        await tx.refreshSession.updateMany({
+          where: { userId: user.id, revoked: false },
+          data: { revoked: true },
+        });
+        await auditLog({
+          tx,
+          action: 'CHANGE_PASSWORD',
+          module: 'PROFILE',
+          auditScope: AuditScope.OWN,
+          departmentId: deptId,
+          entityType: 'User',
+          entityId: user.id,
+          req,
+        });
+      });
+
+      sendSuccess(res, { passwordChanged: true });
     } catch (err) {
       next(err);
     }

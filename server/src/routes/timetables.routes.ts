@@ -1,3 +1,4 @@
+import { csvEscape } from '../lib/csv.js';
 import {
   AuditScope,
   ChangeRequestStatus,
@@ -345,11 +346,10 @@ function canMutateDraft(
   return false;
 }
 
-function csvEscape(value: string): string {
-  if (/[",\r\n]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
-  }
-  return value;
+
+
+function calendarText(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/\r\n|\r|\n/g, '\\n').replace(/([,;])/g, '\\$1');
 }
 
 function formatIcsDateTime(date: Date, hhmm: string): string {
@@ -361,7 +361,7 @@ function formatIcsDateTime(date: Date, hhmm: string): string {
 }
 
 function firstOccurrenceDate(semesterStart: Date, dayOfWeek: number): Date {
-  const d = new Date(semesterStart);
+  const d = new Date(semesterStart.getTime() + 330 * 60_000);
   const currentJsDay = d.getUTCDay(); // 0=Sun .. 6=Sat
   const targetJsDay = dayOfWeek % 7; // 1=Mon..6=Sat
   const delta = (targetJsDay - currentJsDay + 7) % 7;
@@ -385,6 +385,12 @@ router.get('/meta', authenticate, async (req: Request, res: Response, next) => {
     const hodDepts = getHodDepartmentIds(auth);
     const deanOrAdmin = isDean(auth) || isAdmin(auth) || hasInstituteHod(auth);
 
+    const offeringScope: Prisma.CourseOfferingWhereInput = deanOrAdmin ? {} : { OR: [
+      { course: { departmentId: { in: [...hodDepts] } } },
+      ...(auth.user.studentProfile ? [{ enrolments: { some: { studentId: auth.user.studentProfile.id, isActive: true } } }] : []),
+      ...(auth.user.facultyProfile ? [{ facultyAssignments: { some: { facultyId: auth.user.facultyProfile.id } } }] : []),
+      { id: { in: auth.assignments.filter(a => a.scopeType === ScopeType.COURSE_OFFERING && a.permissions.includes('timetable:view_published')).map(a => a.scopeId!).filter(Boolean) } },
+    ] };
     const [semesters, departments, courseOfferings, rooms, hodProposalEnabled] =
       await Promise.all([
         prisma.semester.findMany({
@@ -401,6 +407,7 @@ router.get('/meta', authenticate, async (req: Request, res: Response, next) => {
           orderBy: { code: 'asc' },
         }),
         prisma.courseOffering.findMany({
+          where: offeringScope,
           orderBy: [{ course: { code: 'asc' } }, { section: 'asc' }],
           include: {
             course: {
@@ -430,6 +437,7 @@ router.get('/meta', authenticate, async (req: Request, res: Response, next) => {
       ]);
 
     const facultyList = await prisma.facultyProfile.findMany({
+      where: deanOrAdmin ? {} : { OR: [{ departmentId: { in: [...hodDepts] } }, { courseAssignments: { some: { courseOffering: offeringScope } } }] },
       orderBy: { employeeCode: 'asc' },
       include: {
         user: { select: { id: true, fullName: true, email: true } },
@@ -678,6 +686,7 @@ router.post('/drafts', authenticate, async (req: Request, res: Response, next) =
     }
 
     const created = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM semesters WHERE id = ${input.semesterId} FOR UPDATE`;
       const agg = await tx.timetableDraft.aggregate({
         where: { semesterId: input.semesterId, departmentId: input.departmentId },
         _max: { versionNumber: true },
@@ -870,6 +879,11 @@ router.patch(
       }
 
       const result = await prisma.$transaction(async (tx) => {
+        if (input.courseOfferingId) {
+          const offering = await tx.courseOffering.findUniqueOrThrow({ where: { id: input.courseOfferingId }, include: { course: true } });
+          if (offering.semesterId !== draft.semesterId || offering.course.departmentId !== draft.departmentId)
+            throw new AppError(400, 'OFFERING_MISMATCH', 'Select an offering in the draft department and semester.');
+        }
         const entry = await tx.timetableEntry.update({
           where: { id: existing.id },
           data: {
@@ -1121,6 +1135,10 @@ router.post('/drafts/:id/review', authenticate, async (req: Request, res: Respon
         : TimetableStatus.HOD_REJECTED;
 
     const reviewed = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.timetableDraft.updateMany({
+        where: { id: draft.id, status: TimetableStatus.SUBMITTED }, data: { status: nextStatus },
+      });
+      if (!claimed.count) throw new AppError(409, 'INVALID_STATE_TRANSITION', 'This draft has already been reviewed.');
       const updated = await tx.timetableDraft.update({
         where: { id: draft.id },
         data: {
@@ -1201,6 +1219,16 @@ router.post('/drafts/:id/publish', authenticate, async (req: Request, res: Respo
     }
 
     const published = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM semesters WHERE id = ${draft.semesterId} FOR UPDATE`;
+      const claimed = await tx.timetableDraft.updateMany({
+        where: { id: draft.id, status: TimetableStatus.HOD_APPROVED },
+        data: { status: TimetableStatus.PUBLISHED },
+      });
+      if (!claimed.count) throw new AppError(409, 'INVALID_STATE_TRANSITION', 'Draft is no longer approved.');
+      await tx.timetableDraft.updateMany({
+        where: { id: { not: draft.id }, semesterId: draft.semesterId, departmentId: draft.departmentId, status: TimetableStatus.PUBLISHED },
+        data: { status: TimetableStatus.WITHDRAWN, withdrawnById: auth.user.id, withdrawnAt: new Date() },
+      });
       const conflicts = await recomputeDraftConflicts(draft.id, tx);
       if (conflicts.length > 0) {
         throw new AppError(
@@ -1538,6 +1566,11 @@ router.patch('/change-requests/:id', authenticate, async (req: Request, res: Res
     }
 
     const updated = await prisma.$transaction(async (tx) => {
+      const open = await tx.timetableChangeRequest.updateMany({
+        where: { id: existing.id, status: { in: ['PENDING', 'UNDER_REVIEW'] } },
+        data: { status: input.status },
+      });
+      if (!open.count) throw new AppError(409, 'REQUEST_CLOSED', 'The request has already been decided.');
       const nextRec = await tx.timetableChangeRequest.update({
         where: { id: existing.id },
         data: {
@@ -1609,22 +1642,37 @@ router.get('/export', authenticate, async (req: Request, res: Response, next) =>
     const { entries } = await getScopedPublishedEntries(auth, semesterId, departmentId);
 
     const hodDepts = getHodDepartmentIds(auth);
+    const hasFac = auth.assignments.some((a) => a.roleCode === RoleCode.FACULTY);
+    const hasStu = auth.assignments.some((a) => a.roleCode === RoleCode.STUDENT);
+
     const scopeType: ScopeType =
       isDean(auth) || isAdmin(auth) || hasInstituteHod(auth)
         ? ScopeType.INSTITUTE
         : hodDepts.size > 0
         ? ScopeType.DEPARTMENT
-        : ScopeType.COURSE_OFFERING;
+        : hasFac
+        ? ScopeType.COURSE_OFFERING
+        : ScopeType.DEPARTMENT;
     const scopeId =
       scopeType === ScopeType.DEPARTMENT
-        ? Array.from(hodDepts)[0] ?? null
+        ? Array.from(hodDepts)[0] ?? auth.user.studentProfile?.departmentId ?? null
         : null;
+    const reportType =
+      isDean(auth) || isAdmin(auth) || hasInstituteHod(auth)
+        ? 'TIMETABLE_INSTITUTE'
+        : hodDepts.size > 0
+        ? 'TIMETABLE_DEPARTMENT'
+        : hasFac
+        ? 'TIMETABLE_FACULTY'
+        : hasStu
+        ? 'TIMETABLE_STUDENT'
+        : 'TIMETABLE';
 
     await prisma.$transaction(async (tx) => {
       await tx.reportExport.create({
         data: {
           requestedById: auth.user.id,
-          reportType: 'TIMETABLE',
+          reportType,
           scopeType,
           scopeId,
           format: format.toUpperCase(),
@@ -1699,6 +1747,8 @@ router.get('/export', authenticate, async (req: Request, res: Response, next) =>
       'METHOD:PUBLISH',
       'X-WR-CALNAME:LMS-NITT Timetable',
       'X-WR-TIMEZONE:Asia/Kolkata',
+      'BEGIN:VTIMEZONE', 'TZID:Asia/Kolkata', 'BEGIN:STANDARD', 'DTSTART:19700101T000000',
+      'TZOFFSETFROM:+0530', 'TZOFFSETTO:+0530', 'TZNAME:IST', 'END:STANDARD', 'END:VTIMEZONE',
     ];
 
     for (const e of entries) {
@@ -1711,9 +1761,9 @@ router.get('/export', authenticate, async (req: Request, res: Response, next) =>
       lines.push(
         'BEGIN:VEVENT',
         `UID:${e.id}@lms.nitt.edu`,
-        `SUMMARY:${e.courseOffering.course.code} - ${e.courseOffering.course.title} (Sec ${e.courseOffering.section})`,
-        `LOCATION:${e.room.code} (${e.room.building})`,
-        `DESCRIPTION:Faculty: ${e.faculty.user.fullName}${e.slotLabel ? ` | ${e.slotLabel}` : ''}`,
+        'SUMMARY:' + calendarText(`${e.courseOffering.course.code} - ${e.courseOffering.course.title} (Sec ${e.courseOffering.section})`),
+        'LOCATION:' + calendarText(`${e.room.code} (${e.room.building})`),
+        'DESCRIPTION:' + calendarText(`Faculty: ${e.faculty.user.fullName}${e.slotLabel ? ` | ${e.slotLabel}` : ''}`),
         `DTSTART;TZID=Asia/Kolkata:${dtStart}`,
         `DTEND;TZID=Asia/Kolkata:${dtEnd}`,
         `RRULE:FREQ=WEEKLY;BYDAY=${byDay};UNTIL=${until}`,

@@ -3,9 +3,10 @@ import { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { buildPaginationMeta, parsePagination, sendSuccess } from '../lib/response.js';
-import { authenticate, authorize } from '../middleware/auth.middleware.js';
+import { authenticate, authorize, findAuthorizationMatch } from '../middleware/auth.middleware.js';
 import { AppError } from '../middleware/error.middleware.js';
 import { auditLog } from '../services/audit.service.js';
+import { buildCourseVisibilityWhere, resolveAcademicScope } from '../services/academicScope.js';
 
 const router = Router();
 
@@ -47,17 +48,27 @@ router.get(
         typeof req.query.departmentId === 'string' && req.query.departmentId
           ? req.query.departmentId
           : undefined;
+      const scope = await resolveAcademicScope(req.auth!);
+
+      if (!scope.isInstituteWide && departmentId && !scope.governedDepartmentIds.includes(departmentId)) {
+        throw new AppError(403, 'FORBIDDEN', 'You cannot view courses outside your authorized scope.');
+      }
 
       const where: Prisma.CourseWhereInput = {
-        ...(departmentId ? { departmentId } : {}),
-        ...(search
-          ? {
-              OR: [
-                { code: { contains: search, mode: 'insensitive' } },
-                { title: { contains: search, mode: 'insensitive' } },
-              ],
-            }
-          : {}),
+        AND: [
+          buildCourseVisibilityWhere(scope),
+          ...(departmentId ? [{ departmentId }] : []),
+          ...(search
+            ? [
+                {
+                  OR: [
+                    { code: { contains: search, mode: 'insensitive' as const } },
+                    { title: { contains: search, mode: 'insensitive' as const } },
+                  ],
+                },
+              ]
+            : []),
+        ],
       };
 
       const [total, items] = await Promise.all([
@@ -93,22 +104,26 @@ router.post(
         throw new AppError(404, 'DEPARTMENT_NOT_FOUND', 'Department not found.');
       }
 
-      const created = await prisma.course.create({
-        data: input,
-        include: {
-          department: { select: { id: true, code: true, name: true } },
-        },
-      });
+      const created = await prisma.$transaction(async (tx) => {
+        const created = await tx.course.create({
+          data: input,
+          include: {
+            department: { select: { id: true, code: true, name: true } },
+          },
+        });
 
-      await auditLog({
-        action: 'CREATE_COURSE',
-        module: 'ACADEMIC_DATA',
-        auditScope: AuditScope.DEPARTMENT,
-        departmentId: created.departmentId,
-        entityType: 'Course',
-        entityId: created.id,
-        newValue: created,
-        req,
+        await auditLog({
+          tx,
+          action: 'CREATE_COURSE',
+          module: 'ACADEMIC_DATA',
+          auditScope: AuditScope.DEPARTMENT,
+          departmentId: created.departmentId,
+          entityType: 'Course',
+          entityId: created.id,
+          newValue: created,
+          req,
+        });
+        return created;
       });
 
       sendSuccess(res, created, 201);
@@ -142,24 +157,35 @@ router.patch(
         throw new AppError(404, 'COURSE_NOT_FOUND', 'Course not found.');
       }
 
-      const updated = await prisma.course.update({
-        where: { id },
-        data: input,
-        include: {
-          department: { select: { id: true, code: true, name: true } },
-        },
-      });
+      const departments = new Set([existing.departmentId, input.departmentId ?? existing.departmentId]);
+      for (const departmentId of departments) {
+        if (!findAuthorizationMatch(req.auth!, 'course:edit', [{ scopeType: 'DEPARTMENT', scopeId: departmentId }])) {
+          throw new AppError(403, 'FORBIDDEN', 'Editing this record requires authority in both departments.');
+        }
+      }
 
-      await auditLog({
-        action: 'UPDATE_COURSE',
-        module: 'ACADEMIC_DATA',
-        auditScope: AuditScope.DEPARTMENT,
-        departmentId: updated.departmentId,
-        entityType: 'Course',
-        entityId: updated.id,
-        oldValue: existing,
-        newValue: updated,
-        req,
+      const updated = await prisma.$transaction(async (tx) => {
+        const updated = await tx.course.update({
+          where: { id, departmentId: existing.departmentId },
+          data: input,
+          include: {
+            department: { select: { id: true, code: true, name: true } },
+          },
+        });
+
+        await auditLog({
+          tx,
+          action: 'UPDATE_COURSE',
+          module: 'ACADEMIC_DATA',
+          auditScope: AuditScope.DEPARTMENT,
+          departmentId: updated.departmentId,
+          entityType: 'Course',
+          entityId: updated.id,
+          oldValue: existing,
+          newValue: updated,
+          req,
+        });
+        return updated;
       });
 
       sendSuccess(res, updated);

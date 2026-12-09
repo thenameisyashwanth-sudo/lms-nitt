@@ -142,6 +142,23 @@ describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline &
     createdCorrectionIds.push(corrRes.body.data.id);
   });
 
+  it('serializes simultaneous requests for the remaining assessment weight', async () => {
+    const sum = await prisma.assessmentComponent.aggregate({ where: { courseOfferingId: cs302OfferingId }, _sum: { weightage: true } });
+    const available = 100 - Number(sum._sum.weightage ?? 0);
+    expect(available).toBeGreaterThan(0);
+    const responses = await Promise.all(['A', 'B'].map(name =>
+      request(app).post(`/api/v1/assessments/courses/${cs302OfferingId}/components`)
+        .set('Authorization', `Bearer ${facultyCse.token}`).send({ name: 'Concurrent quiz ' + name, maxMarks: 10, weightage: available }),
+    ));
+    const created = responses.filter(r => r.status === 201).map(r => r.body.data.id as string);
+    try {
+      expect(created).toHaveLength(1);
+      expect(responses.find(r => r.status !== 201)?.status).toBe(400);
+    } finally {
+      await prisma.assessmentComponent.deleteMany({ where: { id: { in: created } } });
+    }
+  });
+
   it('2. FACULTY can create/edit components and enter marks on assigned CS302 before lock, gets 409 after lock, and gets 403 on approve/publish', async () => {
     const compRes = await request(app)
       .post(`/api/v1/assessments/courses/${cs302OfferingId}/components`)
@@ -171,6 +188,10 @@ describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline &
         entries: [{ studentId: ugStudentId, marksObtained: 8.5, isAbsent: false }],
       });
     expect(enterRes.status).toBe(200);
+    const reduced = await request(app).patch(`/api/v1/assessments/components/${compId}`)
+      .set('Authorization', `Bearer ${facultyCse.token}`).send({ maxMarks: 8 });
+    expect(reduced.status).toBe(400);
+    expect(reduced.body.error.code).toBe('MAX_MARKS_TOO_LOW');
 
     // Faculty CANNOT approve or publish without delegation
     const unauthApprove = await request(app)

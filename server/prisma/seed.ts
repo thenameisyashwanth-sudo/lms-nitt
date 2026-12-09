@@ -20,7 +20,7 @@ import {
   ensureMaterialsStorageDir,
   resolveStoredMaterialPath,
 } from '../src/lib/materialStorage.js';
-import { PERMISSIONS, ROLE_METADATA, ROLE_PERMISSIONS_MAP } from '../src/rbac/permissions.js';
+import { ensureRoles, ensureSettings } from './baseline.js';
 import { recomputeDraftConflicts } from '../src/services/timetableConflict.service.js';
 
 const prisma = new PrismaClient();
@@ -56,61 +56,8 @@ async function ensureRoleAssignment(
 export async function runSeed() {
   console.log('[Seed] Seeding NIT Trichy permissions & roles...');
 
-  // 1. Seed Permissions
-  const permissionMap = new Map<string, string>();
-  for (const perm of PERMISSIONS) {
-    const record = await prisma.permission.upsert({
-      where: { code: perm.code },
-      create: {
-        code: perm.code,
-        module: perm.module,
-        description: perm.description,
-      },
-      update: {
-        module: perm.module,
-        description: perm.description,
-      },
-    });
-    permissionMap.set(record.code, record.id);
-  }
-
-  // 2. Seed Roles & RolePermissions
-  const roleMap = new Map<RoleCode, string>();
-  for (const roleCode of Object.values(RoleCode)) {
-    const meta = ROLE_METADATA[roleCode];
-    const role = await prisma.role.upsert({
-      where: { code: roleCode },
-      create: {
-        code: roleCode,
-        name: meta.name,
-        description: meta.description,
-      },
-      update: {
-        name: meta.name,
-        description: meta.description,
-      },
-    });
-    roleMap.set(roleCode, role.id);
-
-    const permCodes = ROLE_PERMISSIONS_MAP[roleCode];
-    for (const permCode of permCodes) {
-      const permId = permissionMap.get(permCode);
-      if (!permId) continue;
-      await prisma.rolePermission.upsert({
-        where: {
-          roleId_permissionId: {
-            roleId: role.id,
-            permissionId: permId,
-          },
-        },
-        create: {
-          roleId: role.id,
-          permissionId: permId,
-        },
-        update: {},
-      });
-    }
-  }
+  if (process.env.NODE_ENV === 'production') throw new Error('Demo seed is disabled in production.');
+  const { roleMap, permissionMap } = await ensureRoles(prisma);
 
   // 3. Seed Departments (CSE, ECE, MECH)
   console.log('[Seed] Seeding Departments, Programmes, Courses, and Rooms...');
@@ -697,49 +644,7 @@ export async function runSeed() {
 
   // 10. Default LMS Settings
   console.log('[Seed] Seeding default LMS settings...');
-  await prisma.lmsSetting.upsert({
-    where: { key: 'hod_timetable_proposal_enabled' },
-    create: {
-      key: 'hod_timetable_proposal_enabled',
-      value: true,
-      description: 'Allow Heads of Department to propose draft timetables for their department.',
-      updatedById: adminUser.id,
-    },
-    update: {},
-  });
-
-  await prisma.lmsSetting.upsert({
-    where: { key: 'max_material_upload_mb' },
-    create: {
-      key: 'max_material_upload_mb',
-      value: 25,
-      description: 'Maximum file upload size (in MB) for course learning materials.',
-      updatedById: adminUser.id,
-    },
-    update: {},
-  });
-
-  await prisma.lmsSetting.upsert({
-    where: { key: 'default_material_retention_days' },
-    create: {
-      key: 'default_material_retention_days',
-      value: 365,
-      description: 'Default retention period (in days) for archived course materials.',
-      updatedById: adminUser.id,
-    },
-    update: {},
-  });
-
-  await prisma.lmsSetting.upsert({
-    where: { key: 'academic_notice_banner' },
-    create: {
-      key: 'academic_notice_banner',
-      value: '',
-      description: 'Optional campus-wide notice banner shown at the top of the portal dashboard.',
-      updatedById: adminUser.id,
-    },
-    update: {},
-  });
+  await ensureSettings(prisma, adminUser.id);
 
   // Seed initial baseline audit log entries if empty
   const existingLogs = await prisma.auditLog.count();

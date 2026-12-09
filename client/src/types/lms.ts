@@ -286,6 +286,7 @@ export interface MaterialOfferingSummary {
   semester: {
     id: string;
     name: string;
+    isActive?: boolean;
     academicYear: { id: string; label: string };
   };
 }
@@ -532,6 +533,7 @@ export interface AssessmentConfig {
   semester: {
     id: string;
     name: string;
+    isActive?: boolean;
     academicYear: { id: string; label: string };
   };
   programme: {
@@ -572,6 +574,7 @@ export interface AssessmentCourseContextItem {
   semester: {
     id: string;
     name: string;
+    isActive?: boolean;
     academicYear: { id: string; label: string };
   };
   capabilities: AssessmentOfferingCapabilities;
@@ -822,6 +825,14 @@ export interface DepartmentReportRow {
 export interface AdministrativeReportResponse {
   scopeMode: 'DEPARTMENT' | 'INSTITUTE' | 'SYSTEM';
   generatedAt: string;
+  semesters?: Array<{
+    id: string;
+    name: string;
+    isActive: boolean;
+    academicYear: { id: string; label: string };
+  }>;
+  selectedSemesterId?: string | null;
+  selectedSemesterLabel?: string;
   totals?: {
     departments: number;
     coursesCount: number;
@@ -854,6 +865,7 @@ export interface AdministrativeReportResponse {
     roleCode: RoleCode;
     roleName: string;
     activeAssignments: number;
+    uniqueUsers?: number;
   }>;
   auditByModule?: Array<{
     module: string;

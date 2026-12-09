@@ -44,33 +44,37 @@ router.put(
 
       const jsonValue = (input.value === null ? Prisma.JsonNull : input.value) as Prisma.InputJsonValue;
 
-      const updated = await prisma.lmsSetting.upsert({
-        where: { key: input.key },
-        create: {
-          key: input.key,
-          value: jsonValue,
-          description: input.description ?? null,
-          updatedById: req.auth!.user.id,
-        },
-        update: {
-          value: jsonValue,
-          ...(input.description !== undefined ? { description: input.description } : {}),
-          updatedById: req.auth!.user.id,
-        },
-        include: {
-          updatedBy: { select: { id: true, fullName: true, email: true } },
-        },
-      });
+      const updated = await prisma.$transaction(async (tx) => {
+        const updated = await tx.lmsSetting.upsert({
+          where: { key: input.key },
+          create: {
+            key: input.key,
+            value: jsonValue,
+            description: input.description ?? null,
+            updatedById: req.auth!.user.id,
+          },
+          update: {
+            value: jsonValue,
+            ...(input.description !== undefined ? { description: input.description } : {}),
+            updatedById: req.auth!.user.id,
+          },
+          include: {
+            updatedBy: { select: { id: true, fullName: true, email: true } },
+          },
+        });
 
-      await auditLog({
-        action: existing ? 'UPDATE_LMS_SETTING' : 'CREATE_LMS_SETTING',
-        module: 'ADMINISTRATION',
-        auditScope: AuditScope.SYSTEM,
-        entityType: 'LmsSetting',
-        entityId: updated.key,
-        oldValue: existing,
-        newValue: updated,
-        req,
+        await auditLog({
+          tx,
+          action: existing ? 'UPDATE_LMS_SETTING' : 'CREATE_LMS_SETTING',
+          module: 'ADMINISTRATION',
+          auditScope: AuditScope.SYSTEM,
+          entityType: 'LmsSetting',
+          entityId: updated.key,
+          oldValue: existing,
+          newValue: updated,
+          req,
+        });
+        return updated;
       });
 
       sendSuccess(res, updated);
@@ -96,33 +100,37 @@ router.patch(
 
       const jsonValue = (input.value === null ? Prisma.JsonNull : input.value) as Prisma.InputJsonValue;
 
-      const updated = await prisma.lmsSetting.upsert({
-        where: { key },
-        create: {
-          key,
-          value: jsonValue,
-          description: input.description ?? null,
-          updatedById: req.auth!.user.id,
-        },
-        update: {
-          value: jsonValue,
-          ...(input.description !== undefined ? { description: input.description } : {}),
-          updatedById: req.auth!.user.id,
-        },
-        include: {
-          updatedBy: { select: { id: true, fullName: true, email: true } },
-        },
-      });
+      const updated = await prisma.$transaction(async (tx) => {
+        const updated = await tx.lmsSetting.upsert({
+          where: { key },
+          create: {
+            key,
+            value: jsonValue,
+            description: input.description ?? null,
+            updatedById: req.auth!.user.id,
+          },
+          update: {
+            value: jsonValue,
+            ...(input.description !== undefined ? { description: input.description } : {}),
+            updatedById: req.auth!.user.id,
+          },
+          include: {
+            updatedBy: { select: { id: true, fullName: true, email: true } },
+          },
+        });
 
-      await auditLog({
-        action: existing ? 'UPDATE_LMS_SETTING' : 'CREATE_LMS_SETTING',
-        module: 'ADMINISTRATION',
-        auditScope: AuditScope.SYSTEM,
-        entityType: 'LmsSetting',
-        entityId: updated.key,
-        oldValue: existing,
-        newValue: updated,
-        req,
+        await auditLog({
+          tx,
+          action: existing ? 'UPDATE_LMS_SETTING' : 'CREATE_LMS_SETTING',
+          module: 'ADMINISTRATION',
+          auditScope: AuditScope.SYSTEM,
+          entityType: 'LmsSetting',
+          entityId: updated.key,
+          oldValue: existing,
+          newValue: updated,
+          req,
+        });
+        return updated;
       });
 
       sendSuccess(res, updated);

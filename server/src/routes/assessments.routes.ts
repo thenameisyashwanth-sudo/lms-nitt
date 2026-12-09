@@ -1,3 +1,4 @@
+import { csvEscape } from '../lib/csv.js';
 import {
   AuditScope,
   CorrectionStatus,
@@ -168,12 +169,7 @@ function hasDelegation(
   });
 }
 
-function csvEscape(value: string): string {
-  if (/[",\r\n]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
-  }
-  return value;
-}
+
 
 const offeringMetaInclude = {
   course: {
@@ -190,6 +186,7 @@ const offeringMetaInclude = {
     select: {
       id: true,
       name: true,
+      isActive: true,
       academicYear: { select: { id: true, label: true } },
     },
   },
@@ -605,6 +602,7 @@ router.post(
       }
 
       const created = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM course_offerings WHERE id = ${offering.id} FOR UPDATE`;
         const existing = await tx.assessmentComponent.findMany({
           where: { courseOfferingId: offering.id },
           select: { weightage: true },
@@ -694,6 +692,13 @@ router.patch('/components/:id', authenticate, async (req: Request, res: Response
     }
 
     const updated = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM course_offerings WHERE id = ${existing.courseOfferingId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM assessment_components WHERE id = ${existing.id} FOR UPDATE`;
+      const current = await tx.assessmentComponent.findUniqueOrThrow({ where: { id: existing.id } });
+      if (current.isLocked) throw new AppError(409, 'COMPONENT_LOCKED', 'Component has been locked.');
+      if (input.maxMarks !== undefined && await tx.studentMark.count({ where: {
+        componentId: existing.id, status: MarkStatus.DRAFT, marksObtained: { gt: input.maxMarks },
+      } })) throw new AppError(400, 'MAX_MARKS_TOO_LOW', 'The maximum is below a recorded mark.');
       if (input.weightage !== undefined) {
         const others = await tx.assessmentComponent.findMany({
           where: { courseOfferingId: existing.courseOfferingId, id: { not: existing.id } },
@@ -1091,6 +1096,11 @@ router.put(
       }
 
       const saved = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM assessment_components WHERE id = ${component.id} FOR UPDATE`;
+        const current = await tx.assessmentComponent.findUniqueOrThrow({ where: { id: component.id } });
+        if (current.isLocked) throw new AppError(409, 'COMPONENT_LOCKED', 'Component has been locked.');
+        if (input.entries.some(e => !e.isAbsent && Number(e.marksObtained) > Number(current.maxMarks)))
+          throw new AppError(400, 'INVALID_MARK', 'A mark exceeds the current maximum.');
         const studentIds = input.entries.map((e) => e.studentId);
         const [enrolments, existingMarks] = await Promise.all([
           tx.enrolment.findMany({
@@ -1221,6 +1231,7 @@ router.post(
       }
 
       const approved = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM assessment_components WHERE id = ${component.id} FOR UPDATE`;
         const now = new Date();
         const marks = await tx.studentMark.findMany({
           where: { componentId: component.id },
@@ -1246,7 +1257,7 @@ router.post(
         });
 
         await tx.studentMark.updateMany({
-          where: { id: { in: approvableIds } },
+          where: { status: { in: [MarkStatus.DRAFT, MarkStatus.LOCKED] }, id: { in: approvableIds } },
           data: {
             status: MarkStatus.APPROVED,
             approvedById: auth.user.id,
@@ -1313,6 +1324,7 @@ router.post(
       }
 
       const published = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM assessment_components WHERE id = ${component.id} FOR UPDATE`;
         const now = new Date();
         const approvedMarks = await tx.studentMark.findMany({
           where: { componentId: component.id, status: MarkStatus.APPROVED },
@@ -1328,7 +1340,7 @@ router.post(
         }
 
         await tx.studentMark.updateMany({
-          where: { id: { in: approvedMarks.map((m) => m.id) } },
+          where: { status: MarkStatus.APPROVED, id: { in: approvedMarks.map((m) => m.id) } },
           data: {
             status: MarkStatus.PUBLISHED,
             publishedById: auth.user.id,

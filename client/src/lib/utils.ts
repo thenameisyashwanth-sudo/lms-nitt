@@ -55,6 +55,59 @@ export function formatScopeType(scopeType: ScopeType): string {
   return SCOPE_LABELS[scopeType] ?? scopeType;
 }
 
+const REPORT_TYPE_LABELS: Record<string, string> = {
+  ADMINISTRATIVE_DEPARTMENT: 'Department Academic Report',
+  ADMINISTRATIVE_INSTITUTE: 'Institute Academic Report',
+  ADMINISTRATIVE_SYSTEM: 'System Operations Report',
+  ASSESSMENT_TECHNICAL_SUMMARY: 'Assessment Technical Summary',
+  ASSESSMENT_MARKS: 'Course Assessment Marks',
+  ASSESSMENT_RESULTS: 'Published Student Results',
+  TIMETABLE: 'Timetable Schedule',
+  TIMETABLE_INSTITUTE: 'Institute Timetable',
+  TIMETABLE_DEPARTMENT: 'Department Timetable',
+  TIMETABLE_FACULTY: 'Faculty Teaching Timetable',
+  TIMETABLE_STUDENT: 'Student Personal Timetable',
+};
+
+export function formatReportType(reportType: string): string {
+  return (
+    REPORT_TYPE_LABELS[reportType] ??
+    reportType
+      .toLowerCase()
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase())
+  );
+}
+
+export function formatExportScope(reportType: string, scopeType: ScopeType): string {
+  if (reportType === 'TIMETABLE_STUDENT') return 'Personal';
+  if (reportType === 'TIMETABLE_FACULTY') return 'Faculty Schedule';
+  return formatScopeType(scopeType);
+}
+
+const ACADEMICS_ACCESS_PERMS = [
+  'department:create',
+  'department:edit',
+  'programme:create',
+  'programme:edit',
+  'course:create',
+  'course:edit',
+  'course_offering:create',
+  'course_offering:edit',
+  'enrolment:create',
+  'enrolment:edit',
+  'audit:view_department',
+  'audit:view_academic',
+  'audit:view_system',
+];
+
+export function canAccessAcademics(perms: ReadonlySet<string> | string[]): boolean {
+  if (Array.isArray(perms)) {
+    return ACADEMICS_ACCESS_PERMS.some((p) => perms.includes(p));
+  }
+  return ACADEMICS_ACCESS_PERMS.some((p) => perms.has(p));
+}
+
 const ROLE_LABELS: Record<RoleCode, string> = {
   ADMIN: 'System Administrator',
   DEAN_ACADEMICS: 'Dean (Academics)',
@@ -116,6 +169,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   LOGIN_FAILED: 'Failed Sign-In',
   LOGOUT: 'Sign Out',
   UPDATE_OWN_PROFILE: 'Profile Updated',
+  CHANGE_PASSWORD: 'Password Changed',
   CREATE_DEPARTMENT: 'Department Created',
   UPDATE_DEPARTMENT: 'Department Updated',
   DELETE_DEPARTMENT: 'Department Removed',
@@ -131,6 +185,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   CREATE_COURSE_OFFERING: 'Course Offering Created',
   UPDATE_COURSE_OFFERING: 'Course Offering Updated',
   CREATE_ENROLMENT: 'Student Enrolled',
+  BULK_CREATE_ENROLMENT: 'Bulk Enrolment Imported',
   UPDATE_ENROLMENT: 'Enrolment Updated',
   CREATE_USER: 'User Account Created',
   UPDATE_USER: 'User Account Updated',

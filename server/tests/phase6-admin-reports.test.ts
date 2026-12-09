@@ -267,7 +267,14 @@ describe('LMS-NITT Phase 6 — Module 6: Notifications, Administrative Reports &
     expect(dashRes.body.data.counts.activeCorrectionRequests).toBeGreaterThanOrEqual(1);
     expect(dashRes.body.data.counts.activeProjects).toBeGreaterThanOrEqual(1);
     expect(dashRes.body.data.counts.phdScholarsInScope).toBeGreaterThanOrEqual(2);
-    expect(dashRes.body.data.counts.todaysScheduleCount).toBeGreaterThanOrEqual(2);
-    expect(dashRes.body.data.todaysSchedule.length).toBeGreaterThanOrEqual(2);
+    expect(dashRes.body.data.timetableGovernance.publishedTimetables).toBeGreaterThanOrEqual(1);
+
+    // ADMIN must never receive class schedule items on dashboard
+    const adminDashRes = await request(app)
+      .get('/api/v1/dashboard/summary?dayOfWeek=1')
+      .set('Authorization', `Bearer ${admin.token}`);
+    expect(adminDashRes.status).toBe(200);
+    expect(adminDashRes.body.data.counts.todaysScheduleCount).toBe(0);
+    expect(adminDashRes.body.data.todaysSchedule).toEqual([]);
   });
 });

@@ -110,6 +110,32 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     await prisma.$disconnect();
   });
 
+  it('allows only one of two departments to publish the same room and slot concurrently', async () => {
+    const ec = await prisma.courseOffering.findFirstOrThrow({ where: { semesterId: odd2026SemId, course: { department: { code: 'ECE' } } }, include: { course: true } });
+    const prior = await prisma.timetableDraft.findMany({ where: { semesterId: odd2026SemId, status: 'PUBLISHED',
+      departmentId: { in: [cseDeptId, ec.course.departmentId] } } });
+    const drafts = await Promise.all([[cseDeptId, cs301OfferingId], [ec.course.departmentId, ec.id]].map(([departmentId, courseOfferingId]) =>
+      prisma.timetableDraft.create({ data: {
+        departmentId, semesterId: odd2026SemId, versionNumber: 100, title: 'Concurrent publication', createdById: dean.userId,
+        status: 'HOD_APPROVED', entries: { create: {
+          courseOfferingId, facultyId: cseFacultyId, roomId: lhc101Id, dayOfWeek: 6, startTime: '17:30', endTime: '18:20',
+        } },
+      } }),
+    ));
+    createdDraftIds.push(...drafts.map(d => d.id));
+    try {
+      const responses = await Promise.all(drafts.map(d => request(app).post(`/api/v1/timetables/drafts/${d.id}/publish`)
+        .set('Authorization', `Bearer ${dean.token}`)));
+      expect(responses.map(r => r.status).sort()).toEqual([200, 409]);
+      expect(responses.find(r => r.status === 409)?.body.error.code).toBe('UNRESOLVED_CONFLICTS');
+    } finally {
+      await prisma.timetableDraft.deleteMany({ where: { id: { in: drafts.map(d => d.id) } } });
+      for (const d of prior) await prisma.timetableDraft.update({ where: { id: d.id }, data: {
+        status: d.status, withdrawnAt: d.withdrawnAt, withdrawnById: d.withdrawnById,
+      } });
+    }
+  });
+
   it('1. Conflict engine detects ROOM_CLASH, FACULTY_CLASH, and BATCH_CLASH, and blocks POST /submit (409) until resolved', async () => {
     const createRes = await request(app)
       .post('/api/v1/timetables/drafts')
@@ -384,6 +410,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
       .set('Authorization', `Bearer ${dean.token}`);
     expect(pubRes.status).toBe(200);
     expect(pubRes.body.data.status).toBe('PUBLISHED');
+    expect((await prisma.timetableDraft.findUniqueOrThrow({ where: { id: publishedCseDraftId } })).status).toBe('WITHDRAWN');
 
     const [notifs, pubAudit] = await Promise.all([
       prisma.notification.findMany({
@@ -410,6 +437,8 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
       .send({ reason: 'Superseded by revised academic calendar' });
     expect(deanWithdrawRes.status).toBe(200);
     expect(deanWithdrawRes.body.data.status).toBe('WITHDRAWN');
+    // Restore the published seed consumed by the student and report suites.
+    await prisma.timetableDraft.update({ where: { id: publishedCseDraftId }, data: { status: 'PUBLISHED' } });
   });
 
   it('5. STUDENT sees only enrolled published slots, exports CSV and .ics, submits change request, and gets 403 on reviewing requests or viewing drafts', async () => {
@@ -442,8 +471,21 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     expect(icsRes.status).toBe(200);
     expect(icsRes.headers['content-type']).toContain('text/calendar');
     expect(icsRes.text).toContain('BEGIN:VCALENDAR');
+    expect(icsRes.text).toContain('BEGIN:VTIMEZONE');
+    expect(icsRes.text).toContain('DTSTART;TZID=Asia/Kolkata:20260720T083000');
     expect(icsRes.text).toContain('RRULE:FREQ=WEEKLY');
 
+    // Tuesday midnight in India is still Monday in UTC. Monday's first class is the following week.
+    const sem = await prisma.semester.findUniqueOrThrow({ where: { id: odd2026SemId } });
+    try {
+      await prisma.semester.update({ where: { id: sem.id }, data: { startDate: new Date('2026-07-20T18:30:00Z') } });
+      const local = await request(app).get('/api/v1/timetables/export?format=ics')
+        .set('Authorization', `Bearer ${studentCse.token}`);
+      expect(local.text).toContain('DTSTART;TZID=Asia/Kolkata:20260727T083000');
+      expect(local.text).not.toContain('DTSTART;TZID=Asia/Kolkata:20260720T083000');
+    } finally {
+      await prisma.semester.update({ where: { id: sem.id }, data: { startDate: sem.startDate } });
+    }
     // Submit change request
     const reqRes = await request(app)
       .post('/api/v1/timetables/change-requests')
@@ -463,6 +505,10 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
       .set('Authorization', `Bearer ${studentCse.token}`)
       .send({ status: 'APPROVED' });
     expect(reviewRes.status).toBe(403);
+    const decide = () => request(app).patch(`/api/v1/timetables/change-requests/${changeReqId}`)
+      .set('Authorization', `Bearer ${dean.token}`).send({ status: 'APPROVED' });
+    expect((await decide()).status).toBe(200);
+    expect((await decide()).status).toBe(409);
 
     const draftsRes = await request(app)
       .get('/api/v1/timetables/drafts')

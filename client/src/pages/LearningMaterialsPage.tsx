@@ -97,6 +97,8 @@ export function LearningMaterialsPage() {
   const { toast } = useToast();
   const qc = useQueryClient();
 
+  const [deptFilter, setDeptFilter] = useState('');
+  const [selectedSemFilter, setSemFilter] = useState<string | null>(null);
   const [courseOfferingId, setCourseOfferingId] = useState('');
   const [category, setCategory] = useState('');
   const [status, setStatus] = useState('');
@@ -139,14 +141,55 @@ export function LearningMaterialsPage() {
       (await apiRequest<LearningMaterial[]>('/materials?page=1&limit=100')).data,
   });
 
+  const allOfferings = contextsQuery.data?.offerings ?? [];
+
+  const availableDepts = useMemo(() => {
+    const map = new Map<string, { id: string; code: string; name: string }>();
+    for (const o of allOfferings) {
+      map.set(o.course.department.id, o.course.department);
+    }
+    return Array.from(map.values()).sort((a, b) => a.code.localeCompare(b.code));
+  }, [allOfferings]);
+
+  const availableSemesters = useMemo(() => {
+    const map = new Map<
+      string,
+      { id: string; name: string; isActive?: boolean; yearLabel: string }
+    >();
+    for (const o of allOfferings) {
+      map.set(o.semester.id, {
+        id: o.semester.id,
+        name: o.semester.name,
+        isActive: o.semester.isActive,
+        yearLabel: o.semester.academicYear.label,
+      });
+    }
+    return Array.from(map.values());
+  }, [allOfferings]);
+
+  const semFilter =
+    selectedSemFilter ?? availableSemesters.find((s) => s.isActive)?.id ?? '';
+
+  const offerings = useMemo(
+    () =>
+      allOfferings.filter(
+        (o) =>
+          (!deptFilter || o.course.department.id === deptFilter) &&
+          (!semFilter || o.semester.id === semFilter)
+      ),
+    [allOfferings, deptFilter, semFilter]
+  );
+
   const materialsQuery = useQuery({
-    queryKey: ['materials', page, courseOfferingId, category, status, search],
+    queryKey: ['materials', page, courseOfferingId, deptFilter, semFilter, category, status, search],
     queryFn: async () => {
       const params = new URLSearchParams({
         page: String(page),
         limit: '20',
       });
       if (courseOfferingId) params.set('courseOfferingId', courseOfferingId);
+      if (deptFilter) params.set('departmentId', deptFilter);
+      if (semFilter) params.set('semesterId', semFilter);
       if (category) params.set('category', category);
       if (status) params.set('status', status);
       if (search.trim()) params.set('search', search.trim());
@@ -163,21 +206,21 @@ export function LearningMaterialsPage() {
 
   const courseCounts = useMemo(() => {
     const map = new Map<string, number>();
-    const rows = allCountsQuery.data ?? [];
+    const visibleIds = new Set(offerings.map((o) => o.id));
+    const rows = (allCountsQuery.data ?? []).filter((m) => visibleIds.has(m.courseOfferingId));
     for (const m of rows) {
       map.set(m.courseOfferingId, (map.get(m.courseOfferingId) ?? 0) + 1);
     }
     return { map, total: rows.length };
-  }, [allCountsQuery.data]);
+  }, [allCountsQuery.data, offerings]);
 
-  const offerings = contextsQuery.data?.offerings ?? [];
   const uploadableIds = useMemo(
     () => new Set(contextsQuery.data?.uploadableOfferingIds ?? []),
     [contextsQuery.data]
   );
   const uploadableOfferings = useMemo(
-    () => offerings.filter((o) => uploadableIds.has(o.id)),
-    [offerings, uploadableIds]
+    () => allOfferings.filter((o) => uploadableIds.has(o.id)),
+    [allOfferings, uploadableIds]
   );
 
   const isTechnicalSupportOnly = Boolean(
@@ -394,68 +437,115 @@ export function LearningMaterialsPage() {
         </div>
       )}
 
-      {/* Horizontal Course Selector Strip */}
-      {offerings.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              setCourseOfferingId('');
-              setPage(1);
-            }}
-            className={cn(
-              'inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-medium transition-colors',
-              courseOfferingId === ''
-                ? 'bg-[#0B1F3A] text-white border-[#0B1F3A] dark:bg-[#38BDF8] dark:text-[#0B1120] dark:border-[#38BDF8]'
-                : 'bg-white dark:bg-canvas-surface border-slate-200 dark:border-border text-text-secondary hover:border-slate-300 hover:text-text-primary'
-            )}
-          >
-            <span>All Courses</span>
-            <span
+      {/* Cascading Department & Semester Filters + Course Selector Strip */}
+      {allOfferings.length > 0 && (
+        <div className="space-y-3">
+          {(availableDepts.length > 1 || availableSemesters.length > 1) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {availableDepts.length > 1 && (
+                <SelectInput
+                  aria-label="Filter materials by department"
+                  value={deptFilter}
+                  onChange={(e) => {
+                    setDeptFilter(e.target.value);
+                    setCourseOfferingId('');
+                    setPage(1);
+                  }}
+                  className="w-48 h-8 text-xs"
+                >
+                  <option value="">All Departments</option>
+                  {availableDepts.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.code} — {d.name}
+                    </option>
+                  ))}
+                </SelectInput>
+              )}
+              {availableSemesters.length > 0 && (
+                <SelectInput
+                  aria-label="Filter materials by semester"
+                  value={semFilter}
+                  onChange={(e) => {
+                    setSemFilter(e.target.value);
+                    setCourseOfferingId('');
+                    setPage(1);
+                  }}
+                  className="w-48 h-8 text-xs"
+                >
+                  <option value="">All Semesters</option>
+                  {availableSemesters.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.yearLabel})
+                    </option>
+                  ))}
+                </SelectInput>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setCourseOfferingId('');
+                setPage(1);
+              }}
               className={cn(
-                'rounded-full px-1.5 py-0.5 tabular-nums text-[10px] tabular-nums',
+                'inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-medium transition-colors',
                 courseOfferingId === ''
-                  ? 'bg-white/20 text-white dark:bg-[#0B1120]/15 dark:text-[#0B1120]'
-                  : 'bg-slate-100 dark:bg-canvas-subtle text-text-muted'
+                  ? 'bg-[#0B1F3A] text-white border-[#0B1F3A] dark:bg-[#38BDF8] dark:text-[#0B1120] dark:border-[#38BDF8]'
+                  : 'bg-white dark:bg-canvas-surface border-slate-200 dark:border-border text-text-secondary hover:border-slate-300 hover:text-text-primary'
               )}
             >
-              {courseCounts.total}
-            </span>
-          </button>
-
-          {offerings.map((off) => {
-            const active = courseOfferingId === off.id;
-            const count = courseCounts.map.get(off.id) ?? 0;
-            return (
-              <button
-                key={off.id}
-                type="button"
-                onClick={() => {
-                  setCourseOfferingId(off.id);
-                  setPage(1);
-                }}
+              <span>All Courses</span>
+              <span
                 className={cn(
-                  'inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-medium transition-colors',
-                  active
-                    ? 'bg-[#0B1F3A] text-white border-[#0B1F3A] dark:bg-[#38BDF8] dark:text-[#0B1120] dark:border-[#38BDF8]'
-                    : 'bg-white dark:bg-canvas-surface border-slate-200 dark:border-border text-text-secondary hover:border-slate-300 hover:text-text-primary'
+                  'rounded-full px-1.5 py-0.5 tabular-nums text-[10px] tabular-nums',
+                  courseOfferingId === ''
+                    ? 'bg-white/20 text-white dark:bg-[#0B1120]/15 dark:text-[#0B1120]'
+                    : 'bg-slate-100 dark:bg-canvas-subtle text-text-muted'
                 )}
               >
-                <span className="tabular-nums font-semibold">{off.course.code}</span>
-                <span className="hidden sm:inline opacity-80">· {off.course.title}</span>
-                <span
+                {courseCounts.total}
+              </span>
+            </button>
+
+            {offerings.map((off) => {
+              const active = courseOfferingId === off.id;
+              const count = courseCounts.map.get(off.id) ?? 0;
+              return (
+                <button
+                  key={off.id}
+                  type="button"
+                  onClick={() => {
+                    setCourseOfferingId(off.id);
+                    setPage(1);
+                  }}
                   className={cn(
-                    'rounded-full px-1.5 py-0.5 tabular-nums text-[10px] tabular-nums',
+                    'inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-medium transition-colors',
                     active
-                      ? 'bg-white/20 text-white dark:bg-[#0B1120]/15 dark:text-[#0B1120]'
-                      : 'bg-slate-100 dark:bg-canvas-subtle text-text-muted'
+                      ? 'bg-[#0B1F3A] text-white border-[#0B1F3A] dark:bg-[#38BDF8] dark:text-[#0B1120] dark:border-[#38BDF8]'
+                      : 'bg-white dark:bg-canvas-surface border-slate-200 dark:border-border text-text-secondary hover:border-slate-300 hover:text-text-primary'
                   )}
                 >
-                  {count}
-                </span>
-              </button>
-            );
-          })}
+                  <span className="tabular-nums font-semibold">{off.course.code}</span>
+                  <span className="hidden sm:inline opacity-80">
+                    · {off.course.title} (Sec {off.section})
+                  </span>
+                  <span
+                    className={cn(
+                      'rounded-full px-1.5 py-0.5 tabular-nums text-[10px] tabular-nums',
+                      active
+                        ? 'bg-white/20 text-white dark:bg-[#0B1120]/15 dark:text-[#0B1120]'
+                        : 'bg-slate-100 dark:bg-canvas-subtle text-text-muted'
+                    )}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
