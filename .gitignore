@@ -3,6 +3,10 @@ dist
 .env
 server/.env
 client/.env
+server/.env.test
+server/.test-storage/
+client/test-results/
+client/playwright-report/
 coverage
 *.log
 server/storage/

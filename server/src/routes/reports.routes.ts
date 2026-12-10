@@ -8,7 +8,7 @@ import {
 import { Request, Response, Router } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { buildPaginationMeta, parsePagination, sendSuccess } from '../lib/response.js';
-import { authenticate } from '../middleware/auth.middleware.js';
+import { authenticate, getWorkspaceAuthContext } from '../middleware/auth.middleware.js';
 import { AppError } from '../middleware/error.middleware.js';
 import { resolveCanonicalPermissionCode } from '../rbac/permissions.js';
 import { auditLog } from '../services/audit.service.js';
@@ -30,10 +30,9 @@ function getHodDepartmentIds(auth: AuthContext): Set<string> {
   return ids;
 }
 
-function hasInstituteHod(auth: AuthContext): boolean {
-  return auth.assignments.some(
-    (a) => a.roleCode === RoleCode.HOD && a.scopeType === ScopeType.INSTITUTE
-  );
+function hasInstituteHod(_auth: AuthContext): boolean {
+  // HOD is strictly department-scoped; institute-wide HOD elevation is disallowed.
+  return false;
 }
 
 type ReportScopeMode = 'DEPARTMENT' | 'INSTITUTE' | 'SYSTEM';
@@ -296,7 +295,7 @@ async function buildSystemTechnicalReport() {
  */
 router.get('/administrative', authenticate, async (req: Request, res: Response, next) => {
   try {
-    const auth = req.auth!;
+    const auth = getWorkspaceAuthContext(req.auth!);
     const requestedDeptId =
       typeof req.query.departmentId === 'string' && req.query.departmentId.trim()
         ? req.query.departmentId.trim()
@@ -385,7 +384,7 @@ router.get('/administrative', authenticate, async (req: Request, res: Response, 
  */
 router.get('/administrative/export', authenticate, async (req: Request, res: Response, next) => {
   try {
-    const auth = req.auth!;
+    const auth = getWorkspaceAuthContext(req.auth!);
     const format = typeof req.query.format === 'string' ? req.query.format.toLowerCase() : 'csv';
     if (format !== 'csv') {
       throw new AppError(400, 'INVALID_FORMAT', "Only 'csv' format is supported.");
@@ -544,7 +543,7 @@ router.get('/administrative/export', authenticate, async (req: Request, res: Res
  */
 router.get('/history', authenticate, async (req: Request, res: Response, next) => {
   try {
-    const auth = req.auth!;
+    const auth = getWorkspaceAuthContext(req.auth!);
     const caller = resolveReportCaller(auth);
     const { page, limit, skip } = parsePagination(req);
 

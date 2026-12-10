@@ -22,6 +22,12 @@
 5. **Assessment, Projects & Ph.D. Viva:** Institute assessment configuration, course assessment components (editable before lock), marks entry, lock/approve/finalize, publication, post-publish correction request workflow, project review scheduling & panel grading, first-semester Ph.D. evaluation & comprehensive viva outcomes.
 6. **Administration:** Event-driven notifications, LMS settings, scoped audit log viewer, scoped administrative & assessment report exports.
 
+### Academic eligibility and cohort rules
+
+- Cross-department enrolment is permitted; the permission matrix and schema define no department-based elective restriction or separate approval workflow. An enrolment still requires an active student account, active department and programme that agree with the student profile, and an active course, course department, and semester. No additional programme/semester eligibility rule is encoded in the current schema.
+- Cross-department teaching is permitted only when an active faculty profile has an explicit `FacultyCourseAssignment` row for the exact course offering. The schema has no assignment `isActive` field, so removing that row revokes the assignment. The faculty account and department must be active. Timetable drafts remain restricted to offerings in the draft's department and semester; this does not require the teacher's home department to match.
+- An offering's enrolment cohort freezes when any assessment component is locked (`isLocked = true`) or any mark in the offering reaches `LOCKED`, `APPROVED`, or `PUBLISHED`. New active enrolments, reactivations, and active-state changes are then rejected transactionally. No-op bulk imports and inactive record creation do not change the active cohort. Other offerings remain unaffected.
+
 ## 3. Authoritative Permission Matrix (Mapped 1-to-1 from `LMS-NITT.pdf`)
 
 Legend: `V` View · `C` Create · `E` Edit · `D` Delete/Archive (policy) · `A` Approve/Reject · `P` Publish · `X` Export · `—` Denied by default.

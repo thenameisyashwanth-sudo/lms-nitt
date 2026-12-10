@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { SelectInput } from '@/components/ui/input';
+import { QueryErrorState } from '@/components/ui/query-error-state';
 import { TableSkeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -176,9 +177,23 @@ export function ReportsPage() {
         </div>
       </div>
 
+      {initialMetaQuery.isError && (
+        <QueryErrorState
+          title="Semester lookup data unavailable"
+          error={initialMetaQuery.error}
+          onRetry={() => void initialMetaQuery.refetch()}
+        />
+      )}
+
       {reportQuery.isLoading ? (
         <TableSkeleton rows={5} cols={4} />
-      ) : reportQuery.isError || !report ? (
+      ) : reportQuery.isError ? (
+        <QueryErrorState
+          title="Administrative report unavailable"
+          error={reportQuery.error}
+          onRetry={() => void reportQuery.refetch()}
+        />
+      ) : !report ? (
         <Card className="p-8 flex items-center justify-between gap-4">
           <span className="text-sm text-[#BE123C]">Unable to load administrative report.</span>
           <Button variant="outline" size="sm" onClick={() => reportQuery.refetch()}>
@@ -442,6 +457,11 @@ export function ReportsPage() {
         <CardContent className="p-0">
           {historyQuery.isLoading ? (
             <TableSkeleton rows={3} cols={4} />
+          ) : historyQuery.isError ? (
+            <QueryErrorState
+              error={historyQuery.error}
+              onRetry={() => void historyQuery.refetch()}
+            />
           ) : !historyQuery.data?.data.length ? (
             <div className="p-8 text-center text-xs text-text-muted">
               No administrative report exports recorded yet.

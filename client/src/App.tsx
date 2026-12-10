@@ -1,11 +1,12 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { ErrorBoundary } from '@/components/ui/error-boundary';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { ToastProvider } from '@/context/ToastContext';
 import { canAccessAcademics } from '@/lib/utils';
+import { confirmNavigationIfDirty } from '@/lib/unsavedGuard';
 const AcademicDataPage = React.lazy(() => import('@/pages/AcademicDataPage').then(module => ({ default: module.AcademicDataPage })));
 const AdminUsersPage = React.lazy(() => import('@/pages/AdminUsersPage').then(module => ({ default: module.AdminUsersPage })));
 const AssessmentsPage = React.lazy(() => import('@/pages/AssessmentsPage').then(module => ({ default: module.AssessmentsPage })));
@@ -26,6 +27,54 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+let currentBrowserHistoryIndex: number | null =
+  typeof window !== 'undefined' && typeof window.history.state?.idx === 'number'
+    ? window.history.state.idx
+    : null;
+let ignoreNextBrowserPop = false;
+
+if (typeof window !== 'undefined') {
+  window.addEventListener(
+    'popstate',
+    (event) => {
+      const nextIndex = typeof event.state?.idx === 'number' ? event.state.idx : null;
+      if (ignoreNextBrowserPop) {
+        ignoreNextBrowserPop = false;
+        currentBrowserHistoryIndex = nextIndex;
+        return;
+      }
+
+      const delta =
+        currentBrowserHistoryIndex !== null && nextIndex !== null
+          ? nextIndex - currentBrowserHistoryIndex
+          : currentBrowserHistoryIndex === null && nextIndex !== null
+            ? 1
+            : -1;
+
+      if (!confirmNavigationIfDirty()) {
+        event.stopImmediatePropagation();
+        ignoreNextBrowserPop = true;
+        window.history.go(-delta);
+        return;
+      }
+
+      currentBrowserHistoryIndex = nextIndex;
+    },
+    true
+  );
+}
+
+function BrowserNavigationGuard() {
+  const location = useLocation();
+
+  useEffect(() => {
+    currentBrowserHistoryIndex =
+      typeof window.history.state?.idx === 'number' ? window.history.state.idx : null;
+  }, [location.key]);
+
+  return null;
+}
 
 function ProtectedRoute({
   children,
@@ -85,6 +134,7 @@ export function App() {
         <ToastProvider>
           <AuthProvider>
             <BrowserRouter>
+              <BrowserNavigationGuard />
               <React.Suspense fallback={<p role="status" className="p-6">Loading page...</p>}>
                 <Routes>
                   <Route

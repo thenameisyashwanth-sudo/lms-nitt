@@ -1,4 +1,10 @@
 import { defineConfig } from 'vitest/config';
+import dotenv from 'dotenv';
+
+const testEnv = dotenv.config({ path: '.env.test', override: true });
+if (testEnv.error) {
+  throw new Error('Database tests require server/.env.test copied from server/.env.test.example.');
+}
 
 export default defineConfig({
   test: {
@@ -7,5 +13,6 @@ export default defineConfig({
     include: ['tests/**/*.test.ts'],
     testTimeout: 30000,
     hookTimeout: 30000,
+    setupFiles: ['./tests/testDatabaseGuard.ts'],
   },
 });

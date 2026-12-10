@@ -17,6 +17,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/ca
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input, SelectInput } from '@/components/ui/input';
+import { QueryErrorState } from '@/components/ui/query-error-state';
 import { TableSkeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -53,21 +54,12 @@ const OUTCOME_BADGE: Record<PhdEvaluationOutcome, 'default' | 'success' | 'warni
 };
 
 export function ProjectsPhdPage() {
-  const { user, activeAssignment, assignments } = useAuth();
+  const { user, activeAssignment } = useAuth();
   const { toast } = useToast();
   const qc = useQueryClient();
 
-  const activeRole = activeAssignment?.roleCode;
-  const isAdminOnly = activeRole
-    ? activeRole === 'ADMIN'
-    : assignments.some((a) => a.roleCode === 'ADMIN') &&
-      !assignments.some((a) =>
-        ['STUDENT', 'FACULTY', 'HOD', 'DEAN_ACADEMICS'].includes(a.roleCode)
-      );
-  const isStudentOnly = activeRole
-    ? activeRole === 'STUDENT'
-    : assignments.some((a) => a.roleCode === 'STUDENT') &&
-      !assignments.some((a) => ['FACULTY', 'HOD', 'DEAN_ACADEMICS'].includes(a.roleCode));
+  const isAdminOnly = activeAssignment?.roleCode === 'ADMIN';
+  const isStudentOnly = activeAssignment?.roleCode === 'STUDENT';
   const isPhdScholar = isStudentOnly && user?.programme?.level === 'PHD';
 
   const [tab, setTab] = useState<PageTab>(isPhdScholar ? 'phd' : 'projects');
@@ -435,12 +427,10 @@ export function ProjectsPhdPage() {
           {projectsQuery.isLoading ? (
             <TableSkeleton rows={4} cols={3} />
           ) : projectsQuery.isError ? (
-            <Card className="flex items-center justify-between gap-3 p-5">
-              <p className="text-sm text-[#BE123C]">Unable to load projects. Please retry.</p>
-              <Button variant="outline" size="sm" onClick={() => projectsQuery.refetch()}>
-                Retry
-              </Button>
-            </Card>
+            <QueryErrorState
+              error={projectsQuery.error}
+              onRetry={() => void projectsQuery.refetch()}
+            />
           ) : projects.length === 0 ? (
             <Card className="p-10 text-center text-sm text-text-muted">
               No student projects assigned in your scope yet.
@@ -595,12 +585,10 @@ export function ProjectsPhdPage() {
           {phdQuery.isLoading ? (
             <TableSkeleton rows={3} cols={3} />
           ) : phdQuery.isError ? (
-            <Card className="flex items-center justify-between gap-3 p-5">
-              <p className="text-sm text-[#BE123C]">Unable to load Ph.D. scholar records.</p>
-              <Button variant="outline" size="sm" onClick={() => phdQuery.refetch()}>
-                Retry
-              </Button>
-            </Card>
+            <QueryErrorState
+              error={phdQuery.error}
+              onRetry={() => void phdQuery.refetch()}
+            />
           ) : scholars.length === 0 ? (
             <Card className="p-10 text-center text-sm text-text-muted">
               No Ph.D. scholar records found in your scope.
@@ -777,17 +765,32 @@ export function ProjectsPhdPage() {
             className="space-y-3.5"
           >
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Project Title</label>
+              <label htmlFor="project-title" className="text-xs font-semibold">Project Title</label>
               <Input
+                id="project-title"
                 required
                 value={projTitle}
                 onChange={(e) => setProjTitle(e.target.value)}
                 placeholder="e.g., Scalable Query Optimizer"
               />
             </div>
+            {projMetaQuery.isError ? (
+              <QueryErrorState
+                title="Project lookups unavailable"
+                error={projMetaQuery.error}
+                onRetry={() => void projMetaQuery.refetch()}
+              />
+            ) : projMetaQuery.isLoading ? (
+              <p role="status" className="text-xs text-text-secondary">Loading students and supervisors…</p>
+            ) : !projMetaQuery.data?.students.length || !projMetaQuery.data?.faculty.length ? (
+              <p role="status" className="text-xs text-text-secondary">
+                {projMetaQuery.data?.students.length ? 'No faculty supervisors are available.' : 'No students are available.'}
+              </p>
+            ) : null}
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Student</label>
+              <label htmlFor="project-student" className="text-xs font-semibold">Student</label>
               <SelectInput
+                id="project-student"
                 required
                 value={projStudentId}
                 onChange={(e) => setProjStudentId(e.target.value)}
@@ -801,8 +804,9 @@ export function ProjectsPhdPage() {
               </SelectInput>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Supervisor</label>
+              <label htmlFor="project-supervisor" className="text-xs font-semibold">Supervisor</label>
               <SelectInput
+                id="project-supervisor"
                 required
                 value={projSupervisorId}
                 onChange={(e) => setProjSupervisorId(e.target.value)}
@@ -816,8 +820,9 @@ export function ProjectsPhdPage() {
               </SelectInput>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Academic Term</label>
+              <label htmlFor="project-term" className="text-xs font-semibold">Academic Term</label>
               <Input
+                id="project-term"
                 required
                 value={projTerm}
                 onChange={(e) => setProjTerm(e.target.value)}
@@ -855,7 +860,13 @@ export function ProjectsPhdPage() {
               </Button>
               <Button
                 type="submit"
-                disabled={createProjectMutation.isPending}
+                disabled={
+                  createProjectMutation.isPending ||
+                  projMetaQuery.isLoading ||
+                  projMetaQuery.isError ||
+                  !projMetaQuery.data?.students.length ||
+                  !projMetaQuery.data?.faculty.length
+                }
                 className="bg-[#0B1F3A] text-white"
               >
                 Register Project
@@ -1062,8 +1073,9 @@ export function ProjectsPhdPage() {
               </div>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Scheduled Date &amp; Time</label>
+              <label htmlFor="project-review-scheduled-at" className="text-xs font-semibold">Scheduled Date &amp; Time</label>
               <Input
+                id="project-review-scheduled-at"
                 type="datetime-local"
                 required
                 value={schedDate}
@@ -1071,8 +1083,9 @@ export function ProjectsPhdPage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Venue</label>
+              <label htmlFor="project-review-venue" className="text-xs font-semibold">Venue</label>
               <Input
+                id="project-review-venue"
                 required
                 value={schedVenue}
                 onChange={(e) => setSchedVenue(e.target.value)}
@@ -1143,8 +1156,9 @@ export function ProjectsPhdPage() {
               </div>
 
               <div className="space-y-1">
-                <label className="font-semibold text-text-secondary">Marks (out of 100)</label>
+                <label htmlFor="project-review-marks" className="font-semibold text-text-secondary">Marks (out of 100)</label>
                 <Input
+                  id="project-review-marks"
                   type="number"
                   step="0.5"
                   min="0"
@@ -1157,8 +1171,9 @@ export function ProjectsPhdPage() {
               </div>
 
               <div className="space-y-1">
-                <label className="font-semibold text-text-secondary">Panel Remarks</label>
+                <label htmlFor="project-review-remarks" className="font-semibold text-text-secondary">Panel Remarks</label>
                 <textarea
+                  id="project-review-remarks"
                   rows={4}
                   required
                   value={gradeRemarks}
@@ -1238,8 +1253,9 @@ export function ProjectsPhdPage() {
               </div>
 
               <div className="space-y-1">
-                <label className="font-semibold text-text-secondary">Evaluation Outcome</label>
+                <label htmlFor="phd-evaluation-outcome" className="font-semibold text-text-secondary">Evaluation Outcome</label>
                 <SelectInput
+                  id="phd-evaluation-outcome"
                   value={evalOutcome}
                   onChange={(e) => setEvalOutcome(e.target.value as PhdEvaluationOutcome)}
                 >
@@ -1251,8 +1267,9 @@ export function ProjectsPhdPage() {
               </div>
 
               <div className="space-y-1">
-                <label className="font-semibold text-text-secondary">Evaluation Date</label>
+                <label htmlFor="phd-evaluation-date" className="font-semibold text-text-secondary">Evaluation Date</label>
                 <Input
+                  id="phd-evaluation-date"
                   type="date"
                   value={evalDate}
                   onChange={(e) => setEvalDate(e.target.value)}
@@ -1260,8 +1277,9 @@ export function ProjectsPhdPage() {
               </div>
 
               <div className="space-y-1">
-                <label className="font-semibold text-text-secondary">Committee Remarks</label>
+                <label htmlFor="phd-evaluation-remarks" className="font-semibold text-text-secondary">Committee Remarks</label>
                 <textarea
+                  id="phd-evaluation-remarks"
                   rows={4}
                   value={evalRemarks}
                   onChange={(e) => setEvalRemarks(e.target.value)}

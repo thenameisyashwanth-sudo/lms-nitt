@@ -27,6 +27,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { confirmNavigationIfDirty } from '@/lib/unsavedGuard';
 import { BrandCrest } from '@/components/ui/brand-crest';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/context/AuthContext';
@@ -229,20 +230,50 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           mobileOpen ? 'w-[248px] translate-x-0' : '-translate-x-full lg:translate-x-0'
         )}
       >
-        <div className={cn('relative flex shrink-0 items-center border-t-2 border-t-[#b29559] bg-[#0B1F3A]', collapsed ? 'justify-center py-3.5' : 'px-4 py-3.5')}>
+        <div className={cn(
+          'relative flex shrink-0 items-center border-t-2 border-t-[#b29559] bg-[#0B1F3A]',
+          collapsed ? 'justify-center py-3.5' : 'px-4 py-3.5'
+        )}>
           <Link
             to="/"
-            onClick={() => setMobileOpen(false)}
+            onClick={(event) => {
+              if (
+                event.button === 0 &&
+                !event.metaKey &&
+                !event.ctrlKey &&
+                !event.shiftKey &&
+                !event.altKey &&
+                location.pathname !== '/' &&
+                !confirmNavigationIfDirty()
+              ) {
+                event.preventDefault();
+                return;
+              }
+              setMobileOpen(false);
+            }}
             aria-label="National Institute of Technology, Tiruchirappalli dashboard"
-            className={cn('flex items-center rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200', collapsed ? 'justify-center' : 'gap-3')}
+            className={cn(
+              'flex items-center rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200',
+              collapsed ? 'justify-center' : 'gap-3'
+            )}
           >
-            <BrandCrest className={collapsed ? 'h-9 w-9' : 'h-10 w-10 shrink-0'} />
+            <BrandCrest
+              className={cn(
+                'rounded-full bg-white p-0.5',
+                collapsed ? 'h-9 w-9' : 'h-10 w-10 shrink-0'
+              )}
+              imgClassName="rounded-full object-contain"
+              iconClassName="text-amber-400"
+            />
             {!collapsed && <span>
-              <span className="block font-sans text-[14px] font-semibold leading-snug whitespace-nowrap text-white">National Institute<br />of Technology</span>
-              <span className="mt-1 block text-[10px] font-semibold uppercase tracking-[0.14em] text-[#e1c693]">Tiruchirappalli</span>
+              <span className="block font-sans text-[14px] font-semibold leading-snug whitespace-nowrap text-white">
+                National Institute<br />of Technology
+              </span>
+              <span className="mt-1 block text-[10px] font-semibold uppercase tracking-[0.14em] text-[#e1c693]">
+                Tiruchirappalli
+              </span>
             </span>}
           </Link>
-
         </div>
 
         {/* Navigation Links */}
@@ -255,7 +286,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.to}
                 to={item.to}
-                onClick={() => setMobileOpen(false)}
+                onClick={(e) => {
+                  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  if (item.to !== location.pathname && !confirmNavigationIfDirty()) {
+                    e.preventDefault();
+                    return;
+                  }
+                  setMobileOpen(false);
+                }}
                 aria-current={active ? 'page' : undefined}
                 aria-label={collapsed ? item.label : undefined}
                 title={collapsed ? item.label : undefined}
@@ -373,8 +411,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {activeAssignment && (
               <div className="relative">
                 <button
-                  aria-expanded={roleMenuOpen}
+                  type="button"
                   aria-label={`Switch appointment: ${formatRolePill(activeAssignment)}`}
+                  aria-expanded={roleMenuOpen}
                   onClick={() => {
                     setRoleMenuOpen((o) => !o);
                     setNotifOpen(false);
@@ -393,7 +432,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     />
                     <div className="fixed inset-x-3 top-14 sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 mt-1.5 sm:w-80 max-h-[60dvh] overflow-y-auto z-40 rounded-md border border-border bg-canvas-surface p-2 shadow-lg">
                       <div className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-text-muted">
-                        Your appointments
+                        Your appointments ({assignments.length})
+                      </div>
+                      <div className="px-2 pb-1.5 text-[11px] text-text-secondary">
+                        Select the active workspace role. Account permissions remain enforced by the API.
                       </div>
                       <div className="space-y-1">
                         {assignments.map((a) => {

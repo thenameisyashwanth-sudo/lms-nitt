@@ -47,6 +47,7 @@ export interface AuthContext {
     } | null;
   };
   assignments: ActiveRoleAssignment[];
+  activeAssignmentId?: string;
   delegations: ActiveDelegation[];
   permissionSet: Set<string>;
 }

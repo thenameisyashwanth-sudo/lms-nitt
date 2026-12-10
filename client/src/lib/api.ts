@@ -3,6 +3,7 @@ import { ApiEnvelope, AuthPayload, PaginationMeta } from '@/types/lms';
 const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
 
 let accessTokenStore: string | null = null;
+let activeRoleAssignmentIdStore: string | null = null;
 let refreshPromise: Promise<AuthPayload | null> | null = null;
 let authEpoch = 0;
 
@@ -26,6 +27,10 @@ export function setAccessToken(token: string | null) {
 
 export function getAccessToken(): string | null {
   return accessTokenStore;
+}
+
+export function setActiveRoleAssignmentId(id: string | null): void {
+  activeRoleAssignmentIdStore = id;
 }
 
 export class ApiClientError extends Error {
@@ -104,6 +109,9 @@ export async function apiRequest<T>(
   if (accessTokenStore) {
     headers.set('Authorization', `Bearer ${accessTokenStore}`);
   }
+  if (activeRoleAssignmentIdStore) {
+    headers.set('X-Active-Role-Assignment', activeRoleAssignmentIdStore);
+  }
 
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
@@ -159,6 +167,9 @@ export async function downloadAuthorizedFile(
   const headers = new Headers();
   if (accessTokenStore) {
     headers.set('Authorization', `Bearer ${accessTokenStore}`);
+  }
+  if (activeRoleAssignmentIdStore) {
+    headers.set('X-Active-Role-Assignment', activeRoleAssignmentIdStore);
   }
 
   const res = await fetch(`${API_BASE}${path}`, {

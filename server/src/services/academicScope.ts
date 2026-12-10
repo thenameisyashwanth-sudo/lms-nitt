@@ -23,7 +23,7 @@ function addPermDepts(auth: AuthContext, perm: string, target: Set<string>): boo
 export async function resolveAcademicScope(auth: AuthContext): Promise<AcademicScopeResult> {
   const governedDepts = new Set<string>();
   let instGov = auth.assignments.some(a => a.scopeType === ScopeType.INSTITUTE &&
-    (a.roleCode === RoleCode.ADMIN || a.roleCode === RoleCode.DEAN_ACADEMICS || a.roleCode === RoleCode.HOD));
+    (a.roleCode === RoleCode.ADMIN || a.roleCode === RoleCode.DEAN_ACADEMICS));
 
   for (const perm of [
     'department:create',

@@ -270,4 +270,17 @@ describe('LMS-NITT Phase 5 — Module 5B: Project Reviews & Ph.D. Evaluations', 
       .send({ outcome: 'PASS', isPublished: true });
     expect(phdWriteRes.status).toBe(403);
   });
+
+  it('6. H6: Rejects publishing a Ph.D. evaluation with PENDING outcome', async () => {
+    const pendingPub = await request(app)
+      .put(`/api/v1/phd/scholars/${phd1StudentId}/evaluations/FIRST_SEMESTER`)
+      .set('Authorization', `Bearer ${dean.token}`)
+      .send({
+        outcome: 'PENDING',
+        remarks: 'Attempt to publish PENDING',
+        isPublished: true,
+      });
+    expect(pendingPub.status).toBe(400);
+    expect(pendingPub.body.error.code).toBe('INVALID_EVALUATION_PUBLICATION');
+  });
 });

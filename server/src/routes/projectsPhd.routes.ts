@@ -81,10 +81,9 @@ function getHodDepartmentIds(auth: AuthContext): Set<string> {
   return ids;
 }
 
-function hasInstituteHod(auth: AuthContext): boolean {
-  return auth.assignments.some(
-    (a) => a.roleCode === RoleCode.HOD && a.scopeType === ScopeType.INSTITUTE
-  );
+function hasInstituteHod(_auth: AuthContext): boolean {
+  // HOD is strictly department-scoped; institute-wide HOD elevation is disallowed.
+  return false;
 }
 
 function isDeptHodFor(auth: AuthContext, departmentId: string): boolean {
@@ -1148,6 +1147,14 @@ phdRouter.put(
           403,
           'FORBIDDEN',
           'Only assigned Ph.D. doctoral committee members or Dean (Academics) may record Ph.D. evaluation outcomes.'
+        );
+      }
+
+      if (input.isPublished && input.outcome === 'PENDING') {
+        throw new AppError(
+          400,
+          'INVALID_EVALUATION_PUBLICATION',
+          'Cannot publish a Ph.D. evaluation while the outcome is PENDING.'
         );
       }
 

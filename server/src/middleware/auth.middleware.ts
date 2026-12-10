@@ -6,6 +6,7 @@ import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
 import { sendError } from '../lib/response.js';
 import { ActiveDelegation, ActiveRoleAssignment, AuthContext, AuthMatch } from '../types/express.d.js';
+import { isRoleScopeCombinationAllowed } from '../services/roleScope.js';
 
 export interface AccessTokenPayload {
   sub: string;
@@ -105,15 +106,23 @@ export async function loadAuthContext(userId: string): Promise<AuthContext | nul
     return null;
   }
 
-  const assignments: ActiveRoleAssignment[] = user.roleAssignments.map((a) => ({
-    id: a.id,
-    roleId: a.roleId,
-    roleCode: a.role.code,
-    roleName: a.role.name,
-    scopeType: a.scopeType,
-    scopeId: a.scopeId,
-    permissions: a.role.permissions.map((rp) => rp.permission.code),
-  }));
+  const assignments: ActiveRoleAssignment[] = user.roleAssignments
+    .map((a) => ({
+      id: a.id,
+      roleId: a.roleId,
+      roleCode: a.role.code,
+      roleName: a.role.name,
+      scopeType: a.scopeType,
+      scopeId: a.scopeId,
+      permissions: a.role.permissions.map((rp) => rp.permission.code),
+    }))
+    .filter((assignment) =>
+      isRoleScopeCombinationAllowed(
+        assignment.roleCode,
+        assignment.scopeType,
+        assignment.scopeId
+      )
+    );
 
   const delegations: ActiveDelegation[] = user.delegationsReceived.map(d => ({
     ...d, permissionCode: resolveCanonicalPermissionCode(d.permissionCode),
@@ -196,11 +205,34 @@ export async function authenticate(
       return;
     }
 
+    const activeAssignmentId = req.get('x-active-role-assignment');
+    if (activeAssignmentId) {
+      if (!authContext.assignments.some((assignment) => assignment.id === activeAssignmentId)) {
+        sendError(
+          res,
+          400,
+          'INVALID_ACTIVE_ROLE_ASSIGNMENT',
+          'The selected workspace role is not an active assignment for this account.'
+        );
+        return;
+      }
+      authContext.activeAssignmentId = activeAssignmentId;
+    }
+
     req.auth = authContext;
     next();
   } catch (err) {
     next(err);
   }
+}
+
+export function getWorkspaceAuthContext(auth: AuthContext): AuthContext {
+  if (!auth.activeAssignmentId) return auth;
+  const activeAssignment = auth.assignments.find(
+    (assignment) => assignment.id === auth.activeAssignmentId
+  );
+  // Keep the permission union intact; this only selects role-derived workspace context.
+  return activeAssignment ? { ...auth, assignments: [activeAssignment] } : auth;
 }
 
 function scopeMatches(
@@ -211,6 +243,11 @@ function scopeMatches(
   // Institute-wide scope grants access across all lower scopes
   if (holderScopeType === ScopeType.INSTITUTE) {
     return true;
+  }
+
+  // Non-institute scopes without a concrete target scopeId must never grant access
+  if (!holderScopeId) {
+    return false;
   }
 
   // Exact scope match (e.g. DEPARTMENT + deptId, COURSE_OFFERING + offeringId, PHD_COMMITTEE + studentId)
@@ -240,6 +277,15 @@ export function findAuthorizationMatch(
 ): AuthMatch | null {
   // 1. Check active scoped role assignments
   for (const assignment of auth.assignments) {
+    if (
+      !isRoleScopeCombinationAllowed(
+        assignment.roleCode,
+        assignment.scopeType,
+        assignment.scopeId
+      )
+    ) {
+      continue;
+    }
     if (!assignment.permissions.includes(permissionCode)) {
       continue;
     }

@@ -6,9 +6,18 @@ import { z } from 'zod';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Load server/.env first, then root .env as fallback
-dotenv.config({ path: path.resolve(__dirname, '../../.env') });
-dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
+if (process.env.NODE_ENV === 'test') {
+  const testEnv = dotenv.config({
+    path: path.resolve(__dirname, '../../.env.test'),
+    override: true,
+  });
+  if (testEnv.error) {
+    throw new Error('NODE_ENV=test requires a dedicated server/.env.test configuration.');
+  }
+} else {
+  dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+  dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
+}
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -52,6 +61,19 @@ if (Boolean(config.SMTP_USER) !== Boolean(config.SMTP_PASSWORD)) {
 }
 if (config.SMTP_HOST && !config.SMTP_FROM) {
   throw new Error('SMTP_FROM is required when SMTP_HOST is configured.');
+}
+if (config.NODE_ENV === 'test') {
+  const testDatabase = new URL(config.DATABASE_URL);
+  if (
+    process.env.LMS_TEST_DATABASE_DISPOSABLE !== 'true' ||
+    testDatabase.hostname !== '127.0.0.1' ||
+    testDatabase.port !== '55432' ||
+    testDatabase.pathname !== '/lms_nitt_test'
+  ) {
+    throw new Error(
+      'Test mode requires LMS_TEST_DATABASE_DISPOSABLE=true and the dedicated loopback lms_nitt_test database on port 55432.'
+    );
+  }
 }
 if (config.NODE_ENV === 'production') {
   const secrets = [config.JWT_ACCESS_SECRET, config.JWT_REFRESH_SECRET];
