@@ -10,6 +10,7 @@ import { prisma } from '../lib/prisma.js';
 import { buildPaginationMeta, parsePagination, sendSuccess } from '../lib/response.js';
 import { authenticate } from '../middleware/auth.middleware.js';
 import { AppError } from '../middleware/error.middleware.js';
+import { resolveCanonicalPermissionCode } from '../rbac/permissions.js';
 import { auditLog } from '../services/audit.service.js';
 import { AuthContext } from '../types/express.d.js';
 
@@ -35,20 +36,41 @@ function hasInstituteHod(auth: AuthContext): boolean {
   );
 }
 
-
-
 type ReportScopeMode = 'DEPARTMENT' | 'INSTITUTE' | 'SYSTEM';
 
 function resolveReportCaller(auth: AuthContext, requestedDeptId?: string): {
   mode: ReportScopeMode;
   departmentIds: string[] | null;
 } {
-  const isDean = hasRole(auth, RoleCode.DEAN_ACADEMICS);
-  const isAdmin = hasRole(auth, RoleCode.ADMIN);
+  const isDean = auth.assignments.some(
+    (a) => a.roleCode === RoleCode.DEAN_ACADEMICS && a.scopeType === ScopeType.INSTITUTE
+  );
+  const isAdmin = auth.assignments.some(
+    (a) => a.roleCode === RoleCode.ADMIN && a.scopeType === ScopeType.INSTITUTE
+  );
   const instHod = hasInstituteHod(auth);
   const hodDepts = getHodDepartmentIds(auth);
 
-  if (!isDean && !isAdmin && !instHod && hodDepts.size === 0) {
+  const reportDelegations = auth.delegations.filter(
+    (d) => resolveCanonicalPermissionCode(d.permissionCode) === 'report:export_admin'
+  );
+  const hasInstReportDelegation = reportDelegations.some(
+    (d) => d.scopeType === ScopeType.INSTITUTE
+  );
+  const delegatedDeptIds = new Set(
+    reportDelegations
+      .filter((d) => d.scopeType === ScopeType.DEPARTMENT && d.scopeId)
+      .map((d) => d.scopeId!)
+  );
+
+  if (
+    !isDean &&
+    !isAdmin &&
+    !instHod &&
+    hodDepts.size === 0 &&
+    !hasInstReportDelegation &&
+    delegatedDeptIds.size === 0
+  ) {
     throw new AppError(
       403,
       'FORBIDDEN',
@@ -56,16 +78,17 @@ function resolveReportCaller(auth: AuthContext, requestedDeptId?: string): {
     );
   }
 
-  if (isDean) {
+  if (isDean || hasInstReportDelegation) {
     return {
       mode: 'INSTITUTE',
       departmentIds: requestedDeptId ? [requestedDeptId] : null,
     };
   }
 
-  if (instHod || hodDepts.size > 0) {
-    const allowedDepts = Array.from(hodDepts);
-    if (requestedDeptId && !instHod && !hodDepts.has(requestedDeptId)) {
+  const combinedDeptIds = new Set([...hodDepts, ...delegatedDeptIds]);
+  if (instHod || combinedDeptIds.size > 0) {
+    const allowedDepts = Array.from(combinedDeptIds);
+    if (requestedDeptId && !instHod && !combinedDeptIds.has(requestedDeptId)) {
       throw new AppError(
         403,
         'FORBIDDEN',
@@ -90,11 +113,18 @@ function resolveReportCaller(auth: AuthContext, requestedDeptId?: string): {
 
 async function buildDepartmentOrInstituteReport(
   departmentIds: string[] | null,
-  semesterId?: string
+  semesterId?: string,
+  semRange?: { startDate: Date; endDate: Date }
 ) {
   const scope = departmentIds === null ? Prisma.sql`is_active`
     : departmentIds.length ? Prisma.sql`id IN (${Prisma.join(departmentIds)})` : Prisma.sql`FALSE`;
   const term = semesterId ? Prisma.sql`AND semester_id = ${semesterId}` : Prisma.empty;
+  const projTerm = semRange
+    ? Prisma.sql`AND r.scheduled_at >= ${semRange.startDate} AND r.scheduled_at <= ${semRange.endDate}`
+    : Prisma.empty;
+  const phdTerm = semRange
+    ? Prisma.sql`AND COALESCE(e.evaluation_date, e.updated_at) >= ${semRange.startDate} AND COALESCE(e.evaluation_date, e.updated_at) <= ${semRange.endDate}`
+    : Prisma.empty;
   const rows = await prisma.$queryRaw<Array<{
     departmentId: string; departmentCode: string; departmentName: string;
     coursesCount: number;
@@ -135,9 +165,9 @@ async function buildDepartmentOrInstituteReport(
       (SELECT count(*)::int FROM selected_marks m WHERE m.department_id = d.id AND m.status = 'PUBLISHED') AS "publishedMarks",
       (SELECT count(*)::int FROM selected_marks m WHERE m.department_id = d.id) AS "totalMarks",
       (SELECT count(*)::int FROM mark_correction_requests r JOIN selected_marks m ON m.id = r.student_mark_id WHERE m.department_id = d.id AND r.status IN ('REQUESTED','HOD_REVIEWED')) AS "pendingCorrections",
-      (SELECT count(*)::int FROM project_reviews r JOIN projects p ON p.id = r.project_id JOIN student_profiles s ON s.id = p.student_id WHERE s.department_id = d.id) AS "projectReviewsCount",
+      (SELECT count(*)::int FROM project_reviews r JOIN projects p ON p.id = r.project_id JOIN student_profiles s ON s.id = p.student_id WHERE s.department_id = d.id ${projTerm}) AS "projectReviewsCount",
       (SELECT count(*)::int FROM student_profiles s JOIN programmes p ON p.id = s.programme_id WHERE s.department_id = d.id AND p.level = 'PHD') AS "phdScholarsCount",
-      (SELECT count(*)::int FROM phd_evaluations e JOIN student_profiles s ON s.id = e.student_id WHERE s.department_id = d.id AND e.is_published) AS "phdEvaluationsPublished"
+      (SELECT count(*)::int FROM phd_evaluations e JOIN student_profiles s ON s.id = e.student_id WHERE s.department_id = d.id AND e.is_published ${phdTerm}) AS "phdEvaluationsPublished"
     FROM selected_departments d ORDER BY d.code
   `;
 
@@ -280,17 +310,25 @@ router.get('/administrative', authenticate, async (req: Request, res: Response, 
 
     const caller = resolveReportCaller(auth, requestedDeptId);
 
-    const semesters = await prisma.semester.findMany({
+    const semestersRaw = await prisma.semester.findMany({
       orderBy: [{ startDate: 'desc' }],
       select: {
         id: true,
         name: true,
         isActive: true,
+        startDate: true,
+        endDate: true,
         academicYear: { select: { id: true, label: true } },
       },
     });
+    const semesters = semestersRaw.map(({ id, name, isActive, academicYear }) => ({
+      id,
+      name,
+      isActive,
+      academicYear,
+    }));
 
-    if (requestedSemesterId && !semesters.some((s) => s.id === requestedSemesterId)) {
+    if (requestedSemesterId && !semestersRaw.some((s) => s.id === requestedSemesterId)) {
       throw new AppError(404, 'SEMESTER_NOT_FOUND', 'Requested semester was not found.');
     }
 
@@ -306,18 +344,31 @@ router.get('/administrative', authenticate, async (req: Request, res: Response, 
       return;
     }
 
-    const acadReport = await buildDepartmentOrInstituteReport(
-      caller.departmentIds,
-      requestedSemesterId
-    );
     const selectedSem = requestedSemesterId
-      ? semesters.find((s) => s.id === requestedSemesterId) ?? null
+      ? semestersRaw.find((s) => s.id === requestedSemesterId) ?? null
       : null;
+
+    const [acadReport, departments] = await Promise.all([
+      buildDepartmentOrInstituteReport(
+        caller.departmentIds,
+        requestedSemesterId,
+        selectedSem ? { startDate: selectedSem.startDate, endDate: selectedSem.endDate } : undefined
+      ),
+      caller.mode === 'INSTITUTE'
+        ? prisma.department.findMany({
+            where: { isActive: true },
+            orderBy: { code: 'asc' },
+            select: { id: true, code: true, name: true },
+          })
+        : Promise.resolve([]),
+    ]);
 
     sendSuccess(res, {
       scopeMode: caller.mode,
       generatedAt: new Date().toISOString(),
       semesters,
+      departments,
+      selectedDepartmentId: requestedDeptId ?? null,
       selectedSemesterId: requestedSemesterId ?? null,
       selectedSemesterLabel: selectedSem
         ? `${selectedSem.name} (${selectedSem.academicYear.label})`
@@ -393,7 +444,8 @@ router.get('/administrative/export', authenticate, async (req: Request, res: Res
     } else {
       const acad = await buildDepartmentOrInstituteReport(
         caller.departmentIds,
-        requestedSemesterId
+        requestedSemesterId,
+        selectedSem ? { startDate: selectedSem.startDate, endDate: selectedSem.endDate } : undefined
       );
       const semLabel = selectedSem
         ? `${selectedSem.name} (${selectedSem.academicYear.label})`

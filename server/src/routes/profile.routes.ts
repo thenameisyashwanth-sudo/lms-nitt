@@ -1,18 +1,41 @@
-import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { env } from '../config/env.js';
 import { sendPasswordCode } from '../services/passwordEmail.js';
 import bcrypt from 'bcrypt';
 import { AuditScope } from '@prisma/client';
 import { Request, Response, Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { sendSuccess } from '../lib/response.js';
 import { authenticate, authorize, authorizeAny } from '../middleware/auth.middleware.js';
 import { AppError } from '../middleware/error.middleware.js';
 import { auditLog } from '../services/audit.service.js';
-import { buildEnrichedAuthResponse } from './auth.routes.js';
+import {
+  buildEnrichedAuthResponse,
+  setRefreshCookie,
+  signAccessToken,
+  signRefreshToken,
+  tokenHash,
+} from './auth.routes.js';
 
 const router = Router();
+
+const passwordOtpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: env.NODE_ENV === 'test' ? 1000 : 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    data: null,
+    meta: null,
+    error: {
+      code: 'RATE_LIMITED',
+      message: 'Too many verification attempts. Please wait 15 minutes and try again.',
+    },
+  },
+});
 
 const updateProfileSchema = z.object({
   fullName: z.string().min(2).max(120).optional(),
@@ -131,7 +154,7 @@ function codeDigest(user: { id: string; email: string; passwordHash: string }, c
     .update(JSON.stringify(['password-change', user.id, user.email, user.passwordHash, code])).digest('hex');
 }
 
-router.post('/change-password/code', authenticate, authorize('profile:view_own'), async (req, res, next) => {
+router.post('/change-password/code', authenticate, authorize('profile:view_own'), passwordOtpLimiter, async (req, res, next) => {
   try {
     const { currentPassword } = z.object({ currentPassword: z.string().min(1).max(128) }).parse(req.body);
     const user = await prisma.user.findUniqueOrThrow({ where: { id: req.auth!.user.id } });
@@ -153,7 +176,9 @@ router.post('/change-password/code', authenticate, authorize('profile:view_own')
       await prisma.$executeRaw`DELETE FROM password_change_codes WHERE user_id = ${user.id} AND digest = ${digest}`;
       throw error;
     }
-    sendSuccess(res, { sent: true });
+    const devConsoleHint =
+      !process.env.SMTP_HOST && ['development', 'test'].includes(env.NODE_ENV);
+    sendSuccess(res, { sent: true, devConsoleHint });
   } catch (err) { next(err); }
 });
 
@@ -167,6 +192,7 @@ router.post(
   '/change-password',
   authenticate,
   authorize('profile:view_own'),
+  passwordOtpLimiter,
   async (req: Request, res: Response, next) => {
     try {
       const input = changePasswordSchema.parse(req.body);
@@ -201,16 +227,30 @@ router.post(
         const rows = await tx.$queryRaw<{ digest: string }[]>`
           UPDATE password_change_codes SET attempts = attempts + 1 WHERE user_id = ${user.id}
           AND attempts < 5 AND expires_at > CURRENT_TIMESTAMP RETURNING digest`;
-        if (!rows.length || !timingSafeEqual(Buffer.from(rows[0].digest), Buffer.from(codeDigest(user, input.code)))) return false;
-        const updated = await tx.user.updateMany({
+        if (!rows.length || !timingSafeEqual(Buffer.from(rows[0].digest), Buffer.from(codeDigest(user, input.code)))) return null;
+        const updatedUser = await tx.user.updateMany({
           where: { id: user.id, email: user.email, passwordHash: user.passwordHash, isActive: true },
-          data: { passwordHash: nextHash },
+          data: { passwordHash: nextHash, tokenVersion: { increment: 1 } },
         });
-        if (!updated.count) return false;
+        if (!updatedUser.count) return null;
+        const refreshed = await tx.user.findUniqueOrThrow({
+          where: { id: user.id },
+          select: { tokenVersion: true },
+        });
         await tx.$executeRaw`DELETE FROM password_change_codes WHERE user_id = ${user.id}`;
         await tx.refreshSession.updateMany({
           where: { userId: user.id, revoked: false },
           data: { revoked: true },
+        });
+        const sid = randomUUID();
+        const freshRefreshToken = signRefreshToken(user.id, user.email, sid);
+        await tx.refreshSession.create({
+          data: {
+            id: sid,
+            userId: user.id,
+            tokenHash: tokenHash(freshRefreshToken),
+            expiresAt: new Date(Date.now() + env.JWT_REFRESH_EXPIRES_DAYS * 86400000),
+          },
         });
         await auditLog({
           tx,
@@ -222,11 +262,15 @@ router.post(
           entityId: user.id,
           req,
         });
-        return true;
+        return {
+          accessToken: signAccessToken(user.id, user.email, refreshed.tokenVersion),
+          refreshToken: freshRefreshToken,
+        };
       });
       if (!changed) throw new AppError(400, 'INVALID_CODE', 'Invalid or expired verification code. Request a new code if needed.');
 
-      sendSuccess(res, { passwordChanged: true });
+      setRefreshCookie(res, changed.refreshToken);
+      sendSuccess(res, { passwordChanged: true, accessToken: changed.accessToken });
     } catch (err) {
       next(err);
     }

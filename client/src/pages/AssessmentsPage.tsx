@@ -61,21 +61,24 @@ interface DraftMarkCell {
 }
 
 export function AssessmentsPage() {
-  const { assignments, hasPermission } = useAuth();
+  const { activeAssignment, assignments, hasPermission } = useAuth();
   const { toast } = useToast();
   const qc = useQueryClient();
 
   const contextsQuery = useQuery({
-    queryKey: ['assessments-context'],
+    queryKey: ['assessments-context', activeAssignment?.id],
     queryFn: async () =>
       (await apiRequest<AssessmentCoursesContextResponse>('/assessments/courses-context')).data,
   });
 
+  const activeRole = activeAssignment?.roleCode;
   const roleMode = contextsQuery.data?.roleMode;
-  const isStudent = roleMode === 'STUDENT';
-  const isAdminOnly = roleMode === 'ADMIN';
-  const isDean = roleMode === 'DEAN_ACADEMICS' || assignments.some((a) => a.roleCode === 'DEAN_ACADEMICS');
-  const isHod = assignments.some((a) => a.roleCode === 'HOD');
+  const isStudent = activeRole ? activeRole === 'STUDENT' : roleMode === 'STUDENT';
+  const isAdminOnly = activeRole ? activeRole === 'ADMIN' : roleMode === 'ADMIN';
+  const isDean = activeRole
+    ? activeRole === 'DEAN_ACADEMICS'
+    : roleMode === 'DEAN_ACADEMICS' || assignments.some((a) => a.roleCode === 'DEAN_ACADEMICS');
+  const isHod = activeRole ? activeRole === 'HOD' : assignments.some((a) => a.roleCode === 'HOD');
 
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
@@ -181,6 +184,15 @@ export function AssessmentsPage() {
   const [deanDecision, setDeanDecision] = useState<'APPROVE' | 'REJECT'>('APPROVE');
   const [deanNote, setDeanNote] = useState('');
   const [confirmDeanOpen, setConfirmDeanOpen] = useState(false);
+
+  useEffect(() => {
+    if (!selectedCorrection) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedCorrection(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedCorrection]);
 
   // Policies modal (Dean)
   const [policyModalOpen, setPolicyModalOpen] = useState(false);
@@ -334,23 +346,35 @@ export function AssessmentsPage() {
           const existing = st.marksByComponent[activeComponent.id];
           if (existing && existing.status !== 'DRAFT') return false;
           const cell = draftMarks[st.studentId];
-          return cell && (cell.isAbsent || cell.marks.trim() !== '');
+          if (!cell) return false;
+          const hasValue = cell.isAbsent || cell.marks.trim() !== '';
+          const hadSavedDraft = Boolean(existing && existing.status === 'DRAFT');
+          return hasValue || hadSavedDraft;
         })
         .map((st) => {
           const cell = draftMarks[st.studentId];
+          const cleared = !cell.isAbsent && cell.marks.trim() === '';
           return {
             studentId: st.studentId,
-            marksObtained: cell.isAbsent ? null : Number(cell.marks),
+            marksObtained: cell.isAbsent || cleared ? null : Number(cell.marks),
             isAbsent: cell.isAbsent,
           };
         });
+
+      if (entries.length === 0) {
+        return null;
+      }
 
       return apiRequest(`/assessments/components/${activeComponent.id}/marks`, {
         method: 'PUT',
         body: JSON.stringify({ entries }),
       });
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
+      if (!res) {
+        toast('Enter marks before saving drafts', { variant: 'warning' });
+        return;
+      }
       syncedKeyRef.current = '';
       setDirtyMarks(false);
       invalidateAll();
@@ -539,7 +563,7 @@ export function AssessmentsPage() {
     return (
       <div className="space-y-6">
         <div>
-          <h1 className="font-serif text-3xl tracking-tight text-text-primary">
+          <h1 className="font-sans text-2xl font-semibold tracking-tight text-text-primary">
             Assessments &amp; Marks
           </h1>
           <p className="text-sm text-text-secondary mt-0.5">
@@ -585,7 +609,7 @@ export function AssessmentsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="font-serif text-3xl tracking-tight text-text-primary">
+          <h1 className="font-sans text-2xl font-semibold tracking-tight text-text-primary">
             Assessments &amp; Marks
           </h1>
           <p className="text-sm text-text-secondary mt-0.5">
@@ -671,6 +695,13 @@ export function AssessmentsPage() {
         <div className="space-y-4">
           {myMarksQuery.isLoading ? (
             <TableSkeleton rows={4} cols={4} />
+          ) : myMarksQuery.isError ? (
+            <Card className="flex items-center justify-between gap-3 p-5">
+              <p className="text-sm text-[#BE123C]">Unable to load published results. Please retry.</p>
+              <Button variant="outline" size="sm" onClick={() => myMarksQuery.refetch()}>
+                Retry
+              </Button>
+            </Card>
           ) : !myMarksQuery.data?.courses.length ? (
             <Card className="p-10 text-center text-sm text-text-muted">
               No enrolled courses found for the current semester.
@@ -838,7 +869,7 @@ export function AssessmentsPage() {
               })}>
                 {!offerings.length && <option value="">No course offerings</option>}
                 {offerings.map(o => <option key={o.id} value={o.id}>
-                  {o.course.department.code} ? {o.course.code} ? {o.course.title} (Section {o.section})
+                  {o.course.department.code} · {o.course.code} — {o.course.title} (Section {o.section})
                 </option>)}
               </SelectInput>
             </label>
@@ -859,9 +890,25 @@ export function AssessmentsPage() {
             )}
           </section>
 
-          {courseMarksQuery.isLoading ? (
+          {contextsQuery.isLoading || courseMarksQuery.isLoading ? (
             <Card>
               <TableSkeleton rows={5} cols={5} />
+            </Card>
+          ) : contextsQuery.isError || courseMarksQuery.isError ? (
+            <Card className="flex items-center justify-between gap-3 p-5">
+              <p className="text-sm text-[#BE123C]">
+                Unable to load course assessments. Please retry.
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  contextsQuery.refetch();
+                  courseMarksQuery.refetch();
+                }}
+              >
+                Retry
+              </Button>
             </Card>
           ) : components.length === 0 ? (
             <Card className="p-10 text-center space-y-2">
@@ -911,7 +958,7 @@ export function AssessmentsPage() {
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                       <div>
                         <div className="flex items-center gap-2">
-                          <h2 className="font-serif text-2xl text-text-primary">
+                          <h2 className="font-sans text-base font-semibold leading-snug text-text-primary">
                             {activeComponent.name}
                           </h2>
                           {activeComponent.isLocked ? (
@@ -1028,7 +1075,7 @@ export function AssessmentsPage() {
                 <Card>
                   <CardContent className="p-0">
                     <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-4 sm:px-6">
-                      <h2 className="font-serif text-xl text-text-primary">Marks register</h2>
+                      <h2 className="font-sans text-base font-semibold text-text-primary">Marks register</h2>
                       <span className="text-xs text-text-secondary">{courseMarksQuery.data.students.length} {courseMarksQuery.data.students.length === 1 ? 'student' : 'students'}</span>
                     </div>
                     {!activeComponent.isLocked && caps?.canEnterMarks && (
@@ -1299,6 +1346,15 @@ export function AssessmentsPage() {
           <CardContent className="p-0">
             {correctionsQuery.isLoading ? (
               <TableSkeleton rows={4} cols={5} />
+            ) : correctionsQuery.isError ? (
+              <div className="flex items-center justify-between gap-3 p-6">
+                <p className="text-sm text-[#BE123C]">
+                  Unable to load correction requests. Please retry.
+                </p>
+                <Button variant="outline" size="sm" onClick={() => correctionsQuery.refetch()}>
+                  Retry
+                </Button>
+              </div>
             ) : !correctionsQuery.data?.length ? (
               <div className="p-10 text-center text-sm text-text-muted">
                 No mark correction requests found.
@@ -1389,6 +1445,15 @@ export function AssessmentsPage() {
           </div>
           {configsQuery.isLoading ? (
             <TableSkeleton rows={3} cols={3} />
+          ) : configsQuery.isError ? (
+            <Card className="flex items-center justify-between gap-3 p-5">
+              <p className="text-sm text-[#BE123C]">
+                Unable to load assessment policies. Please retry.
+              </p>
+              <Button variant="outline" size="sm" onClick={() => configsQuery.refetch()}>
+                Retry
+              </Button>
+            </Card>
           ) : (
             <div className="grid md:grid-cols-2 gap-4">
               {(configsQuery.data ?? []).map((cfg) => (
@@ -1457,7 +1522,7 @@ export function AssessmentsPage() {
                 placeholder="e.g., Cycle Test 1"
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Maximum Marks</label>
                 <Input
@@ -1566,7 +1631,12 @@ export function AssessmentsPage() {
 
       {/* CORRECTION REVIEW SLIDE-OVER DRAWER */}
       {selectedCorrection && (
-        <div className="fixed inset-0 z-50 flex justify-end">
+        <div
+          className="fixed inset-0 z-50 flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mark Correction Review"
+        >
           <div
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
             onClick={() => setSelectedCorrection(null)}
@@ -1583,6 +1653,7 @@ export function AssessmentsPage() {
               </div>
               <button
                 type="button"
+                aria-label="Close correction review drawer"
                 onClick={() => setSelectedCorrection(null)}
                 className="rounded-lg p-1.5 text-text-muted hover:bg-canvas-subtle"
               >
@@ -1716,7 +1787,7 @@ export function AssessmentsPage() {
                       placeholder="Decision rationale (recorded in institutional activity log)..."
                       className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-xs text-text-primary"
                     />
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <Button
                         type="button"
                         variant="destructive"
@@ -1771,7 +1842,7 @@ export function AssessmentsPage() {
                 placeholder="e.g., M.Tech. CSE Evaluation Policy"
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Semester</label>
                 <SelectInput

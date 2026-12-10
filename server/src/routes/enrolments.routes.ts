@@ -129,7 +129,10 @@ router.post(
       const input = createEnrolmentSchema.parse(req.body);
 
       const [student, offering] = await Promise.all([
-        prisma.studentProfile.findUnique({ where: { id: input.studentId } }),
+        prisma.studentProfile.findUnique({
+          where: { id: input.studentId },
+          include: { user: { select: { isActive: true } } },
+        }),
         prisma.courseOffering.findUnique({
           where: { id: input.courseOfferingId },
           include: { course: { select: { departmentId: true } } },
@@ -137,6 +140,9 @@ router.post(
       ]);
       if (!student) {
         throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student profile not found.');
+      }
+      if (!student.user.isActive) {
+        throw new AppError(400, 'STUDENT_INACTIVE', 'Cannot enrol an inactive student account.');
       }
       if (!offering) {
         throw new AppError(404, 'COURSE_OFFERING_NOT_FOUND', 'Course offering not found.');
@@ -273,6 +279,7 @@ router.post(
       const students = await prisma.studentProfile.findMany({
         where: {
           rollNumber: { in: uniqueRolls, mode: 'insensitive' },
+          user: { isActive: true },
         },
         select: { id: true, rollNumber: true },
       });
@@ -290,31 +297,29 @@ router.post(
       const existingMap = new Map(existingEnrolments.map((e) => [e.studentId, e]));
 
       const result = await prisma.$transaction(async (tx) => {
-        let createdCount = 0;
-        let reactivatedCount = 0;
-        let skippedCount = 0;
+        const toCreate = students
+          .filter((s) => !existingMap.has(s.id))
+          .map((s) => ({ studentId: s.id, courseOfferingId: offering.id, isActive: true }));
+        const toReactivateIds = students
+          .map((s) => existingMap.get(s.id))
+          .filter((prev): prev is { id: string; studentId: string; isActive: boolean } =>
+            Boolean(prev && !prev.isActive)
+          )
+          .map((prev) => prev.id);
 
-        for (const student of students) {
-          const prev = existingMap.get(student.id);
-          if (!prev) {
-            await tx.enrolment.create({
-              data: {
-                studentId: student.id,
-                courseOfferingId: offering.id,
-                isActive: true,
-              },
-            });
-            createdCount += 1;
-          } else if (!prev.isActive) {
-            await tx.enrolment.update({
-              where: { id: prev.id },
-              data: { isActive: true },
-            });
-            reactivatedCount += 1;
-          } else {
-            skippedCount += 1;
-          }
+        if (toCreate.length > 0) {
+          await tx.enrolment.createMany({ data: toCreate });
         }
+        if (toReactivateIds.length > 0) {
+          await tx.enrolment.updateMany({
+            where: { id: { in: toReactivateIds } },
+            data: { isActive: true },
+          });
+        }
+
+        const createdCount = toCreate.length;
+        const reactivatedCount = toReactivateIds.length;
+        const skippedCount = students.length - createdCount - reactivatedCount;
 
         await auditLog({
           tx,

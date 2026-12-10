@@ -48,6 +48,23 @@ const updateUserSchema = z.object({
   avatarUrl: z.string().url().regex(/^https?:\/\//i).max(500).nullable().or(z.literal('')).optional(),
   isActive: z.boolean().optional(),
   password: z.string().min(8).max(128).optional(),
+  studentProfile: z
+    .object({
+      rollNumber: z.string().trim().min(2).max(32),
+      departmentId: z.string().uuid(),
+      programmeId: z.string().uuid(),
+      admissionYear: z.coerce.number().int().min(2000).max(2100),
+      currentSemester: z.coerce.number().int().min(1).max(16).default(1),
+      section: z.string().trim().min(1).max(8).default('A'),
+    })
+    .optional(),
+  facultyProfile: z
+    .object({
+      employeeCode: z.string().trim().min(2).max(32),
+      designation: z.string().trim().min(2).max(80),
+      departmentId: z.string().uuid(),
+    })
+    .optional(),
 });
 
 const assignRoleSchema = z.object({
@@ -171,6 +188,64 @@ router.get(
   }
 );
 
+const VALID_SCOPES_BY_ROLE: Record<RoleCode, ScopeType[]> = {
+  ADMIN: [ScopeType.INSTITUTE],
+  DEAN_ACADEMICS: [ScopeType.INSTITUTE],
+  HOD: [ScopeType.DEPARTMENT, ScopeType.INSTITUTE],
+  FACULTY: [
+    ScopeType.INSTITUTE,
+    ScopeType.DEPARTMENT,
+    ScopeType.COURSE_OFFERING,
+    ScopeType.PHD_COMMITTEE,
+    ScopeType.PROJECT_PANEL,
+  ],
+  STUDENT: [ScopeType.DEPARTMENT],
+};
+
+async function validateRoleScope(
+  tx: Prisma.TransactionClient,
+  roleCode: RoleCode,
+  scopeType: ScopeType,
+  rawScopeId?: string | null
+): Promise<string | null> {
+  const allowedScopes = VALID_SCOPES_BY_ROLE[roleCode];
+  if (!allowedScopes.includes(scopeType)) {
+    throw new AppError(
+      400,
+      'INVALID_ROLE_SCOPE',
+      `Role '${roleCode}' cannot be assigned with scope '${scopeType}'.`
+    );
+  }
+
+  if (scopeType === ScopeType.INSTITUTE) {
+    return null;
+  }
+
+  if (!rawScopeId) {
+    throw new AppError(
+      400,
+      'SCOPE_ID_REQUIRED',
+      `scopeId is required for scopeType '${scopeType}'.`
+    );
+  }
+
+  if (scopeType === ScopeType.DEPARTMENT) {
+    const dept = await tx.department.findUnique({ where: { id: rawScopeId }, select: { id: true } });
+    if (!dept) throw new AppError(404, 'SCOPE_NOT_FOUND', 'Target department does not exist.');
+  } else if (scopeType === ScopeType.COURSE_OFFERING) {
+    const off = await tx.courseOffering.findUnique({ where: { id: rawScopeId }, select: { id: true } });
+    if (!off) throw new AppError(404, 'SCOPE_NOT_FOUND', 'Target course offering does not exist.');
+  } else if (scopeType === ScopeType.PHD_COMMITTEE) {
+    const phd = await tx.studentProfile.findUnique({ where: { id: rawScopeId }, select: { id: true } });
+    if (!phd) throw new AppError(404, 'SCOPE_NOT_FOUND', 'Target Ph.D. scholar does not exist.');
+  } else if (scopeType === ScopeType.PROJECT_PANEL) {
+    const proj = await tx.project.findUnique({ where: { id: rawScopeId }, select: { id: true } });
+    if (!proj) throw new AppError(404, 'SCOPE_NOT_FOUND', 'Target project does not exist.');
+  }
+
+  return rawScopeId;
+}
+
 router.post(
   '/',
   authenticate,
@@ -182,6 +257,7 @@ router.post(
 
       const created = await prisma.$transaction(async (tx) => {
         let initialRoleRecord = null;
+        let resolvedInitialScopeId: string | null = null;
         if (input.initialRole) {
           initialRoleRecord = await tx.role.findUnique({
             where: { code: input.initialRole.roleCode },
@@ -189,6 +265,12 @@ router.post(
           if (!initialRoleRecord) {
             throw new AppError(404, 'ROLE_NOT_FOUND', 'Specified role does not exist.');
           }
+          resolvedInitialScopeId = await validateRoleScope(
+            tx,
+            input.initialRole.roleCode,
+            input.initialRole.scopeType,
+            input.initialRole.scopeId
+          );
         }
 
         const user = await tx.user.create({
@@ -210,7 +292,7 @@ router.post(
                     create: {
                       roleId: initialRoleRecord.id,
                       scopeType: input.initialRole.scopeType,
-                      scopeId: input.initialRole.scopeId ?? null,
+                      scopeId: resolvedInitialScopeId,
                     },
                   },
                 }
@@ -265,8 +347,34 @@ router.patch(
       if (input.password !== undefined) {
         data.passwordHash = await bcrypt.hash(input.password, 12);
       }
+      if (input.password !== undefined || input.isActive === false) {
+        data.tokenVersion = { increment: 1 };
+      }
 
       const updated = await prisma.$transaction(async (tx) => {
+        if (input.studentProfile) {
+          const [dept, prog] = await Promise.all([
+            tx.department.findUnique({ where: { id: input.studentProfile.departmentId }, select: { id: true } }),
+            tx.programme.findUnique({ where: { id: input.studentProfile.programmeId }, select: { id: true } }),
+          ]);
+          if (!dept) throw new AppError(404, 'DEPARTMENT_NOT_FOUND', 'Department not found.');
+          if (!prog) throw new AppError(404, 'PROGRAMME_NOT_FOUND', 'Programme not found.');
+          await tx.studentProfile.upsert({
+            where: { userId: id },
+            create: { userId: id, ...input.studentProfile },
+            update: input.studentProfile,
+          });
+        }
+        if (input.facultyProfile) {
+          const dept = await tx.department.findUnique({ where: { id: input.facultyProfile.departmentId }, select: { id: true } });
+          if (!dept) throw new AppError(404, 'DEPARTMENT_NOT_FOUND', 'Department not found.');
+          await tx.facultyProfile.upsert({
+            where: { userId: id },
+            create: { userId: id, ...input.facultyProfile },
+            update: input.facultyProfile,
+          });
+        }
+
         const updated = await tx.user.update({
           where: { id },
           data,
@@ -297,6 +405,110 @@ router.patch(
   }
 );
 
+const bulkUsersSchema = z.object({
+  users: z
+    .array(
+      createUserSchema.extend({
+        password: z.string().min(8).max(128),
+      })
+    )
+    .min(1)
+    .max(200),
+});
+
+router.post(
+  '/bulk',
+  authenticate,
+  authorize('user:create'),
+  async (req: Request, res: Response, next) => {
+    try {
+      const input = bulkUsersSchema.parse(req.body);
+      const result = await prisma.$transaction(async (tx) => {
+        const roles = await tx.role.findMany();
+        const roleByCode = new Map(roles.map((r) => [r.code, r.id]));
+        const emails = input.users.map((u) => u.email.toLowerCase());
+        const existing = await tx.user.findMany({
+          where: { email: { in: emails } },
+          select: { email: true },
+        });
+        const existingSet = new Set(existing.map((e) => e.email.toLowerCase()));
+
+        let createdCount = 0;
+        const skippedEmails: string[] = [];
+
+        for (const item of input.users) {
+          const email = item.email.toLowerCase();
+          if (existingSet.has(email)) {
+            skippedEmails.push(email);
+            continue;
+          }
+          existingSet.add(email);
+          const passwordHash = await bcrypt.hash(item.password, 12);
+          let roleAssignmentData:
+            | {
+                roleId: string;
+                scopeType: ScopeType;
+                scopeId: string | null;
+              }
+            | undefined;
+
+          if (item.initialRole) {
+            const roleId = roleByCode.get(item.initialRole.roleCode);
+            if (!roleId) {
+              throw new AppError(404, 'ROLE_NOT_FOUND', `Role '${item.initialRole.roleCode}' does not exist.`);
+            }
+            const resolvedScopeId = await validateRoleScope(
+              tx,
+              item.initialRole.roleCode,
+              item.initialRole.scopeType,
+              item.initialRole.scopeId
+            );
+            roleAssignmentData = {
+              roleId,
+              scopeType: item.initialRole.scopeType,
+              scopeId: resolvedScopeId,
+            };
+          }
+
+          await tx.user.create({
+            data: {
+              email,
+              passwordHash,
+              fullName: item.fullName,
+              phone: item.phone ?? null,
+              isActive: item.isActive,
+              ...(item.studentProfile ? { studentProfile: { create: item.studentProfile } } : {}),
+              ...(item.facultyProfile ? { facultyProfile: { create: item.facultyProfile } } : {}),
+              ...(roleAssignmentData ? { roleAssignments: { create: roleAssignmentData } } : {}),
+            },
+          });
+          createdCount += 1;
+        }
+
+        await auditLog({
+          tx,
+          action: 'BULK_CREATE_USER',
+          module: 'IDENTITY',
+          auditScope: AuditScope.SYSTEM,
+          entityType: 'User',
+          newValue: {
+            requestedCount: input.users.length,
+            createdCount,
+            skippedCount: skippedEmails.length,
+          },
+          req,
+        });
+
+        return { createdCount, skippedCount: skippedEmails.length, skippedEmails };
+      });
+
+      sendSuccess(res, result, 201);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 router.delete(
   '/:id',
   authenticate,
@@ -320,7 +532,7 @@ router.delete(
       const deactivated = await prisma.$transaction(async (tx) => {
         const deactivated = await tx.user.update({
           where: { id },
-          data: { isActive: false },
+          data: { isActive: false, tokenVersion: { increment: 1 } },
           select: userSelectSafe,
         });
 
@@ -368,31 +580,22 @@ router.post(
         throw new AppError(404, 'ROLE_NOT_FOUND', 'Role not found.');
       }
 
-      if (input.scopeType !== ScopeType.INSTITUTE && !input.scopeId) {
-        throw new AppError(
-          400,
-          'SCOPE_ID_REQUIRED',
-          `scopeId is required for scopeType '${input.scopeType}'.`
-        );
-      }
-
-      const scopeId = input.scopeType === ScopeType.INSTITUTE ? null : (input.scopeId ?? null);
-
-      const existing = await prisma.userRoleAssignment.findFirst({
-        where: {
-          userId,
-          roleId: role.id,
-          scopeType: input.scopeType,
-          scopeId,
-          isActive: true,
-          revokedAt: null,
-        },
-      });
-      if (existing) {
-        throw new AppError(409, 'ROLE_ALREADY_ASSIGNED', 'User already holds this scoped role.');
-      }
-
       const assignment = await prisma.$transaction(async (tx) => {
+        const scopeId = await validateRoleScope(tx, input.roleCode, input.scopeType, input.scopeId);
+        const existing = await tx.userRoleAssignment.findFirst({
+          where: {
+            userId,
+            roleId: role.id,
+            scopeType: input.scopeType,
+            scopeId,
+            isActive: true,
+            revokedAt: null,
+          },
+        });
+        if (existing) {
+          throw new AppError(409, 'ROLE_ALREADY_ASSIGNED', 'User already holds this scoped role.');
+        }
+
         const assignment = await tx.userRoleAssignment.create({
           data: {
             userId,

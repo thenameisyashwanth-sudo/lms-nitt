@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Shield, UserCheck } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { KeyRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogTrigger } from '@/components/ui/dialog';
-import { PasswordChangeDialog } from './PasswordChangeDialog';
+import { PasswordChangeDialog, type PasswordOtpSession } from './PasswordChangeDialog';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -12,7 +11,7 @@ import { ApiClientError, apiRequest } from '@/lib/api';
 import { formatScopeType } from '@/lib/utils';
 
 export function ProfilePage() {
-  const { user, assignments, delegations, hasPermission, refreshSession } = useAuth();
+  const { user, assignments, delegations, hasPermission, refreshProfile } = useAuth();
   const { toast } = useToast();
 
   const canFullEdit = hasPermission('profile:edit_own_full');
@@ -23,11 +22,19 @@ export function ProfilePage() {
   const [saving, setSaving] = useState(false);
 
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [avatarImgFailed, setAvatarImgFailed] = useState(false);
+  const [otpSession, setOtpSession] = useState<PasswordOtpSession>({
+    sent: false,
+    deadline: 0,
+    devConsoleHint: false,
+    currentPassword: '',
+  });
 
   useEffect(() => {
     setFullName(user?.fullName ?? '');
     setPhone(user?.phone ?? '');
     setAvatarUrl(user?.avatarUrl ?? '');
+    setAvatarImgFailed(false);
   }, [user]);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -45,7 +52,7 @@ export function ProfilePage() {
         method: 'PATCH',
         body: JSON.stringify(payload),
       });
-      await refreshSession();
+      await refreshProfile();
       toast('Profile updated', {
         description: 'Your profile changes have been saved.',
         variant: 'success',
@@ -64,48 +71,69 @@ export function ProfilePage() {
 
   return (
     <div className="space-y-6">
-      <header className="profile-identity">
-        <div aria-hidden="true" className="profile-monogram">{user?.fullName.split(/\s+/).slice(0, 2).map(part => part[0]).join('')}</div>
-        <div className="min-w-0"><p className="text-sm text-white/80">My profile</p><h1 className="break-words text-3xl font-semibold">{user?.fullName}</h1><p className="mt-1 break-all text-sm">{user?.email}</p></div>
+      <header className="flex flex-wrap items-center justify-between gap-5 border-b border-border pb-6">
+        <div className="flex min-w-0 items-center gap-4">
+        {user?.avatarUrl && !avatarImgFailed ? (
+          <img
+            src={user.avatarUrl}
+            alt={`${user.fullName} avatar`}
+            onError={() => setAvatarImgFailed(true)}
+            className="h-[4.5rem] w-[4.5rem] shrink-0 rounded-full object-cover border-2 border-[#e9d8ac]/70 bg-white"
+          />
+        ) : (
+          <div aria-hidden="true" className="profile-monogram">
+            {user?.fullName.split(/\s+/).slice(0, 2).map(part => part[0]).join('')}
+          </div>
+        )}
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-text-secondary">My profile</p>
+            <h1 className="mt-1 break-words font-sans text-2xl font-semibold leading-tight text-text-primary">{user?.fullName}</h1>
+            <p className="mt-1 break-all text-sm text-text-secondary">{user?.email}</p>
+          </div>
+        </div>
+            <Dialog open={passwordOpen} onOpenChange={setPasswordOpen}>
+              <DialogTrigger asChild><Button variant="outline" className="gap-2"><KeyRound aria-hidden="true" className="h-4 w-4" />Change Password</Button></DialogTrigger>
+              {passwordOpen && (
+                <PasswordChangeDialog
+                  email={user?.email ?? ''}
+                  otpSession={otpSession}
+                  onOtpIssued={(devConsoleHint, currentPassword) =>
+                    setOtpSession({
+                      sent: true,
+                      deadline: Date.now() + 60_000,
+                      devConsoleHint,
+                      currentPassword,
+                    })
+                  }
+                  onResetFlow={() =>
+                    setOtpSession({ sent: false, deadline: 0, devConsoleHint: false, currentPassword: '' })
+                  }
+                  onComplete={() => {
+                    setOtpSession({ sent: false, deadline: 0, devConsoleHint: false, currentPassword: '' });
+                    setPasswordOpen(false);
+                  }}
+                />
+              )}
+            </Dialog>
       </header>
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(290px,.55fr)]">
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         {/* Editable Profile Form */}
         <div className="min-w-0 space-y-5">
         <Card className="min-w-0">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <UserCheck className="h-4.5 w-4.5 text-[#0F294A] dark:text-[#38BDF8]" />
-              Personal Information
-            </CardTitle>
-            <CardDescription>
-              {canFullEdit
-                ? 'Update your name, phone number, or avatar.'
-                : 'Contact the System Administrator to update your official name or institutional email.'}
-            </CardDescription>
+            <CardTitle>Personal details</CardTitle>
+            <CardDescription>{canFullEdit ? 'Update your name and contact details.' : 'For changes to your official name or email, contact the LMS administrator.'}</CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSave} className="grid gap-5 sm:grid-cols-2">
+              {canFullEdit && (
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label htmlFor="profile-full-name" className="text-xs font-semibold text-text-secondary">Full name</label>
+                  <Input id="profile-full-name" value={fullName} onChange={e => setFullName(e.target.value)} />
+                </div>
+              )}
               <div className="space-y-1.5">
-                <label htmlFor="profile-email" className="text-xs font-semibold text-text-secondary">
-                  Institutional Email
-                </label>
-                <Input id="profile-email" value={user?.email ?? ''} disabled className="font-mono" />
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="profile-full-name" className="text-xs font-semibold text-text-secondary">
-                  Full Name {!canFullEdit && <span className="text-text-muted">(Read-only)</span>}
-                </label>
-                <Input
-                  id="profile-full-name"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  disabled={!canFullEdit}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="profile-phone" className="text-xs font-semibold text-text-secondary">Phone Number</label>
+                <label htmlFor="profile-phone" className="text-xs font-semibold text-text-secondary">Phone number</label>
                 <Input
                   id="profile-phone"
                   value={phone}
@@ -115,7 +143,7 @@ export function ProfilePage() {
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="profile-avatar" className="text-xs font-semibold text-text-secondary">Avatar URL</label>
+                <label htmlFor="profile-avatar" className="text-xs font-semibold text-text-secondary">Profile photo URL</label>
                 <Input
                   id="profile-avatar"
                   value={avatarUrl}
@@ -125,7 +153,7 @@ export function ProfilePage() {
               </div>
 
               <Button className="justify-self-start sm:col-span-2" type="submit" disabled={saving}>
-                {saving ? 'Saving Changes...' : 'Save Profile'}
+                {saving ? 'Saving Changes...' : 'Save changes'}
               </Button>
             </form>
           </CardContent>
@@ -193,34 +221,28 @@ export function ProfilePage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Shield className="h-4.5 w-4.5 text-[#B45309] dark:text-[#F59E0B]" />
-                Appointments and roles
-              </CardTitle>
-              <CardDescription>
-                Active roles and committee memberships assigned to your account.
-              </CardDescription>
+              <CardTitle>Appointments and roles</CardTitle>
+              <CardDescription>Current teaching, committee and administrative responsibilities.</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2.5">
-                {assignments.map((a) => (
-                  <div
-                    key={a.id}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-border bg-canvas px-3.5 py-3 text-xs"
-                  >
-                    <div className="space-y-0.5">
-                      <div className="font-semibold text-text-primary">{a.roleName}</div>
-                      <div className="text-[11px] text-text-secondary">
-                        {formatScopeType(a.scopeType)} · {a.scopeLabel}
-                      </div>
-                    </div>
-                    <Badge variant="success" className="self-start sm:self-center shrink-0">
-                      Active
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-
+            <CardContent className="space-y-5">
+              {assignments.length === 0 && <p className="text-sm text-text-secondary">No current appointments.</p>}
+              {[...new Set(assignments.map(a => a.roleName))].map(role => (
+                <section key={role}>
+                  <h3 className="border-l-2 border-[#b29559] pl-3 font-sans text-base font-semibold text-text-primary">{role}</h3>
+                  <ul className="mt-2 divide-y divide-border">
+                    {assignments.filter(a => a.roleName === role).map(a => {
+                      const scope = formatScopeType(a.scopeType);
+                      const prefix = scope + ' — ';
+                      const detail = a.scopeLabel?.toLowerCase().startsWith(prefix.toLowerCase())
+                        ? a.scopeLabel.slice(prefix.length) : a.scopeLabel;
+                      return <li key={a.id} className="py-3">
+                        <p className="text-xs font-semibold text-text-secondary">{scope}</p>
+                        {detail && <p className="mt-1 break-words text-sm leading-relaxed text-text-primary">{detail}</p>}
+                      </li>;
+                    })}
+                  </ul>
+                </section>
+              ))}
               {delegations.length > 0 && (
                 <div className="space-y-1.5">
                   <div className="text-xs font-semibold text-[#1D4ED8] dark:text-[#93C5FD]">
@@ -242,12 +264,7 @@ export function ProfilePage() {
             </CardContent>
           </Card>
 
-          <div>
-            <Dialog open={passwordOpen} onOpenChange={setPasswordOpen}>
-              <DialogTrigger asChild><Button variant="outline">Change Password</Button></DialogTrigger>
-              {passwordOpen && <PasswordChangeDialog email={user?.email ?? ''} onComplete={() => setPasswordOpen(false)} />}
-            </Dialog>
-          </div>
+
         </div>
       </div>
     </div>

@@ -135,11 +135,15 @@ function hasInstituteHod(auth: AuthContext): boolean {
 }
 
 function isDean(auth: AuthContext): boolean {
-  return hasRole(auth, RoleCode.DEAN_ACADEMICS);
+  return auth.assignments.some(
+    (a) => a.roleCode === RoleCode.DEAN_ACADEMICS && a.scopeType === ScopeType.INSTITUTE
+  );
 }
 
 function isAdmin(auth: AuthContext): boolean {
-  return hasRole(auth, RoleCode.ADMIN);
+  return auth.assignments.some(
+    (a) => a.roleCode === RoleCode.ADMIN && a.scopeType === ScopeType.INSTITUTE
+  );
 }
 
 function hasDelegation(
@@ -454,6 +458,84 @@ router.get('/meta', authenticate, async (req: Request, res: Response, next) => {
       slots: NITT_STANDARD_SLOTS,
       hodProposalEnabled,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const roomBodySchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(2)
+    .max(32)
+    .transform((v) => v.toUpperCase()),
+  building: z.string().trim().min(2).max(120),
+  capacity: z.coerce.number().int().min(1).max(2000),
+});
+
+router.get('/rooms', authenticate, async (_req: Request, res: Response, next) => {
+  try {
+    const rooms = await prisma.room.findMany({ orderBy: { code: 'asc' } });
+    sendSuccess(res, rooms);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/rooms', authenticate, async (req: Request, res: Response, next) => {
+  try {
+    const auth = req.auth!;
+    if (!isDean(auth) && !isAdmin(auth)) {
+      throw new AppError(403, 'FORBIDDEN', 'Only Dean (Academics) or System Administrators may manage rooms.');
+    }
+    const input = roomBodySchema.parse(req.body);
+    const created = await prisma.$transaction(async (tx) => {
+      const room = await tx.room.create({ data: input });
+      await auditLog({
+        action: 'CREATE_ROOM',
+        module: 'TIMETABLE',
+        auditScope: AuditScope.ACADEMIC_WORKFLOW,
+        entityType: 'Room',
+        entityId: room.id,
+        newValue: room,
+        req,
+        tx,
+      });
+      return room;
+    });
+    sendSuccess(res, created, 201);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/rooms/:roomId', authenticate, async (req: Request, res: Response, next) => {
+  try {
+    const auth = req.auth!;
+    if (!isDean(auth) && !isAdmin(auth)) {
+      throw new AppError(403, 'FORBIDDEN', 'Only Dean (Academics) or System Administrators may manage rooms.');
+    }
+    const roomId = String(req.params.roomId);
+    const existing = await prisma.room.findUnique({ where: { id: roomId } });
+    if (!existing) throw new AppError(404, 'ROOM_NOT_FOUND', 'Room not found.');
+    const input = roomBodySchema.partial().parse(req.body);
+    const updated = await prisma.$transaction(async (tx) => {
+      const room = await tx.room.update({ where: { id: roomId }, data: input });
+      await auditLog({
+        action: 'UPDATE_ROOM',
+        module: 'TIMETABLE',
+        auditScope: AuditScope.ACADEMIC_WORKFLOW,
+        entityType: 'Room',
+        entityId: room.id,
+        oldValue: existing,
+        newValue: room,
+        req,
+        tx,
+      });
+      return room;
+    });
+    sendSuccess(res, updated);
   } catch (err) {
     next(err);
   }
@@ -785,6 +867,15 @@ router.post('/drafts/:id/entries', authenticate, async (req: Request, res: Respo
     }
 
     const result = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM timetable_drafts WHERE id = ${draft.id} FOR UPDATE`;
+      const current = await tx.timetableDraft.findUniqueOrThrow({ where: { id: draft.id } });
+      if (current.status !== TimetableStatus.DRAFT && current.status !== TimetableStatus.HOD_REJECTED) {
+        throw new AppError(
+          409,
+          'TIMETABLE_LOCKED',
+          `Cannot modify entries when timetable status is '${current.status}'.`
+        );
+      }
       const entry = await tx.timetableEntry.create({
         data: {
           draftId: draft.id,
@@ -879,6 +970,15 @@ router.patch(
       }
 
       const result = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM timetable_drafts WHERE id = ${draft.id} FOR UPDATE`;
+        const current = await tx.timetableDraft.findUniqueOrThrow({ where: { id: draft.id } });
+        if (current.status !== TimetableStatus.DRAFT && current.status !== TimetableStatus.HOD_REJECTED) {
+          throw new AppError(
+            409,
+            'TIMETABLE_LOCKED',
+            `Cannot modify entries when timetable status is '${current.status}'.`
+          );
+        }
         if (input.courseOfferingId) {
           const offering = await tx.courseOffering.findUniqueOrThrow({ where: { id: input.courseOfferingId }, include: { course: true } });
           if (offering.semesterId !== draft.semesterId || offering.course.departmentId !== draft.departmentId)
@@ -978,6 +1078,15 @@ router.delete(
       }
 
       const result = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM timetable_drafts WHERE id = ${draft.id} FOR UPDATE`;
+        const current = await tx.timetableDraft.findUniqueOrThrow({ where: { id: draft.id } });
+        if (current.status !== TimetableStatus.DRAFT && current.status !== TimetableStatus.HOD_REJECTED) {
+          throw new AppError(
+            409,
+            'TIMETABLE_LOCKED',
+            `Cannot modify entries when timetable status is '${current.status}'.`
+          );
+        }
         await tx.timetableEntry.delete({ where: { id: existing.id } });
         const conflicts = await recomputeDraftConflicts(draft.id, tx);
         const entries = await tx.timetableEntry.findMany({
@@ -1048,6 +1157,25 @@ router.post('/drafts/:id/submit', authenticate, async (req: Request, res: Respon
     }
 
     const submitted = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM timetable_drafts WHERE id = ${draft.id} FOR UPDATE`;
+      const current = await tx.timetableDraft.findUniqueOrThrow({
+        where: { id: draft.id },
+        include: { entries: { select: { id: true } } },
+      });
+      if (current.status !== TimetableStatus.DRAFT && current.status !== TimetableStatus.HOD_REJECTED) {
+        throw new AppError(
+          409,
+          'INVALID_STATE_TRANSITION',
+          `Cannot submit draft from status '${current.status}'.`
+        );
+      }
+      if (current.entries.length === 0) {
+        throw new AppError(
+          409,
+          'EMPTY_TIMETABLE',
+          'Cannot submit an empty timetable. Add at least one scheduled class slot.'
+        );
+      }
       const conflicts = await recomputeDraftConflicts(draft.id, tx);
       if (conflicts.length > 0) {
         throw new AppError(
@@ -1058,12 +1186,21 @@ router.post('/drafts/:id/submit', authenticate, async (req: Request, res: Respon
         );
       }
 
-      const updated = await tx.timetableDraft.update({
-        where: { id: draft.id },
+      const claimed = await tx.timetableDraft.updateMany({
+        where: {
+          id: draft.id,
+          status: { in: [TimetableStatus.DRAFT, TimetableStatus.HOD_REJECTED] },
+        },
         data: {
           status: TimetableStatus.SUBMITTED,
           submittedAt: new Date(),
         },
+      });
+      if (!claimed.count) {
+        throw new AppError(409, 'INVALID_STATE_TRANSITION', 'Timetable draft status changed concurrently.');
+      }
+      const updated = await tx.timetableDraft.findUniqueOrThrow({
+        where: { id: draft.id },
         include: draftDetailInclude,
       });
 
@@ -1345,14 +1482,25 @@ router.post('/drafts/:id/withdraw', authenticate, async (req: Request, res: Resp
     }
 
     const withdrawn = await prisma.$transaction(async (tx) => {
-      const updated = await tx.timetableDraft.update({
-        where: { id: draft.id },
+      await tx.$queryRaw`SELECT id FROM timetable_drafts WHERE id = ${draft.id} FOR UPDATE`;
+      const claimed = await tx.timetableDraft.updateMany({
+        where: { id: draft.id, status: TimetableStatus.PUBLISHED },
         data: {
           status: TimetableStatus.WITHDRAWN,
           withdrawnById: auth.user.id,
           withdrawnAt: new Date(),
           withdrawalReason: input.reason,
         },
+      });
+      if (!claimed.count) {
+        throw new AppError(
+          409,
+          'INVALID_STATE_TRANSITION',
+          'Timetable is no longer in PUBLISHED status.'
+        );
+      }
+      const updated = await tx.timetableDraft.findUniqueOrThrow({
+        where: { id: draft.id },
         include: draftDetailInclude,
       });
 

@@ -250,6 +250,9 @@ export function formatAuditAction(action: string): string {
 
 const AUDIT_MODULE_LABELS: Record<string, string> = {
   IDENTITY: 'Authentication',
+  PROJECTS: 'Projects',
+  PHD: 'Doctoral studies',
+  SECURITY: 'Account security',
   PROFILE: 'Profile',
   ACADEMIC_DATA: 'Academics',
   LEARNING_MATERIALS: 'Learning Materials',

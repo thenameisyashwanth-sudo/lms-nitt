@@ -11,6 +11,7 @@ export interface AccessTokenPayload {
   sub: string;
   email: string;
   type: 'access';
+  tokenVersion?: number;
 }
 
 export interface ScopeRequirement {
@@ -31,6 +32,7 @@ export async function loadAuthContext(userId: string): Promise<AuthContext | nul
     select: {
       id: true,
       email: true,
+      tokenVersion: true,
       fullName: true,
       phone: true,
       avatarUrl: true,
@@ -131,6 +133,7 @@ export async function loadAuthContext(userId: string): Promise<AuthContext | nul
     user: {
       id: user.id,
       email: user.email,
+      tokenVersion: user.tokenVersion,
       fullName: user.fullName,
       phone: user.phone,
       avatarUrl: user.avatarUrl,
@@ -178,6 +181,18 @@ export async function authenticate(
     const authContext = await loadAuthContext(payload.sub);
     if (!authContext) {
       sendError(res, 401, 'ACCOUNT_INACTIVE', 'User account is inactive or no longer exists.');
+      return;
+    }
+    if (
+      typeof payload.tokenVersion !== 'number' ||
+      payload.tokenVersion !== authContext.user.tokenVersion
+    ) {
+      sendError(
+        res,
+        401,
+        'TOKEN_REVOKED',
+        'Your session has been revoked or expired. Please sign in again.'
+      );
       return;
     }
 

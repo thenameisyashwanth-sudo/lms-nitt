@@ -45,6 +45,16 @@ services:
     volumes:
       - lms_nitt_materials:/app/storage/materials
     command: sh -c "npx prisma migrate deploy && npm start"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4000/api/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
 
   client:
     build:
@@ -55,9 +65,20 @@ services:
     container_name: lms_nitt_client
     restart: unless-stopped
     depends_on:
-      - server
+      server:
+        condition: service_healthy
     ports:
-      - "127.0.0.1:5173:80"
+      - "127.0.0.1:5173:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
 
 volumes:
   lms_nitt_pgdata:

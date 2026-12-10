@@ -53,18 +53,21 @@ const OUTCOME_BADGE: Record<PhdEvaluationOutcome, 'default' | 'success' | 'warni
 };
 
 export function ProjectsPhdPage() {
-  const { user, assignments } = useAuth();
+  const { user, activeAssignment, assignments } = useAuth();
   const { toast } = useToast();
   const qc = useQueryClient();
 
-  const isAdminOnly =
-    assignments.some((a) => a.roleCode === 'ADMIN') &&
-    !assignments.some((a) =>
-      ['STUDENT', 'FACULTY', 'HOD', 'DEAN_ACADEMICS'].includes(a.roleCode)
-    );
-  const isStudentOnly =
-    assignments.some((a) => a.roleCode === 'STUDENT') &&
-    !assignments.some((a) => ['FACULTY', 'HOD', 'DEAN_ACADEMICS'].includes(a.roleCode));
+  const activeRole = activeAssignment?.roleCode;
+  const isAdminOnly = activeRole
+    ? activeRole === 'ADMIN'
+    : assignments.some((a) => a.roleCode === 'ADMIN') &&
+      !assignments.some((a) =>
+        ['STUDENT', 'FACULTY', 'HOD', 'DEAN_ACADEMICS'].includes(a.roleCode)
+      );
+  const isStudentOnly = activeRole
+    ? activeRole === 'STUDENT'
+    : assignments.some((a) => a.roleCode === 'STUDENT') &&
+      !assignments.some((a) => ['FACULTY', 'HOD', 'DEAN_ACADEMICS'].includes(a.roleCode));
   const isPhdScholar = isStudentOnly && user?.programme?.level === 'PHD';
 
   const [tab, setTab] = useState<PageTab>(isPhdScholar ? 'phd' : 'projects');
@@ -78,6 +81,19 @@ export function ProjectsPhdPage() {
   const [projStudentId, setProjStudentId] = useState('');
   const [projSupervisorId, setProjSupervisorId] = useState('');
   const [projTerm, setProjTerm] = useState('Odd 2026');
+
+  // Edit Project / Panel Modal
+  const [editProjectModal, setEditProjectModal] = useState<ProjectItem | null>(null);
+  const [editProjTitle, setEditProjTitle] = useState('');
+  const [editProjSupId, setEditProjSupId] = useState('');
+  const [editProjTerm, setEditProjTerm] = useState('');
+  const [editProjPanelIds, setEditProjPanelIds] = useState<string[]>([]);
+  const [projPanelIds, setProjPanelIds] = useState<string[]>([]);
+
+  // PhD Committee Management Modal
+  const [committeeScholar, setCommitteeScholar] = useState<PhdScholarItem | null>(null);
+  const [commFacultyId, setCommFacultyId] = useState('');
+  const [commRole, setCommRole] = useState<'CHAIR' | 'GUIDE' | 'MEMBER'>('MEMBER');
 
   // Schedule Review Modal
   const [schedProject, setSchedProject] = useState<ProjectItem | null>(null);
@@ -104,21 +120,35 @@ export function ProjectsPhdPage() {
   const [evalPublish, setEvalPublish] = useState(true);
   const [confirmPhdOpen, setConfirmPhdOpen] = useState(false);
 
+  useEffect(() => {
+    if (!gradeDrawer && !phdDrawer) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setGradeDrawer(null);
+        setPhdDrawer(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [gradeDrawer, phdDrawer]);
+
   const projectsQuery = useQuery({
-    queryKey: ['projects-list'],
+    queryKey: ['projects-list', activeAssignment?.id],
     enabled: !isAdminOnly,
     queryFn: async () => (await apiRequest<ProjectsListResponse>('/projects')).data,
   });
 
   const phdQuery = useQuery({
-    queryKey: ['phd-scholars'],
+    queryKey: ['phd-scholars', activeAssignment?.id],
     enabled: !isAdminOnly,
     queryFn: async () => (await apiRequest<PhdScholarItem[]>('/phd/scholars')).data,
   });
 
+  const canManageProjectsOrCommittees = Boolean(projectsQuery.data?.canCreateProject);
+
   const projMetaQuery = useQuery({
     queryKey: ['projects-meta'],
-    enabled: createProjOpen,
+    enabled: createProjOpen || Boolean(editProjectModal) || Boolean(committeeScholar),
     queryFn: async () =>
       (
         await apiRequest<{
@@ -147,13 +177,16 @@ export function ProjectsPhdPage() {
   const createProjectMutation = useMutation({
     mutationFn: async () => {
       const supFac = projMetaQuery.data?.faculty.find((f) => f.id === projSupervisorId);
+      const selectedPanel = Array.from(
+        new Set([...(supFac ? [supFac.user.id] : []), ...projPanelIds])
+      );
       return apiRequest('/projects', {
         method: 'POST',
         body: JSON.stringify({
           title: projTitle.trim(),
           studentId: projStudentId,
           supervisorId: projSupervisorId,
-          panelUserIds: supFac ? [supFac.user.id] : [],
+          panelUserIds: selectedPanel,
           academicTerm: projTerm.trim(),
         }),
       });
@@ -162,7 +195,59 @@ export function ProjectsPhdPage() {
       invalidateAll();
       setCreateProjOpen(false);
       setProjTitle('');
+      setProjPanelIds([]);
       toast('Project registered', { variant: 'success' });
+    },
+    onError,
+  });
+
+  const updateProjectMutation = useMutation({
+    mutationFn: async () => {
+      if (!editProjectModal) return;
+      return apiRequest(`/projects/${editProjectModal.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          title: editProjTitle.trim(),
+          supervisorId: editProjSupId,
+          academicTerm: editProjTerm.trim(),
+          panelUserIds: editProjPanelIds,
+        }),
+      });
+    },
+    onSuccess: () => {
+      invalidateAll();
+      setEditProjectModal(null);
+      toast('Project & panel updated', { variant: 'success' });
+    },
+    onError,
+  });
+
+  const assignCommitteeMutation = useMutation({
+    mutationFn: async () => {
+      if (!committeeScholar || !commFacultyId) return;
+      return apiRequest(`/phd/scholars/${committeeScholar.id}/committee`, {
+        method: 'POST',
+        body: JSON.stringify({
+          facultyId: commFacultyId,
+          committeeRole: commRole,
+        }),
+      });
+    },
+    onSuccess: () => {
+      invalidateAll();
+      toast('Doctoral committee updated', { variant: 'success' });
+    },
+    onError,
+  });
+
+  const removeCommitteeMutation = useMutation({
+    mutationFn: async ({ studentId, committeeId }: { studentId: string; committeeId: string }) =>
+      apiRequest(`/phd/scholars/${studentId}/committee/${committeeId}`, {
+        method: 'DELETE',
+      }),
+    onSuccess: () => {
+      invalidateAll();
+      toast('Committee member removed', { variant: 'success' });
     },
     onError,
   });
@@ -349,6 +434,13 @@ export function ProjectsPhdPage() {
         <div className="space-y-5">
           {projectsQuery.isLoading ? (
             <TableSkeleton rows={4} cols={3} />
+          ) : projectsQuery.isError ? (
+            <Card className="flex items-center justify-between gap-3 p-5">
+              <p className="text-sm text-[#BE123C]">Unable to load projects. Please retry.</p>
+              <Button variant="outline" size="sm" onClick={() => projectsQuery.refetch()}>
+                Retry
+              </Button>
+            </Card>
           ) : projects.length === 0 ? (
             <Card className="p-10 text-center text-sm text-text-muted">
               No student projects assigned in your scope yet.
@@ -371,7 +463,7 @@ export function ProjectsPhdPage() {
                       </span>
                       <Badge variant="default">{proj.academicTerm}</Badge>
                     </div>
-                    <h2 className="break-words font-serif text-2xl leading-tight text-text-primary">{proj.title}</h2>
+                    <h2 className="break-words font-sans text-lg font-semibold leading-tight text-text-primary">{proj.title}</h2>
                     <dl className="mt-3 grid gap-x-8 gap-y-3 border-l-2 border-[#b59a68] pl-4 sm:grid-cols-[auto_minmax(0,1fr)]">
                       <div>
                         <dt className="text-xs font-medium text-text-secondary">Supervisor</dt>
@@ -388,20 +480,37 @@ export function ProjectsPhdPage() {
                     </dl>
                   </div>
 
-                  {proj.capabilities.canScheduleReview && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setSchedProject(proj);
-                        setSchedDate('');
-                        setSchedVenue('CSE Seminar Hall');
-                      }}
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Schedule Review
-                    </Button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {canManageProjectsOrCommittees && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setEditProjTitle(proj.title);
+                          setEditProjSupId(proj.supervisor.id);
+                          setEditProjTerm(proj.academicTerm);
+                          setEditProjPanelIds(proj.panelMembers.map((m) => m.id));
+                          setEditProjectModal(proj);
+                        }}
+                      >
+                        Edit Panel
+                      </Button>
+                    )}
+                    {proj.capabilities.canScheduleReview && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setSchedProject(proj);
+                          setSchedDate('');
+                          setSchedVenue('CSE Seminar Hall');
+                        }}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Schedule Review
+                      </Button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Horizontal Review Timeline */}
@@ -459,7 +568,7 @@ export function ProjectsPhdPage() {
                           )}
                         </div>
 
-                        {proj.capabilities.canGradeReview && (
+                        {proj.capabilities.canGradeReview && rev.status !== 'PUBLISHED' && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -485,6 +594,13 @@ export function ProjectsPhdPage() {
         <div className="space-y-5">
           {phdQuery.isLoading ? (
             <TableSkeleton rows={3} cols={3} />
+          ) : phdQuery.isError ? (
+            <Card className="flex items-center justify-between gap-3 p-5">
+              <p className="text-sm text-[#BE123C]">Unable to load Ph.D. scholar records.</p>
+              <Button variant="outline" size="sm" onClick={() => phdQuery.refetch()}>
+                Retry
+              </Button>
+            </Card>
           ) : scholars.length === 0 ? (
             <Card className="p-10 text-center text-sm text-text-muted">
               No Ph.D. scholar records found in your scope.
@@ -541,6 +657,19 @@ export function ProjectsPhdPage() {
                         ))}
                       </div>
                     </div>
+                    {canManageProjectsOrCommittees && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setCommitteeScholar(scholar);
+                          setCommFacultyId(projMetaQuery.data?.faculty[0]?.id ?? '');
+                          setCommRole('MEMBER');
+                        }}
+                      >
+                        Manage Committee
+                      </Button>
+                    )}
                   </div>
 
                   {/* Visual 3-Stage Doctoral Progress Track */}
@@ -612,7 +741,7 @@ export function ProjectsPhdPage() {
                             )}
                           </div>
 
-                          {scholar.canRecordEvaluation && (
+                          {scholar.canRecordEvaluation && (!record?.isPublished || record.outcome === 'REVISED') && (
                             <Button
                               size="sm"
                               variant="outline"
@@ -620,7 +749,7 @@ export function ProjectsPhdPage() {
                               className="w-full"
                             >
                               <ClipboardEdit className="h-3.5 w-3.5" />
-                              Record Evaluation
+                              {record?.outcome === 'REVISED' ? 'Re-evaluate Outcome' : 'Record Evaluation'}
                             </Button>
                           )}
                         </div>
@@ -694,6 +823,32 @@ export function ProjectsPhdPage() {
                 onChange={(e) => setProjTerm(e.target.value)}
               />
             </div>
+            <div className="space-y-1">
+              <span className="text-xs font-semibold block">Review Panel Members (Optional)</span>
+              <div className="max-h-32 overflow-y-auto rounded-md border border-border p-2 space-y-1">
+                {(projMetaQuery.data?.faculty ?? []).map((f) => {
+                  const checked = projPanelIds.includes(f.user.id);
+                  return (
+                    <label key={f.id} className="flex items-center gap-2 text-xs cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setProjPanelIds((prev) =>
+                            e.target.checked
+                              ? [...prev, f.user.id]
+                              : prev.filter((id) => id !== f.user.id)
+                          )
+                        }
+                      />
+                      <span>
+                        {f.user.fullName} ({f.department.code})
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => setCreateProjOpen(false)}>
                 Cancel
@@ -707,6 +862,183 @@ export function ProjectsPhdPage() {
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* EDIT PROJECT & PANEL MODAL */}
+      <Dialog open={Boolean(editProjectModal)} onOpenChange={(o) => !o && setEditProjectModal(null)}>
+        <DialogContent className="max-w-md rounded-md">
+          <DialogHeader>
+            <DialogTitle>Edit Project &amp; Review Panel</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateProjectMutation.mutate();
+            }}
+            className="space-y-3.5"
+          >
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Project Title</label>
+              <Input
+                required
+                value={editProjTitle}
+                onChange={(e) => setEditProjTitle(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Supervisor</label>
+              <SelectInput
+                required
+                value={editProjSupId}
+                onChange={(e) => setEditProjSupId(e.target.value)}
+              >
+                {(projMetaQuery.data?.faculty ?? []).map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.user.fullName} ({f.department.code})
+                  </option>
+                ))}
+              </SelectInput>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Academic Term</label>
+              <Input
+                required
+                value={editProjTerm}
+                onChange={(e) => setEditProjTerm(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <span className="text-xs font-semibold block">Review Panel Members</span>
+              <div className="max-h-36 overflow-y-auto rounded-md border border-border p-2 space-y-1">
+                {(projMetaQuery.data?.faculty ?? []).map((f) => {
+                  const checked = editProjPanelIds.includes(f.user.id);
+                  return (
+                    <label key={f.id} className="flex items-center gap-2 text-xs cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setEditProjPanelIds((prev) =>
+                            e.target.checked
+                              ? [...prev, f.user.id]
+                              : prev.filter((id) => id !== f.user.id)
+                          )
+                        }
+                      />
+                      <span>
+                        {f.user.fullName} ({f.department.code})
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setEditProjectModal(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={updateProjectMutation.isPending}
+                className="bg-[#0B1F3A] text-white"
+              >
+                Save Project
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* MANAGE PH.D. COMMITTEE MODAL */}
+      <Dialog
+        open={Boolean(committeeScholar)}
+        onOpenChange={(o) => !o && setCommitteeScholar(null)}
+      >
+        <DialogContent className="max-w-md rounded-md">
+          <DialogHeader>
+            <DialogTitle>
+              Doctoral Committee — {committeeScholar?.user.fullName}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              {(scholars.find((s) => s.id === committeeScholar?.id)?.committees ?? []).map((c) => (
+                <div
+                  key={c.id}
+                  className="flex items-center justify-between gap-2 rounded-md border border-border bg-canvas px-3 py-2 text-xs"
+                >
+                  <div>
+                    <span className="font-semibold">{c.committeeRole}</span> ·{' '}
+                    <span>{c.faculty.user.fullName}</span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="text-[#BE123C]"
+                    disabled={removeCommitteeMutation.isPending}
+                    onClick={() =>
+                      removeCommitteeMutation.mutate({
+                        studentId: committeeScholar!.id,
+                        committeeId: c.id,
+                      })
+                    }
+                  >
+                    Remove
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                assignCommitteeMutation.mutate();
+              }}
+              className="space-y-3 border-t border-border pt-3"
+            >
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <label className="space-y-1 text-xs font-semibold">
+                  Faculty Member
+                  <SelectInput
+                    required
+                    value={commFacultyId}
+                    onChange={(e) => setCommFacultyId(e.target.value)}
+                  >
+                    <option value="">Select faculty</option>
+                    {(projMetaQuery.data?.faculty ?? []).map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.user.fullName} ({f.department.code})
+                      </option>
+                    ))}
+                  </SelectInput>
+                </label>
+                <label className="space-y-1 text-xs font-semibold">
+                  Role
+                  <SelectInput
+                    value={commRole}
+                    onChange={(e) => setCommRole(e.target.value as 'CHAIR' | 'GUIDE' | 'MEMBER')}
+                  >
+                    <option value="CHAIR">CHAIR</option>
+                    <option value="GUIDE">GUIDE</option>
+                    <option value="MEMBER">MEMBER</option>
+                  </SelectInput>
+                </label>
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={() => setCommitteeScholar(null)}>
+                  Close
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={assignCommitteeMutation.isPending || !commFacultyId}
+                  className="bg-[#0B1F3A] text-white"
+                >
+                  Add / Update Member
+                </Button>
+              </div>
+            </form>
+          </div>
         </DialogContent>
       </Dialog>
 
@@ -765,7 +1097,12 @@ export function ProjectsPhdPage() {
 
       {/* ENTER REVIEW RESULTS SLIDE-OVER DRAWER */}
       {gradeDrawer && (
-        <div className="fixed inset-0 z-50 flex justify-end">
+        <div
+          className="fixed inset-0 z-50 flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Enter Review Results"
+        >
           <div
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
             onClick={() => setGradeDrawer(null)}
@@ -782,6 +1119,7 @@ export function ProjectsPhdPage() {
               </div>
               <button
                 type="button"
+                aria-label="Close review results drawer"
                 onClick={() => setGradeDrawer(null)}
                 className="rounded-lg p-1.5 text-text-muted hover:bg-canvas-subtle"
               >
@@ -859,7 +1197,12 @@ export function ProjectsPhdPage() {
 
       {/* RECORD PH.D. EVALUATION SLIDE-OVER DRAWER */}
       {phdDrawer && (
-        <div className="fixed inset-0 z-50 flex justify-end">
+        <div
+          className="fixed inset-0 z-50 flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Record Ph.D. Evaluation"
+        >
           <div
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
             onClick={() => setPhdDrawer(null)}
@@ -876,6 +1219,7 @@ export function ProjectsPhdPage() {
               </div>
               <button
                 type="button"
+                aria-label="Close Ph.D. evaluation drawer"
                 onClick={() => setPhdDrawer(null)}
                 className="rounded-lg p-1.5 text-text-muted hover:bg-canvas-subtle"
               >

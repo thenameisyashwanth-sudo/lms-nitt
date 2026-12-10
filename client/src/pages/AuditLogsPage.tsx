@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Search } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Input, SelectInput } from '@/components/ui/input';
 import { PaginationBar, TableSkeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/context/AuthContext';
@@ -14,17 +13,10 @@ import {
   formatAuditScope,
   formatTimestamp,
 } from '@/lib/utils';
-import { AuditLogEntry, AuditScope } from '@/types/lms';
-
-const SCOPE_BADGE: Record<AuditScope, 'default' | 'info' | 'warning' | 'danger'> = {
-  OWN: 'default',
-  DEPARTMENT: 'info',
-  ACADEMIC_WORKFLOW: 'warning',
-  SYSTEM: 'danger',
-};
+import { AuditLogEntry } from '@/types/lms';
 
 export function AuditLogsPage() {
-  const { hasPermission } = useAuth();
+  const { hasPermission, user, activeAssignment } = useAuth();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [moduleFilter, setModuleFilter] = useState('');
@@ -32,8 +24,8 @@ export function AuditLogsPage() {
   const [toDate, setToDate] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['audit-logs', page, search, moduleFilter, fromDate, toDate],
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ['audit-logs', user?.id, activeAssignment?.id, page, search, moduleFilter, fromDate, toDate],
     queryFn: async () => {
       const params = new URLSearchParams({
         page: String(page),
@@ -48,11 +40,11 @@ export function AuditLogsPage() {
   });
 
   const scopeLabel = hasPermission('audit:view_system')
-    ? 'Institute-Wide Records'
+    ? 'Institute-wide activity'
     : hasPermission('audit:view_academic')
-    ? 'Academic & Departmental Records'
+    ? 'Academic and departmental activity'
     : hasPermission('audit:view_department')
-    ? 'Department Records'
+    ? 'Department activity'
     : 'Personal Activity';
 
   const personal = scopeLabel === 'Personal Activity';
@@ -67,31 +59,29 @@ export function AuditLogsPage() {
             Search sign-ins and changes to institute records.
           </p>
         </div>
-        <Badge variant="navy">{scopeLabel}</Badge>
+        {!personal && <div className="border-l-2 border-[#b29559] pl-3 text-sm text-text-secondary">{scopeLabel}</div>}
       </div>
 
-      <Card className="audit-register">
-        <CardHeader>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <CardTitle>Recent Activity</CardTitle>
-              <CardDescription>
-                Select an entry to see who made the change and what was recorded.
-              </CardDescription>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative w-full sm:w-64">
-                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-text-muted" />
+      <Card>
+        <section aria-label="Activity filters" className="border-b border-border p-4 sm:p-6">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[2fr_1.4fr_1fr_1fr]">
+            <label className="grid min-w-0 gap-2 text-sm font-medium">
+              Search records
+              <span className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-muted" />
                 <Input
                   value={search}
                   onChange={(e) => {
                     setSearch(e.target.value);
                     setPage(1);
                   }}
-                  placeholder="Search action, actor, or record..."
-                  className="pl-8"
+                  placeholder="Action, name or record"
+                  className="w-full pl-10"
                 />
-              </div>
+              </span>
+            </label>
+            <label className="grid min-w-0 gap-2 text-sm font-medium">
+              Service area
               <SelectInput
                 aria-label="Filter activity by category"
                 value={moduleFilter}
@@ -99,17 +89,16 @@ export function AuditLogsPage() {
                   setModuleFilter(e.target.value);
                   setPage(1);
                 }}
-                className="w-40"
+                className="w-full"
               >
-                <option value="">All Categories</option>
-                <option value="IDENTITY">Authentication</option>
-                <option value="PROFILE">Profile</option>
-                <option value="ACADEMIC_DATA">Academics</option>
-                <option value="LEARNING_MATERIALS">Learning Materials</option>
-                <option value="TIMETABLE">Timetable</option>
-                <option value="ASSESSMENT">Assessments &amp; Marks</option>
-                <option value="ADMINISTRATION">Administration</option>
+                <option value="">All service areas</option>
+                {['IDENTITY', 'PROFILE', 'ACADEMIC_DATA', 'LEARNING_MATERIALS', 'TIMETABLE', 'ASSESSMENT', 'PROJECTS', 'PHD', 'ADMINISTRATION', 'SECURITY'].map(area => (
+                  <option key={area} value={area}>{formatAuditModule(area)}</option>
+                ))}
               </SelectInput>
+            </label>
+            <label className="grid min-w-0 gap-2 text-sm font-medium">
+              From date
               <Input
                 type="date"
                 aria-label="From date"
@@ -119,8 +108,11 @@ export function AuditLogsPage() {
                   setFromDate(e.target.value);
                   setPage(1);
                 }}
-                className="w-36 text-xs"
+                className="w-full min-w-0"
               />
+            </label>
+            <label className="grid min-w-0 gap-2 text-sm font-medium">
+              To date
               <Input
                 type="date"
                 aria-label="To date"
@@ -130,8 +122,15 @@ export function AuditLogsPage() {
                   setToDate(e.target.value);
                   setPage(1);
                 }}
-                className="w-36 text-xs"
+                className="w-full min-w-0"
               />
+            </label>
+          </div>
+        </section>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
+          <div><h2 className="text-lg font-semibold text-text-primary">Activity register</h2>
+            <p className="mt-1 text-xs text-text-secondary">Select an entry for details</p>
+          </div>
               {(fromDate || toDate || moduleFilter || search) && (
                 <Button
                   type="button"
@@ -145,12 +144,11 @@ export function AuditLogsPage() {
                     setPage(1);
                   }}
                 >
-                  Clear
+                  Clear filters
                 </Button>
               )}
-            </div>
-          </div>
-        </CardHeader>
+
+        </div>
 
         <CardContent className="p-0">
           {isLoading ? (
@@ -158,6 +156,7 @@ export function AuditLogsPage() {
           ) : error ? (
             <div className="p-8 text-center text-sm text-[#BE123C]">
               {(error as Error).message}
+              <Button variant="ghost" onClick={() => void refetch()}>Retry</Button>
             </div>
           ) : !data?.data.length ? (
             <div className="p-10 text-center text-sm text-text-muted">
@@ -169,12 +168,12 @@ export function AuditLogsPage() {
                 <thead>
                   <tr className="border-b border-border bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted">
                     <th className="w-9 px-3 py-3" />
-                    <th className="w-40 px-3 py-3">Timestamp</th>
+                    <th className="w-40 px-3 py-3">Date and time</th>
                     <th className="w-52 px-3 py-3">User</th>
                     <th className="px-3 py-3">Action</th>
-                    <th className="w-32 px-3 py-3">Category</th>
-                    <th className="w-28 px-3 py-3">Level</th>
-                    {!personal && <th className="w-32 px-3 py-3 whitespace-nowrap">IP Address</th>}
+                    <th className="w-32 px-3 py-3">Service area</th>
+                    <th className="w-28 px-3 py-3">Record scope</th>
+                    {!personal && <th className="w-32 px-3 py-3 whitespace-nowrap">IP address</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-[13px]">
@@ -201,7 +200,7 @@ export function AuditLogsPage() {
                               <ChevronRight className="h-4 w-4" />
                             )}
                           </td>
-                          <td className="px-3 py-2.5 tabular-nums text-xs tabular-nums whitespace-nowrap text-text-secondary">
+                          <td className="px-3 py-2.5 tabular-nums text-xs whitespace-nowrap text-text-secondary">
                             {formatTimestamp(log.createdAt)}
                           </td>
                           <td className="px-3 py-2.5">
@@ -225,9 +224,7 @@ export function AuditLogsPage() {
                             {formatAuditModule(log.module)}
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap">
-                            <Badge variant={SCOPE_BADGE[log.auditScope]}>
-                              {formatAuditScope(log.auditScope)}
-                            </Badge>
+                            <span className="text-sm text-text-secondary">{formatAuditScope(log.auditScope)}</span>
                           </td>
                           {!personal && <td className="px-3 py-2.5 tabular-nums text-xs text-text-muted whitespace-nowrap">
                             {log.ipAddress ?? '—'}
@@ -238,14 +235,14 @@ export function AuditLogsPage() {
                             <td colSpan={personal ? 6 : 7} className="px-6 py-4 border-t border-border">
                               <div className="mb-3 flex flex-wrap items-center gap-3 text-[11px] text-text-muted">
                                 <span>
-                                  Event Code:{' '}
+                                  Event reference:{' '}
                                   <code className="rounded bg-canvas-surface border border-border px-1.5 py-0.5 tabular-nums text-text-secondary">
                                     {log.action}
                                   </code>
                                 </span>
                                 {!personal && log.entityId && (
                                   <span>
-                                    Record ID:{' '}
+                                    Record reference:{' '}
                                     <code className="rounded bg-canvas-surface border border-border px-1.5 py-0.5 tabular-nums text-text-secondary">
                                       {log.entityId}
                                     </code>
@@ -255,22 +252,22 @@ export function AuditLogsPage() {
                               <div className="grid md:grid-cols-2 gap-4">
                                 <div>
                                   <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#BE123C] dark:text-[#FDA4AF]">
-                                    Previous State
+                                    Before the change
                                   </div>
                                   <pre className="rounded-md border border-border bg-canvas-surface p-3 tabular-nums text-xs overflow-x-auto max-h-60 text-text-secondary">
-                                    {log.oldValue
+                                    {log.oldValue != null
                                       ? JSON.stringify(log.oldValue, null, 2)
-                                      : 'null (New record / No prior state)'}
+                                      : 'No previous details available.'}
                                   </pre>
                                 </div>
                                 <div>
                                   <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#047857] dark:text-[#6EE7B7]">
-                                    Updated State
+                                    After the change
                                   </div>
                                   <pre className="rounded-md border border-border bg-canvas-surface p-3 tabular-nums text-xs overflow-x-auto max-h-60 text-text-secondary">
-                                    {log.newValue
+                                    {log.newValue != null
                                       ? JSON.stringify(log.newValue, null, 2)
-                                      : 'null (Record removed / No new state)'}
+                                      : 'No updated details available.'}
                                   </pre>
                                 </div>
                               </div>

@@ -32,6 +32,13 @@ import {
   Semester,
 } from '@/types/lms';
 
+interface DirectoryFacultyOption {
+  id: string;
+  designation: string;
+  user: { id: string; fullName: string };
+  department: { id: string; code: string; name: string };
+}
+
 type TabKey = 'departments' | 'programmes' | 'terms' | 'courses' | 'enrolments';
 
 export function AcademicDataPage() {
@@ -53,10 +60,15 @@ export function AcademicDataPage() {
   const canDeleteProg = hasPermission('programme:delete');
 
   const canManageYears = hasPermission('academic_year:create');
+  const canEditYears = hasPermission('academic_year:edit');
   const canManageSemesters = hasPermission('semester:create');
+  const canEditSemesters = hasPermission('semester:edit');
   const canManageCourses = hasPermission('course:create');
+  const canEditCourses = hasPermission('course:edit');
   const canCreateOfferings = hasPermission('course_offering:create');
+  const canEditOfferings = hasPermission('course_offering:edit');
   const canCreateEnrolments = hasPermission('enrolment:create');
+  const canEditEnrolments = hasPermission('enrolment:edit');
 
   // Shared lookup lists (paginated to fetch complete authorized sets)
   const { data: allDepts } = useQuery({
@@ -92,6 +104,12 @@ export function AcademicDataPage() {
       fetchAllPages<{ id: string; rollNumber: string; user: { fullName: string; email: string } }>(
         '/directory/students'
       ),
+  });
+
+  const { data: allFaculty } = useQuery({
+    queryKey: ['faculty-lookup-academic'],
+    enabled: tab === 'courses' && (canCreateOfferings || canEditOfferings),
+    queryFn: () => fetchAllPages<DirectoryFacultyOption>('/directory/faculty'),
   });
 
   // Tab Queries
@@ -158,24 +176,44 @@ export function AcademicDataPage() {
   const [progDuration, setProgDuration] = useState('4');
   const [progDeptId, setProgDeptId] = useState('');
 
-  const [semModalOpen, setSemModalOpen] = useState(false);
+  const [yearModal, setYearModal] = useState<{ open: boolean; editing: AcademicYear | null }>({
+    open: false,
+    editing: null,
+  });
+  const [yearLabel, setYearLabel] = useState('');
+  const [yearStart, setYearStart] = useState('2026-07-01');
+  const [yearEnd, setYearEnd] = useState('2027-06-30');
+  const [yearIsCurrent, setYearIsCurrent] = useState(false);
+
+  const [semModal, setSemModal] = useState<{ open: boolean; editing: Semester | null }>({
+    open: false,
+    editing: null,
+  });
   const [semYearId, setSemYearId] = useState('');
   const [semName, setSemName] = useState('');
   const [semTerm, setSemTerm] = useState('1');
   const [semStart, setSemStart] = useState('2027-01-05');
   const [semEnd, setSemEnd] = useState('2027-05-15');
+  const [semIsActive, setSemIsActive] = useState(false);
 
-  const [courseModalOpen, setCourseModalOpen] = useState(false);
+  const [courseModal, setCourseModal] = useState<{ open: boolean; editing: Course | null }>({
+    open: false,
+    editing: null,
+  });
   const [courseCode, setCourseCode] = useState('');
   const [courseTitle, setCourseTitle] = useState('');
   const [courseCredits, setCourseCredits] = useState('4');
   const [courseDeptId, setCourseDeptId] = useState('');
 
-  const [offeringModalOpen, setOfferingModalOpen] = useState(false);
+  const [offeringModal, setOfferingModal] = useState<{
+    open: boolean;
+    editing: CourseOffering | null;
+  }>({ open: false, editing: null });
   const [offCourseId, setOffCourseId] = useState('');
   const [offSemId, setOffSemId] = useState('');
   const [offSection, setOffSection] = useState('A');
   const [offBatch, setOffBatch] = useState('');
+  const [offFacultyIds, setOffFacultyIds] = useState<string[]>([]);
 
   const [enrolModalOpen, setEnrolModalOpen] = useState(false);
   const [enrolStudentId, setEnrolStudentId] = useState('');
@@ -268,9 +306,46 @@ export function AcademicDataPage() {
     onError: handleMutationError,
   });
 
-  const createSemester = useMutation({
-    mutationFn: async () =>
-      apiRequest('/semesters', {
+  const saveAcademicYear = useMutation({
+    mutationFn: async () => {
+      const payload = {
+        label: yearLabel.trim(),
+        startDate: yearStart,
+        endDate: yearEnd,
+        isCurrent: yearIsCurrent,
+      };
+      if (yearModal.editing) {
+        return apiRequest(`/academic-years/${yearModal.editing.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+      }
+      return apiRequest('/academic-years', { method: 'POST', body: JSON.stringify(payload) });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['years-lookup'] });
+      qc.invalidateQueries({ queryKey: ['semesters'] });
+      setYearModal({ open: false, editing: null });
+      toast('Academic year saved', { variant: 'success' });
+    },
+    onError: handleMutationError,
+  });
+
+  const saveSemester = useMutation({
+    mutationFn: async () => {
+      if (semModal.editing) {
+        return apiRequest(`/semesters/${semModal.editing.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            name: semName,
+            termNumber: Number(semTerm),
+            startDate: semStart,
+            endDate: semEnd,
+            isActive: semIsActive,
+          }),
+        });
+      }
+      return apiRequest('/semesters', {
         method: 'POST',
         body: JSON.stringify({
           academicYearId: semYearId,
@@ -278,51 +353,101 @@ export function AcademicDataPage() {
           termNumber: Number(semTerm),
           startDate: semStart,
           endDate: semEnd,
+          isActive: semIsActive,
         }),
+      });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['semesters'] });
+      qc.invalidateQueries({ queryKey: ['semesters-lookup'] });
+      setSemModal({ open: false, editing: null });
+      toast('Semester saved', { variant: 'success' });
+    },
+    onError: handleMutationError,
+  });
+
+  const activateSemester = useMutation({
+    mutationFn: async (id: string) =>
+      apiRequest(`/semesters/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: true }),
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['semesters'] });
       qc.invalidateQueries({ queryKey: ['semesters-lookup'] });
-      setSemModalOpen(false);
-      toast('Semester created', { variant: 'success' });
+      toast('Active semester updated', { variant: 'success' });
     },
     onError: handleMutationError,
   });
 
-  const createCourse = useMutation({
-    mutationFn: async () =>
-      apiRequest('/courses', {
-        method: 'POST',
-        body: JSON.stringify({
-          code: courseCode,
-          title: courseTitle,
-          credits: Number(courseCredits),
-          departmentId: courseDeptId,
-        }),
-      }),
+  const saveCourse = useMutation({
+    mutationFn: async () => {
+      const payload = {
+        code: courseCode,
+        title: courseTitle,
+        credits: Number(courseCredits),
+        departmentId: courseDeptId,
+      };
+      if (courseModal.editing) {
+        return apiRequest(`/courses/${courseModal.editing.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+      }
+      return apiRequest('/courses', { method: 'POST', body: JSON.stringify(payload) });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['courses-lookup'] });
-      setCourseModalOpen(false);
-      toast('Course created', { variant: 'success' });
+      qc.invalidateQueries({ queryKey: ['course-offerings'] });
+      setCourseModal({ open: false, editing: null });
+      toast('Course saved', { variant: 'success' });
     },
     onError: handleMutationError,
   });
 
-  const createOffering = useMutation({
-    mutationFn: async () =>
-      apiRequest('/course-offerings', {
+  const saveOffering = useMutation({
+    mutationFn: async () => {
+      if (offeringModal.editing) {
+        return apiRequest(`/course-offerings/${offeringModal.editing.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            section: offSection,
+            batchLabel: offBatch || null,
+            facultyIds: offFacultyIds,
+          }),
+        });
+      }
+      return apiRequest('/course-offerings', {
         method: 'POST',
         body: JSON.stringify({
           courseId: offCourseId,
           semesterId: offSemId,
           section: offSection,
           batchLabel: offBatch || null,
+          facultyIds: offFacultyIds,
         }),
-      }),
+      });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['course-offerings'] });
-      setOfferingModalOpen(false);
-      toast('Course offering created', { variant: 'success' });
+      qc.invalidateQueries({ queryKey: ['offerings-lookup'] });
+      setOfferingModal({ open: false, editing: null });
+      toast('Course offering saved', { variant: 'success' });
+    },
+    onError: handleMutationError,
+  });
+
+  const toggleEnrolmentStatus = useMutation({
+    mutationFn: async ({ id, isActive }: { id: string; isActive: boolean }) =>
+      apiRequest(`/enrolments/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive }),
+      }),
+    onSuccess: (_, vars) => {
+      qc.invalidateQueries({ queryKey: ['enrolments'] });
+      toast(vars.isActive ? 'Enrolment reactivated' : 'Student dropped from offering', {
+        variant: 'success',
+      });
     },
     onError: handleMutationError,
   });
@@ -471,19 +596,42 @@ export function AcademicDataPage() {
                 </Button>
               )}
 
-              {tab === 'terms' && canManageSemesters && (
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    setSemYearId(allYears?.[0]?.id ?? '');
-                    setSemName('');
-                    setSemTerm('2');
-                    setSemModalOpen(true);
-                  }}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  New Semester
-                </Button>
+              {tab === 'terms' && (canManageYears || canManageSemesters) && (
+                <>
+                  {canManageYears && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setYearLabel('');
+                        setYearStart('2027-07-01');
+                        setYearEnd('2028-06-30');
+                        setYearIsCurrent(false);
+                        setYearModal({ open: true, editing: null });
+                      }}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      New Academic Year
+                    </Button>
+                  )}
+                  {canManageSemesters && (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setSemYearId(allYears?.[0]?.id ?? '');
+                        setSemName('');
+                        setSemTerm('2');
+                        setSemStart('2027-01-05');
+                        setSemEnd('2027-05-15');
+                        setSemIsActive(false);
+                        setSemModal({ open: true, editing: null });
+                      }}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      New Semester
+                    </Button>
+                  )}
+                </>
               )}
 
               {tab === 'courses' && canManageCourses && (
@@ -495,7 +643,7 @@ export function AcademicDataPage() {
                     setCourseTitle('');
                     setCourseCredits('4');
                     setCourseDeptId(allDepts?.[0]?.id ?? '');
-                    setCourseModalOpen(true);
+                    setCourseModal({ open: true, editing: null });
                   }}
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -511,7 +659,8 @@ export function AcademicDataPage() {
                     setOffSemId(allSemesters?.[0]?.id ?? '');
                     setOffSection('A');
                     setOffBatch('');
-                    setOfferingModalOpen(true);
+                    setOffFacultyIds([]);
+                    setOfferingModal({ open: true, editing: null });
                   }}
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -555,6 +704,11 @@ export function AcademicDataPage() {
             <>
               {deptQuery.isLoading ? (
                 <TableSkeleton rows={4} cols={4} />
+              ) : deptQuery.isError ? (
+                <div className="p-6 flex items-center justify-between gap-3 text-sm">
+                  <span className="text-[#BE123C]">Failed to load departments.</span>
+                  <Button size="sm" variant="outline" onClick={() => deptQuery.refetch()}>Retry</Button>
+                </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
@@ -636,6 +790,11 @@ export function AcademicDataPage() {
             <>
               {progQuery.isLoading ? (
                 <TableSkeleton rows={4} cols={5} />
+              ) : progQuery.isError ? (
+                <div className="p-6 flex items-center justify-between gap-3 text-sm">
+                  <span className="text-[#BE123C]">Failed to load programmes.</span>
+                  <Button size="sm" variant="outline" onClick={() => progQuery.refetch()}>Retry</Button>
+                </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
@@ -713,8 +872,42 @@ export function AcademicDataPage() {
           {/* SEMESTERS TABLE */}
           {tab === 'terms' && (
             <>
+              {allYears && allYears.length > 0 && (
+                <div className="border-b border-border bg-canvas/40 px-5 py-3 flex flex-wrap items-center gap-2.5">
+                  <span className="text-xs font-semibold text-text-secondary">Academic Years:</span>
+                  {allYears.map((y) => (
+                    <span
+                      key={y.id}
+                      className="inline-flex items-center gap-2 rounded-md border border-border bg-canvas-surface px-2.5 py-1 text-xs"
+                    >
+                      <span className="font-mono font-medium">{y.label}</span>
+                      {y.isCurrent && <Badge variant="success">Current</Badge>}
+                      {canEditYears && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setYearLabel(y.label);
+                            setYearStart(y.startDate.slice(0, 10));
+                            setYearEnd(y.endDate.slice(0, 10));
+                            setYearIsCurrent(y.isCurrent);
+                            setYearModal({ open: true, editing: y });
+                          }}
+                          className="text-text-muted hover:text-text-primary underline"
+                        >
+                          Edit
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              )}
               {semQuery.isLoading ? (
                 <TableSkeleton rows={4} cols={4} />
+              ) : semQuery.isError ? (
+                <div className="p-6 flex items-center justify-between gap-3 text-sm">
+                  <span className="text-[#BE123C]">Failed to load semesters.</span>
+                  <Button size="sm" variant="outline" onClick={() => semQuery.refetch()}>Retry</Button>
+                </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
@@ -725,6 +918,7 @@ export function AcademicDataPage() {
                         <th className="px-5 py-3">Term #</th>
                         <th className="px-5 py-3">Dates</th>
                         <th className="px-5 py-3">Status</th>
+                        {canEditSemesters && <th className="px-5 py-3 text-right">Actions</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border text-sm">
@@ -741,6 +935,35 @@ export function AcademicDataPage() {
                               {s.isActive ? 'Active Semester' : 'Archived'}
                             </Badge>
                           </td>
+                          {canEditSemesters && (
+                            <td className="px-5 text-right whitespace-nowrap space-x-1.5">
+                              {!s.isActive && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={activateSemester.isPending}
+                                  onClick={() => activateSemester.mutate(s.id)}
+                                >
+                                  Set Active
+                                </Button>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => {
+                                  setSemYearId(s.academicYearId);
+                                  setSemName(s.name);
+                                  setSemTerm(String(s.termNumber));
+                                  setSemStart(s.startDate.slice(0, 10));
+                                  setSemEnd(s.endDate.slice(0, 10));
+                                  setSemIsActive(s.isActive);
+                                  setSemModal({ open: true, editing: s });
+                                }}
+                              >
+                                <Edit2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -756,6 +979,11 @@ export function AcademicDataPage() {
             <>
               {offeringsQuery.isLoading ? (
                 <TableSkeleton rows={5} cols={5} />
+              ) : offeringsQuery.isError ? (
+                <div className="p-6 flex items-center justify-between gap-3 text-sm">
+                  <span className="text-[#BE123C]">Failed to load course offerings.</span>
+                  <Button size="sm" variant="outline" onClick={() => offeringsQuery.refetch()}>Retry</Button>
+                </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
@@ -766,6 +994,9 @@ export function AcademicDataPage() {
                         <th className="px-5 py-3">Semester / Sec</th>
                         <th className="px-5 py-3">Assigned Faculty</th>
                         <th className="px-5 py-3">Enrolled</th>
+                        {(canEditCourses || canEditOfferings) && (
+                          <th className="px-5 py-3 text-right">Actions</th>
+                        )}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border text-sm">
@@ -789,6 +1020,41 @@ export function AcademicDataPage() {
                               'Unassigned'}
                           </td>
                           <td className="px-5 tabular-nums text-xs">{off._count?.enrolments ?? 0}</td>
+                          {(canEditCourses || canEditOfferings) && (
+                            <td className="px-5 text-right whitespace-nowrap space-x-1.5">
+                              {canEditCourses && (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setCourseCode(off.course.code);
+                                    setCourseTitle(off.course.title);
+                                    setCourseCredits(String(off.course.credits));
+                                    setCourseDeptId(off.course.departmentId);
+                                    setCourseModal({ open: true, editing: off.course });
+                                  }}
+                                >
+                                  Edit Course
+                                </Button>
+                              )}
+                              {canEditOfferings && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setOffCourseId(off.courseId);
+                                    setOffSemId(off.semesterId);
+                                    setOffSection(off.section);
+                                    setOffBatch(off.batchLabel ?? '');
+                                    setOffFacultyIds(off.facultyAssignments.map((fa) => fa.faculty.id));
+                                    setOfferingModal({ open: true, editing: off });
+                                  }}
+                                >
+                                  Edit Offering
+                                </Button>
+                              )}
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -804,6 +1070,11 @@ export function AcademicDataPage() {
             <>
               {enrolmentsQuery.isLoading ? (
                 <TableSkeleton rows={5} cols={4} />
+              ) : enrolmentsQuery.isError ? (
+                <div className="p-6 flex items-center justify-between gap-3 text-sm">
+                  <span className="text-[#BE123C]">Failed to load enrolments.</span>
+                  <Button size="sm" variant="outline" onClick={() => enrolmentsQuery.refetch()}>Retry</Button>
+                </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
@@ -814,6 +1085,7 @@ export function AcademicDataPage() {
                         <th className="px-5 py-3">Course Offering</th>
                         <th className="px-5 py-3">Semester</th>
                         <th className="px-5 py-3">Status</th>
+                        {canEditEnrolments && <th className="px-5 py-3 text-right">Actions</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border text-sm">
@@ -840,6 +1112,21 @@ export function AcademicDataPage() {
                               {enr.isActive ? 'Enrolled' : 'Dropped'}
                             </Badge>
                           </td>
+                          {canEditEnrolments && (
+                            <td className="px-5 text-right whitespace-nowrap">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className={enr.isActive ? 'text-[#BE123C]' : 'text-[#047857] dark:text-[#6EE7B7]'}
+                                disabled={toggleEnrolmentStatus.isPending}
+                                onClick={() =>
+                                  toggleEnrolmentStatus.mutate({ id: enr.id, isActive: !enr.isActive })
+                                }
+                              >
+                                {enr.isActive ? 'Drop' : 'Reactivate'}
+                              </Button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -922,7 +1209,7 @@ export function AcademicDataPage() {
             }}
             className="space-y-3.5"
           >
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Code</label>
                 <Input
@@ -953,7 +1240,7 @@ export function AcademicDataPage() {
                 placeholder="B.Tech. Mechanical Engineering"
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Duration (Years)</label>
                 <Input
@@ -996,30 +1283,98 @@ export function AcademicDataPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Semester Modal */}
-      <Dialog open={semModalOpen} onOpenChange={setSemModalOpen}>
+      {/* Academic Year Modal */}
+      <Dialog open={yearModal.open} onOpenChange={(open) => setYearModal((s) => ({ ...s, open }))}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Create Semester</DialogTitle>
+            <DialogTitle>{yearModal.editing ? 'Edit Academic Year' : 'Create Academic Year'}</DialogTitle>
           </DialogHeader>
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              createSemester.mutate();
+              saveAcademicYear.mutate();
             }}
             className="space-y-3.5"
           >
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Academic Year</label>
-              <SelectInput value={semYearId} onChange={(e) => setSemYearId(e.target.value)}>
-                {allYears?.map((y) => (
-                  <option key={y.id} value={y.id}>
-                    {y.label}
-                  </option>
-                ))}
-              </SelectInput>
+              <label className="text-xs font-semibold">Year Label</label>
+              <Input
+                required
+                value={yearLabel}
+                onChange={(e) => setYearLabel(e.target.value)}
+                placeholder="2027-28"
+              />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Start Date</label>
+                <Input
+                  type="date"
+                  required
+                  value={yearStart}
+                  onChange={(e) => setYearStart(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">End Date</label>
+                <Input
+                  type="date"
+                  required
+                  value={yearEnd}
+                  onChange={(e) => setYearEnd(e.target.value)}
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={yearIsCurrent}
+                onChange={(e) => setYearIsCurrent(e.target.checked)}
+              />
+              Set as current academic year
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setYearModal({ open: false, editing: null })}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={saveAcademicYear.isPending}>
+                Save Academic Year
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Semester Modal */}
+      <Dialog open={semModal.open} onOpenChange={(open) => setSemModal((s) => ({ ...s, open }))}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{semModal.editing ? 'Edit Semester' : 'Create Semester'}</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              saveSemester.mutate();
+            }}
+            className="space-y-3.5"
+          >
+            {!semModal.editing && (
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Academic Year</label>
+                <SelectInput value={semYearId} onChange={(e) => setSemYearId(e.target.value)}>
+                  {allYears?.map((y) => (
+                    <option key={y.id} value={y.id}>
+                      {y.label}
+                    </option>
+                  ))}
+                </SelectInput>
+              </div>
+            )}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Semester Name</label>
                 <Input
@@ -1041,7 +1396,7 @@ export function AcademicDataPage() {
                 />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Start Date</label>
                 <Input
@@ -1061,12 +1416,24 @@ export function AcademicDataPage() {
                 />
               </div>
             </div>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={semIsActive}
+                onChange={(e) => setSemIsActive(e.target.checked)}
+              />
+              Set as active semester
+            </label>
             <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={() => setSemModalOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setSemModal({ open: false, editing: null })}
+              >
                 Cancel
               </Button>
-              <Button type="submit" disabled={createSemester.isPending}>
-                Create Semester
+              <Button type="submit" disabled={saveSemester.isPending}>
+                Save Semester
               </Button>
             </div>
           </form>
@@ -1074,19 +1441,19 @@ export function AcademicDataPage() {
       </Dialog>
 
       {/* Course Modal */}
-      <Dialog open={courseModalOpen} onOpenChange={setCourseModalOpen}>
+      <Dialog open={courseModal.open} onOpenChange={(open) => setCourseModal((s) => ({ ...s, open }))}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Create Course</DialogTitle>
+            <DialogTitle>{courseModal.editing ? 'Edit Course' : 'Create Course'}</DialogTitle>
           </DialogHeader>
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              createCourse.mutate();
+              saveCourse.mutate();
             }}
             className="space-y-3.5"
           >
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Course Code</label>
                 <Input
@@ -1128,11 +1495,15 @@ export function AcademicDataPage() {
               </SelectInput>
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={() => setCourseModalOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCourseModal({ open: false, editing: null })}
+              >
                 Cancel
               </Button>
-              <Button type="submit" disabled={createCourse.isPending}>
-                Create Course
+              <Button type="submit" disabled={saveCourse.isPending}>
+                Save Course
               </Button>
             </div>
           </form>
@@ -1140,39 +1511,50 @@ export function AcademicDataPage() {
       </Dialog>
 
       {/* Offering Modal */}
-      <Dialog open={offeringModalOpen} onOpenChange={setOfferingModalOpen}>
+      <Dialog
+        open={offeringModal.open}
+        onOpenChange={(open) => setOfferingModal((s) => ({ ...s, open }))}
+      >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Create Course Offering</DialogTitle>
+            <DialogTitle>
+              {offeringModal.editing
+                ? `Edit Offering — ${offeringModal.editing.course.code}`
+                : 'Create Course Offering'}
+            </DialogTitle>
           </DialogHeader>
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              createOffering.mutate();
+              saveOffering.mutate();
             }}
             className="space-y-3.5"
           >
-            <div className="space-y-1">
-              <label className="text-xs font-semibold">Course</label>
-              <SelectInput value={offCourseId} onChange={(e) => setOffCourseId(e.target.value)}>
-                {allCourses?.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.code} — {c.title}
-                  </option>
-                ))}
-              </SelectInput>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+            {!offeringModal.editing && (
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Semester</label>
-                <SelectInput value={offSemId} onChange={(e) => setOffSemId(e.target.value)}>
-                  {allSemesters?.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
+                <label className="text-xs font-semibold">Course</label>
+                <SelectInput value={offCourseId} onChange={(e) => setOffCourseId(e.target.value)}>
+                  {allCourses?.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.code} — {c.title}
                     </option>
                   ))}
                 </SelectInput>
               </div>
+            )}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {!offeringModal.editing && (
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold">Semester</label>
+                  <SelectInput value={offSemId} onChange={(e) => setOffSemId(e.target.value)}>
+                    {allSemesters?.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </SelectInput>
+                </div>
+              )}
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Section</label>
                 <Input
@@ -1181,21 +1563,51 @@ export function AcademicDataPage() {
                   onChange={(e) => setOffSection(e.target.value)}
                 />
               </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold">Batch Label</label>
+                <Input
+                  value={offBatch}
+                  onChange={(e) => setOffBatch(e.target.value)}
+                  placeholder="B.Tech CSE Sem V"
+                />
+              </div>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Batch Label</label>
-              <Input
-                value={offBatch}
-                onChange={(e) => setOffBatch(e.target.value)}
-                placeholder="B.Tech CSE Sem V"
-              />
+              <span className="text-xs font-semibold block">Assigned Faculty</span>
+              <div className="max-h-36 overflow-y-auto rounded-md border border-border p-2 space-y-1">
+                {(allFaculty ?? []).map((f) => {
+                  const checked = offFacultyIds.includes(f.id);
+                  return (
+                    <label key={f.id} className="flex items-center gap-2 text-xs cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setOffFacultyIds((prev) =>
+                            e.target.checked
+                              ? [...prev, f.id]
+                              : prev.filter((id) => id !== f.id)
+                          )
+                        }
+                      />
+                      <span>
+                        {f.user.fullName} ({f.department.code})
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={() => setOfferingModalOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setOfferingModal({ open: false, editing: null })}
+              >
                 Cancel
               </Button>
-              <Button type="submit" disabled={createOffering.isPending}>
-                Create Offering
+              <Button type="submit" disabled={saveOffering.isPending}>
+                Save Offering
               </Button>
             </div>
           </form>
@@ -1343,9 +1755,6 @@ export function AcademicDataPage() {
           }}
         />
       )}
-
-      {/* Silence unused warning if canManageYears not surfaced directly */}
-      {canManageYears && null}
     </div>
   );
 }

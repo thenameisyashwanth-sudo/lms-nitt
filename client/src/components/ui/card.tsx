@@ -16,7 +16,7 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
 export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('flex flex-col space-y-1 border-b border-border px-5 py-4', className)}
+      className={cn('flex flex-col space-y-1.5 border-b border-border px-5 py-4', className)}
       {...props}
     />
   );
@@ -25,7 +25,7 @@ export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDiv
 export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
   return (
     <h3
-      className={cn('text-base font-semibold leading-tight tracking-tight', className)}
+      className={cn('text-base font-semibold leading-snug tracking-tight', className)}
       {...props}
     />
   );

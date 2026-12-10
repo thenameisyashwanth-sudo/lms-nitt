@@ -24,6 +24,7 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -89,6 +90,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsLoading(false);
     }
   }, []);
+
+  const refreshProfile = useCallback(async () => {
+    const res = await apiRequest<AuthPayload>('/auth/me');
+    applyAuthPayload(res.data);
+  }, [applyAuthPayload]);
 
   useEffect(() => {
     registerAuthListeners({
@@ -178,6 +184,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login,
       logout,
       refreshSession,
+      refreshProfile,
     }),
     [
       user,
@@ -194,6 +201,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login,
       logout,
       refreshSession,
+      refreshProfile,
     ]
   );
 

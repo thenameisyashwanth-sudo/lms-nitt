@@ -66,6 +66,7 @@ router.get(
       const academicScope = getAuthorizedDepartments(auth, 'audit:view_academic');
       const hasAcademic = academicScope === 'INSTITUTE';
       const hasDepartment = auth.permissionSet.has('audit:view_department');
+      const personalOnly = !hasSystem && !hasAcademic && !hasDepartment;
       const hasOwn = auth.permissionSet.has('audit:view_own');
 
       const authorizedDeptScope = getAuthorizedDepartments(auth, 'audit:view_department');
@@ -106,12 +107,12 @@ router.get(
         if (hasDepartment) {
           if (authorizedDeptScope === 'INSTITUTE') {
             orClauses.push({
-              auditScope: { in: [AuditScope.DEPARTMENT, AuditScope.ACADEMIC_WORKFLOW, AuditScope.OWN] },
+              auditScope: { in: [AuditScope.DEPARTMENT, AuditScope.ACADEMIC_WORKFLOW] },
             });
           } else if (authorizedDeptScope.length > 0) {
             orClauses.push({
               departmentId: { in: authorizedDeptScope },
-              auditScope: { in: [AuditScope.DEPARTMENT, AuditScope.ACADEMIC_WORKFLOW, AuditScope.OWN] },
+              auditScope: { in: [AuditScope.DEPARTMENT, AuditScope.ACADEMIC_WORKFLOW] },
             });
           }
         }
@@ -154,7 +155,7 @@ router.get(
                     { action: { contains: search, mode: 'insensitive' as const } },
                     { module: { contains: search, mode: 'insensitive' as const } },
                     { entityType: { contains: search, mode: 'insensitive' as const } },
-                    { entityId: { contains: search, mode: 'insensitive' as const } },
+                    ...(personalOnly ? [] : [{ entityId: { contains: search, mode: 'insensitive' as const } }]),
                     { actor: { fullName: { contains: search, mode: 'insensitive' as const } } },
                     { actor: { email: { contains: search, mode: 'insensitive' as const } } },
                   ],
@@ -179,8 +180,17 @@ router.get(
         }),
       ]);
 
+      const REDACTED_ACADEMIC_MODULES = new Set([
+        'ASSESSMENT',
+        'LEARNING_MATERIALS',
+        'TIMETABLE',
+        'PROJECTS',
+        'PHD',
+      ]);
+
       const visibleItems = items.map((item) => {
-        if (!hasSystem || item.module !== 'ASSESSMENT') return item;
+        if (personalOnly) return { ...item, ipAddress: null, userAgent: null, entityId: null };
+        if (!hasSystem || !REDACTED_ACADEMIC_MODULES.has(item.module)) return item;
         const departmentAccess = hasDepartment && (authorizedDeptScope === 'INSTITUTE' ||
           (item.departmentId !== null && authorizedDeptScope.includes(item.departmentId)));
         if (hasAcademic || (item.departmentId && academicScope.includes(item.departmentId)) || departmentAccess || (hasOwn && item.actorId === auth.user.id)) return item;

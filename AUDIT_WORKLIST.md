@@ -169,3 +169,34 @@ Please fix/improve every one of these role-scoping and UX issues discovered whil
 10. **`Assessments & Marks` (`AssessmentsPage.tsx:708-735`) & `Learning Materials` (`LearningMaterialsPage.tsx:104, 426-458, 523-550`)**
     - **Flat ungrouped course pills without Department / Semester / Section context:** `GET /assessments/courses-context` (`assessments.routes.ts:178-196`) already returns `course.department`, `semester`, `academicYear`, and `section`, yet `AssessmentsPage.tsx` (and `LearningMaterialsPage.tsx`) renders a flat row of pills showing only `CS301 · Operating Systems`. A Dean or HoD cannot tell which semester or department a course offering belongs to, and 500+ offerings won't fit in pills. **Action needed:** Add cascading **Department** (for Dean) + **Semester** (default active) + **Course Offering** selectors and show a clear `CSE · Odd 2026 (2026–27) · CS301 (Sec A)` context banner above components/materials.
     - **`LearningMaterialsPage` `Table | Cards` toggle:** Neither `SPEC.md` nor `DESIGN.md` requires both views; simplifying to **Cards-only** (or role-aware default without toggle) is completely spec-compliant and avoids narrow-screen table clipping.
+
+
+---
+
+## Batch 5 — V1 Production Hardening & UX Completeness (2026-12-10)
+
+### 1. Immediate Bugs & Upload Fixes
+- **Material Upload FormData Ordering (`client/src/pages/LearningMaterialsPage.tsx`):** Appended metadata fields (`courseOfferingId`, `title`, `category`, `changeNotes`) before `file` in upload/version mutations so Multer's course-level RBAC check sees `courseOfferingId` reliably; aligned dark-mode inputs to `bg-canvas-surface` and fixed mojibake punctuation (`App.tsx`, `AppShell.tsx`, `AssessmentsPage.tsx`, `DashboardPage.tsx`, `auth.routes.ts`).
+- **Academic & Timetable Defaults (`dashboard.routes.ts`, `DashboardPage.tsx`):** Computed IST (`Asia/Kolkata`) day numbers consistently across server and client, scoped active semester enrolments/offerings, and ensured visible project/Ph.D. summary cards and 3-action role headers.
+
+### 2. Auth Security, Password Recovery & OTP UX
+- **Revocable JWTs & Partial Indexes (`schema.prisma`, `20261210000100_security_and_constraints`, `auth.middleware.ts`):** Added `User.tokenVersion` (`TOKEN_REVOKED` on mismatch after password reset/change/admin reset/deactivation) and partial unique DB indexes preventing multiple current academic years, active semesters, or pending correction requests per mark.
+- **Forgot/Reset Password (`auth.routes.ts`, `passwordEmail.ts`, `LoginPage.tsx`):** Implemented `POST /api/v1/auth/forgot-password/code` (generic non-enumerating response) and `POST /api/v1/auth/forgot-password/reset` protected by `forgotPasswordLimiter`, 60s resend interval, and 5-attempt lockout.
+- **Profile & Password OTP Flow (`profile.routes.ts`, `ProfilePage.tsx`, `PasswordChangeDialog.tsx`, `AuthContext.tsx`):** Lifted OTP dialog state to avoid cooling-timer traps, added visibility toggles, confirmed `minLength={8}`, surfaced `avatarUrl` previews, and refreshed profile state via `GET /api/v1/auth/me`. Also added `refreshLimiter`, `passwordOtpLimiter`, SMTP env pairing checks (`env.ts`), and JSON/CORS error mapping (`app.ts`, `error.middleware.ts`).
+
+### 3. Scoped RBAC Integrity & Audit Privacy
+- **Dual-Hat Context Accuracy (`AssessmentsPage.tsx`, `TimetablePage.tsx`, `ProjectsPhdPage.tsx`):** Derived UI role capabilities strictly from `activeAssignment?.roleCode`, auto-reset restricted tabs on context switch, and removed dual-hatted `ADMIN` lockouts in backend route helpers.
+- **Strict Role-Scope Validation & Privacy (`users.routes.ts`, `auditLogs.routes.ts`, `enrolmentVisibility.ts`, `materials.routes.ts`, `reports.routes.ts`):** Validated `RoleCode` ↔ `ScopeType` & target existence on user/role creation; stripped `AuditScope.OWN` from HoD queries; extended `ADMIN` audit payload redaction across all academic modules (`LEARNING_MATERIALS`, `TIMETABLE`, `ASSESSMENT`, `PROJECTS`, `PHD`); enforced `INSTITUTE` scope on Dean/Admin checks and fixed `FacultyCourseAssignment` + delegated material scoping.
+
+### 4. Concurrency Locks & Complete CRUD Workflows
+- **Transactional Locks:** Added `SELECT ... FOR UPDATE` guards to assessment mark entry (`assessments.routes.ts`, including `null` clearing deletion instead of `0` coercion and `409 PENDING_CORRECTION_EXISTS`), material versioning (`materials.routes.ts`), timetable draft entries/submit/withdraw (`timetables.routes.ts`), and project review scheduling (`projectsPhd.routes.ts`).
+- **Admin, Academics, Timetable, Projects & Ph.D. CRUD:** Added bulk user onboarding (`POST /users/bulk`), profile edits (`PATCH /users/:id`), Academic Year / Semester / Course / Offering instructor updates & enrolment reactivation (`courseOfferings.routes.ts`, `enrolments.routes.ts`, `AcademicDataPage.tsx`), Room management (`GET/POST/PATCH /timetables/rooms`, `TimetablePage.tsx`), Project panel editing (`PATCH /projects/:projectId`), and Ph.D. committee assignment/revocation + `REVISED` re-evaluation (`projectsPhd.routes.ts`, `ProjectsPhdPage.tsx`).
+- **Department-Scoped Institute Reports (`reports.routes.ts`, `ReportsPage.tsx`):** Added `departmentId` filter and semester bounds filtering for Dean academic oversight.
+
+### 5. UX Accessibility, Infra & Verification
+- **Accessibility & Error Recovery:** Added `role="dialog" aria-modal="true"` + `Escape` dismissal across slide-over drawers (`AppShell.tsx`, `TimetablePage.tsx`, `ProjectsPhdPage.tsx`, `AssessmentsPage.tsx`), `isError` retry panels across async queries, and `aria-live="polite"`/`warning` variant in `ToastContext.tsx`.
+- **Infra & Config Hardening (`client/index.html`, `client/nginx.conf`, `client/Dockerfile`, `docker-compose.yml`, `.github/workflows/ci.yml`, `DEPLOYMENT.md`):** Removed external Google Fonts stylesheet dependencies, switched client Nginx to non-root UID on port `8080` with CSP/Permissions-Policy + 120s upload timeouts, added Compose service healthchecks & log rotation, added `server run build` to CI, and documented SMTP/ACME/DB migration checks.
+- **Automated Hardening Suite (`server/tests/v1-hardening.test.ts`):** Added integration tests covering bulk user import, role-scope rejection, forgot/reset password with JWT revocation, HoD `OWN` log isolation + Admin redaction, Room RBAC/CRUD, mark clearing (`null`) + duplicate correction conflict, project panel updates, Ph.D. committee sync + `REVISED` re-evaluation, and Dean report department filtering.
+
+### Deferred Scope (v2 Roadmap — Intentionally Out of Scope for v1)
+- Campus LDAP/SAML SSO, Attendance Register, Online Quizzes/Assignments, Relative Grading/SGPA-CGPA transcripts, Student Add/Drop, Multi-student Capstone/External Ph.D. Examiners, and S3/MinIO + ClamAV + Prometheus infrastructure remain scheduled for v2.

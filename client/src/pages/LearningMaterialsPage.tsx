@@ -225,13 +225,13 @@ export function LearningMaterialsPage() {
     mutationFn: async () => {
       if (!uploadFile) throw new Error('Please choose a file.');
       const fd = new FormData();
-      fd.append('file', uploadFile);
       fd.append('courseOfferingId', upCourseOfferingId);
       fd.append('title', upTitle.trim());
       fd.append('category', upCategory);
       if (upDescription.trim()) fd.append('description', upDescription.trim());
       if (upRetentionUntil) fd.append('retentionUntil', new Date(upRetentionUntil).toISOString());
       fd.append('publish', String(upPublish));
+      fd.append('file', uploadFile);
       return apiRequest<LearningMaterial>('/materials', { method: 'POST', body: fd });
     },
     onSuccess: () => {
@@ -256,8 +256,8 @@ export function LearningMaterialsPage() {
     mutationFn: async () => {
       if (!selectedId || !verFile) throw new Error('Please select a file.');
       const fd = new FormData();
-      fd.append('file', verFile);
       if (verNotes.trim()) fd.append('changeNotes', verNotes.trim());
+      fd.append('file', verFile);
       return apiRequest(`/materials/${selectedId}/versions`, { method: 'POST', body: fd });
     },
     onSuccess: () => {
@@ -385,7 +385,7 @@ export function LearningMaterialsPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="font-serif text-3xl tracking-tight text-text-primary">
+          <h1 className="font-sans text-2xl font-semibold tracking-tight text-text-primary">
             Learning Materials
           </h1>
 
@@ -466,7 +466,7 @@ export function LearningMaterialsPage() {
           <label className="grid min-w-0 gap-1.5">Course
             <SelectInput value={courseOfferingId} onChange={e => { setCourseOfferingId(e.target.value); setPage(1); }}>
               <option value="">All courses</option>
-              {offerings.map(o => <option key={o.id} value={o.id}>{o.course.code} ? {o.course.title} (Sec {o.section})</option>)}
+              {offerings.map(o => <option key={o.id} value={o.id}>{o.course.code} — {o.course.title} (Sec {o.section})</option>)}
             </SelectInput>
           </label>
           <label className="grid gap-1.5">Material type
@@ -528,25 +528,25 @@ export function LearningMaterialsPage() {
                 <article key={m.id} className="flex min-w-0 flex-col rounded-md border border-border border-t-2 border-t-[#ad925e] bg-canvas-surface">
                   <div className="flex flex-1 flex-col gap-3 p-5">
                     <div className="flex items-center justify-between gap-3 text-xs font-medium text-text-secondary">
-                      <span>{m.courseOffering.course.code} ? Section {m.courseOffering.section}</span>
+                      <span>{m.courseOffering.course.code} · Section {m.courseOffering.section}</span>
                       <Badge variant={STATUS_BADGE[m.status]}>{formatMaterialStatus(m.status)}</Badge>
                     </div>
                     <div className="flex items-start gap-3">
                       <FileTypeBadge fileName={fileName} />
                       <div className="min-w-0">
-                        <h2 className="break-words font-serif text-xl leading-snug text-text-primary">
+                        <h2 className="break-words font-sans text-base font-semibold leading-snug text-text-primary">
                           <button className="text-left hover:underline" onClick={() => openDrawer(m)}>{m.title}</button>
                         </h2>
-                        <p className="mt-1 text-xs text-text-secondary">{formatMaterialCategory(m.category)} ? {formatBytes(m.latestVersion?.fileSizeBytes ?? m.totalFileSizeBytes)}</p>
+                        <p className="mt-1 text-xs text-text-secondary">{formatMaterialCategory(m.category)} · {formatBytes(m.latestVersion?.fileSizeBytes ?? m.totalFileSizeBytes)}</p>
                       </div>
                     </div>
                     {m.description && !isTechnicalSupportOnly && <p className="line-clamp-2 text-sm text-text-secondary">{m.description}</p>}
                     {isTechnicalSupportOnly && m.retentionUntil && <p className="text-xs text-text-secondary">
-                      {new Date(m.retentionUntil) <= new Date() ? 'Retention expired' : 'Retain until'} ? {formatShortDate(m.retentionUntil)}
+                      {new Date(m.retentionUntil) <= new Date() ? 'Retention expired' : 'Retain until'} · {formatShortDate(m.retentionUntil)}
                     </p>}
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3">
-                    <span className="text-xs text-text-secondary">v{versionNum} ? {formatShortDate(m.updatedAt)}</span>
+                    <span className="text-xs text-text-secondary">v{versionNum} · {formatShortDate(m.updatedAt)}</span>
                     <div className="flex items-center gap-1">
                       <Button size="sm" variant="ghost" onClick={() => openDrawer(m)}>Details</Button>
                       {m.capabilities.canDownload && m.latestVersion && !isTechnicalSupportOnly &&
@@ -767,7 +767,7 @@ export function LearningMaterialsPage() {
                           {formatMaterialCategory(detail.category)}
                         </span>
                       </div>
-                      <h2 className="text-2xl font-semibold text-text-primary leading-snug">
+                      <h2 className="text-xl font-semibold text-text-primary leading-snug">
                         {detail.title}
                       </h2>
                     </>
@@ -926,7 +926,7 @@ export function LearningMaterialsPage() {
                         onChange={(e) => setEditTitle(e.target.value)}
                         placeholder="Title"
                       />
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         <SelectInput
                           value={editCategory}
                           onChange={(e) => setEditCategory(e.target.value)}
@@ -986,7 +986,7 @@ export function LearningMaterialsPage() {
                             value={archiveReason}
                             onChange={(e) => setArchiveReason(e.target.value)}
                             placeholder="Retention policy reason (required if not expired)"
-                            className="bg-white"
+                            className="bg-canvas-surface"
                           />
                         )}
                       <div className="flex justify-end gap-2">
@@ -1018,7 +1018,7 @@ export function LearningMaterialsPage() {
                   )}
 
                   {/* Metadata Summary */}
-                  <div className="grid grid-cols-2 gap-3 rounded-md border border-border bg-canvas p-3.5 text-xs">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 rounded-md border border-border bg-canvas p-3.5 text-xs">
                     <div>
                       <div className="text-[11px] text-text-muted">Versions</div>
                       <div className="tabular-nums font-semibold mt-0.5 tabular-nums">

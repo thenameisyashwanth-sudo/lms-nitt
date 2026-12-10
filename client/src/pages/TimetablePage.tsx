@@ -74,17 +74,18 @@ const REQUEST_STATUS_BADGE: Record<
 };
 
 export function TimetablePage() {
-  const { assignments, hasPermission } = useAuth();
+  const { activeAssignment, assignments, hasPermission } = useAuth();
   const { toast } = useToast();
   const qc = useQueryClient();
 
-  const isDean = assignments.some((a) => a.roleCode === 'DEAN_ACADEMICS');
-  const isHod = assignments.some((a) => a.roleCode === 'HOD');
-  const isAdmin = assignments.some((a) => a.roleCode === 'ADMIN');
+  const activeRole = activeAssignment?.roleCode;
+  const isDean = activeRole ? activeRole === 'DEAN_ACADEMICS' : assignments.some((a) => a.roleCode === 'DEAN_ACADEMICS');
+  const isHod = activeRole ? activeRole === 'HOD' : assignments.some((a) => a.roleCode === 'HOD');
+  const isAdmin = activeRole ? activeRole === 'ADMIN' : assignments.some((a) => a.roleCode === 'ADMIN');
   const canSeeDrafts = isDean || isHod || isAdmin;
   const canRequestChange =
     hasPermission('timetable:request_change') &&
-    assignments.some((a) => a.roleCode !== 'ADMIN');
+    (activeRole ? activeRole !== 'ADMIN' : assignments.some((a) => a.roleCode !== 'ADMIN'));
 
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
@@ -99,6 +100,11 @@ export function TimetablePage() {
     else if (requestedTab === 'requests' && canRequestChange) setTab('requests');
     else if (requestedTab === 'published') setTab('published');
   }, [requestedTab, canSeeDrafts, canRequestChange]);
+
+  useEffect(() => {
+    if (tab === 'drafts' && !canSeeDrafts) setTab('published');
+    if (tab === 'requests' && !canRequestChange) setTab('published');
+  }, [tab, canSeeDrafts, canRequestChange]);
   const [selectedSemesterId, setFilterSemesterId] = useState<string | null>(null);
   const [selectedDeptId, setFilterDeptId] = useState<string | null>(null);
   const [showSaturday, setShowSaturday] = useState(false);
@@ -108,11 +114,27 @@ export function TimetablePage() {
   const [selectedDraftId, setSelectedDraftId] = useState<string | null>(null);
   const [conflictDrawerOpen, setConflictDrawerOpen] = useState(false);
 
+  useEffect(() => {
+    if (!conflictDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConflictDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [conflictDrawerOpen]);
+
   // Create draft modal
   const [createDraftOpen, setCreateDraftOpen] = useState(false);
   const [newDraftTitle, setNewDraftTitle] = useState('');
   const [newDraftSemId, setNewDraftSemId] = useState('');
   const [newDraftDeptId, setNewDraftDeptId] = useState('');
+
+  // Manage Rooms modal
+  const [roomsOpen, setRoomsOpen] = useState(false);
+  const [editingRoomId, setEditingRoomId] = useState<string | null>(null);
+  const [roomCode, setRoomCode] = useState('');
+  const [roomBuilding, setRoomBuilding] = useState('');
+  const [roomCapacity, setRoomCapacity] = useState('60');
 
   // Add / Edit entry modal
   const [entryModalOpen, setEntryModalOpen] = useState(false);
@@ -373,6 +395,29 @@ export function TimetablePage() {
     onError,
   });
 
+  const saveRoomMutation = useMutation({
+    mutationFn: async () => {
+      const body = JSON.stringify({
+        code: roomCode.trim().toUpperCase(),
+        building: roomBuilding.trim(),
+        capacity: Number(roomCapacity),
+      });
+      if (editingRoomId) {
+        return apiRequest(`/timetables/rooms/${editingRoomId}`, { method: 'PATCH', body });
+      }
+      return apiRequest('/timetables/rooms', { method: 'POST', body });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['timetable-meta'] });
+      setEditingRoomId(null);
+      setRoomCode('');
+      setRoomBuilding('');
+      setRoomCapacity('60');
+      toast('Classroom saved', { variant: 'success' });
+    },
+    onError,
+  });
+
   const handleExport = async (format: 'csv' | 'ics') => {
     try {
       const p = new URLSearchParams({ format });
@@ -487,25 +532,14 @@ export function TimetablePage() {
       {/* Page Header */}
       <div className="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="workspace-title flex items-center gap-2">
+          <h1 className="font-sans text-2xl font-semibold tracking-tight text-text-primary">
             Timetable
           </h1>
           <p className="text-sm text-text-secondary mt-0.5">
-            Select a semester and department to view the weekly timetable.
+            Weekly teaching schedules and timetable changes.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-canvas-surface px-3 py-1.5 text-xs font-medium text-text-secondary cursor-pointer">
-            <input
-              type="checkbox"
-              checked={showSaturday}
-              onChange={(e) => setShowSaturday(e.target.checked)}
-              className="rounded border-slate-300 text-[#0B1F3A]"
-            />
-            <span>Include Saturday</span>
-          </label>
-        </div>
       </div>
 
       {/* Top Navigation Tabs */}
@@ -558,15 +592,18 @@ export function TimetablePage() {
           )}
         </div>
 
+      </div>
+      <section aria-label="Timetable filters" className="no-print flex flex-wrap items-end justify-between gap-4 rounded-md border border-border bg-canvas-surface px-4 py-4 sm:px-5">
         {/* Global Filters */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid w-full gap-3 sm:w-auto sm:grid-cols-2">
+          <label className="grid gap-1.5 text-xs font-semibold text-text-secondary">Semester
           <SelectInput
             value={filterSemesterId}
             onChange={(e) => {
               setFilterSemesterId(e.target.value);
               setDraftsPage(1);
             }}
-            className="w-44 h-8 text-xs"
+            className="w-full sm:max-w-60 font-normal"
           >
             <option value="">All Semesters</option>
             {(meta?.semesters ?? []).map((s) => (
@@ -574,9 +611,10 @@ export function TimetablePage() {
                 {s.name} ({s.academicYear?.label ?? ''})
               </option>
             ))}
-          </SelectInput>
+          </SelectInput></label>
 
           {(isDean || isAdmin || (meta?.departments.length ?? 0) > 1) && (
+            <label className="grid gap-1.5 text-xs font-semibold text-text-secondary">Department
             <SelectInput
               aria-label="Filter timetable by department"
               value={filterDeptId}
@@ -584,7 +622,7 @@ export function TimetablePage() {
                 setFilterDeptId(e.target.value);
                 setDraftsPage(1);
               }}
-              className="w-48 h-8 text-xs"
+              className="w-full sm:max-w-60 font-normal"
             >
               {!shouldDefaultDepartment && <option value="">All Departments</option>}
               {(meta?.departments ?? []).map((d) => (
@@ -592,45 +630,59 @@ export function TimetablePage() {
                   {d.code} — {d.name}
                 </option>
               ))}
-            </SelectInput>
+            </SelectInput></label>
           )}
         </div>
-      </div>
+        {tab !== 'requests' && (
+<div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex items-center gap-1.5  px-3 py-1.5 text-xs font-medium text-text-secondary cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showSaturday}
+              onChange={(e) => setShowSaturday(e.target.checked)}
+              className="rounded border-slate-300 text-[#0B1F3A]"
+            />
+            <span>Include Saturday</span>
+          </label>
+        </div>
+        )}
+      </section>
 
       {/* TAB 1: PUBLISHED SCHEDULE */}
       {tab === 'published' && (
         <div className="space-y-4">
           <div className="no-print flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-text-muted">
-              {publishedQuery.data?.technicalSupportOnly
-                ? 'Technical Support View — Institute-wide published schedules'
-                : `${publishedQuery.data?.entries.length ?? 0} scheduled session(s) in your active view`}
+            <div>
+              <h2 className="font-sans text-lg font-semibold text-text-primary">Weekly schedule</h2>
+              <p className="mt-1 text-xs text-text-secondary">
+                {publishedQuery.data?.technicalSupportOnly ? 'Institute-wide schedule' :
+                  publishedQuery.data && `${publishedQuery.data.entries.length} scheduled ${publishedQuery.data.entries.length === 1 ? 'session' : 'sessions'}`}
+              </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {hasPermission('timetable:export') && (
-                <>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleExport('csv')}
-                  >
-                    <FileSpreadsheet className="h-3.5 w-3.5" />
-                    Export CSV
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleExport('ics')}
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    Add to Calendar (.ics)
-                  </Button>
-                </>
-              )}
-              <Button size="sm" variant="outline" onClick={() => window.print()}>
-                <Printer className="h-3.5 w-3.5" />
-                Print Schedule
-              </Button>
+            <div className="flex flex-wrap items-center gap-3">
+              <details className="relative" onBlur={e => {
+                if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+              }} onKeyDown={e => {
+                if (e.key === 'Escape') {
+                  e.currentTarget.open = false;
+                  e.currentTarget.querySelector('summary')?.focus();
+                }
+              }}>
+                <summary className="cursor-pointer rounded px-2 py-2 text-sm font-medium text-text-secondary hover:bg-canvas-subtle">
+                  {hasPermission('timetable:export') ? 'Print and export' : 'Print options'}
+                </summary>
+                <div className="absolute left-0 z-20 mt-2 grid w-52 rounded-md border border-border bg-canvas-surface p-1.5 shadow-lg sm:left-auto sm:right-0"
+                  onClick={e => {
+                    const disclosure = e.currentTarget.closest('details');
+                    if (disclosure) { disclosure.open = false; disclosure.querySelector('summary')?.focus(); }
+                  }}>
+                  {hasPermission('timetable:export') && <>
+                    <Button variant="ghost" className="justify-start" onClick={() => handleExport('csv')}><FileSpreadsheet />Download CSV</Button>
+                    <Button variant="ghost" className="justify-start" onClick={() => handleExport('ics')}><Download />Calendar file (.ics)</Button>
+                  </>}
+                  <Button variant="ghost" className="justify-start" onClick={() => window.print()}><Printer />Print timetable</Button>
+                </div>
+              </details>
               {canRequestChange && (publishedQuery.data?.drafts.length ?? 0) > 0 && (
                 <Button
                   size="sm"
@@ -638,7 +690,7 @@ export function TimetablePage() {
                   className="bg-[#174650] hover:bg-[#103841] text-white"
                 >
                   <MessageSquarePlus className="h-3.5 w-3.5" />
-                  Request Change
+                  Request a change
                 </Button>
               )}
             </div>
@@ -647,6 +699,13 @@ export function TimetablePage() {
           {publishedQuery.isLoading ? (
             <Card>
               <TableSkeleton rows={6} cols={5} />
+            </Card>
+          ) : publishedQuery.isError ? (
+            <Card className="p-6 flex items-center justify-between gap-3">
+              <p className="text-sm text-[#BE123C]">Unable to load published timetable.</p>
+              <Button size="sm" variant="outline" onClick={() => publishedQuery.refetch()}>
+                Retry
+              </Button>
             </Card>
           ) : !publishedQuery.data?.entries.length ? (
             <Card className="p-10 text-center">
@@ -674,25 +733,47 @@ export function TimetablePage() {
             <Card>
               <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <CardTitle>Timetable Drafts &amp; Proposals</CardTitle>
+                  <CardTitle>Draft timetables</CardTitle>
                   <CardDescription>
                     Select a timetable draft to edit slots, resolve clashes, approve, or publish.
                   </CardDescription>
                 </div>
-                {canCreateDraft && (
-                  <Button
-                    size="sm"
-                    onClick={openCreateDraftModal}
-                    className="bg-[#174650] hover:bg-[#103841] text-white"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    New Timetable Draft
-                  </Button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {(isDean || isAdmin) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setEditingRoomId(null);
+                        setRoomCode('');
+                        setRoomBuilding('');
+                        setRoomCapacity('60');
+                        setRoomsOpen(true);
+                      }}
+                    >
+                      Manage Rooms
+                    </Button>
+                  )}
+                  {canCreateDraft && (
+                    <Button
+                      size="sm"
+                      onClick={openCreateDraftModal}
+                      className="bg-[#174650] hover:bg-[#103841] text-white"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      New Timetable Draft
+                    </Button>
+                  )}
+                </div>
               </CardHeader>
               <CardContent className="p-0">
                 {draftsQuery.isLoading ? (
                   <TableSkeleton rows={4} cols={5} />
+                ) : draftsQuery.isError ? (
+                  <div className="p-6 flex items-center justify-between gap-3 text-sm">
+                    <span className="text-[#BE123C]">Unable to load timetable drafts.</span>
+                    <Button size="sm" variant="outline" onClick={() => draftsQuery.refetch()}>Retry</Button>
+                  </div>
                 ) : !draftsQuery.data?.data.length ? (
                   <div className="p-10 text-center text-sm text-text-muted">
                     No timetable drafts found for the current filters.
@@ -961,7 +1042,7 @@ export function TimetablePage() {
                         </div>
                       </div>
                       <span className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white">
-                        Open Conflict Resolver
+                        Review conflicts
                       </span>
                     </button>
                   )}
@@ -992,7 +1073,7 @@ export function TimetablePage() {
             <div>
               <CardTitle>Timetable Change Requests</CardTitle>
               <CardDescription>
-                Submitted schedule adjustment requests and Dean (Academics) review status.
+                Track proposed changes and decisions from the Dean (Academics).
               </CardDescription>
             </div>
             {(publishedQuery.data?.drafts.length ?? 0) > 0 && (
@@ -1002,71 +1083,42 @@ export function TimetablePage() {
                 className="bg-[#174650] hover:bg-[#103841] text-white"
               >
                 <MessageSquarePlus className="h-3.5 w-3.5" />
-                New Change Request
+                Request a change
               </Button>
             )}
           </CardHeader>
           <CardContent className="p-0">
             {changeRequestsQuery.isLoading ? (
               <TableSkeleton rows={4} cols={5} />
+            ) : changeRequestsQuery.isError ? (
+              <div className="p-6 flex items-center justify-between gap-3 text-sm">
+                <span className="text-[#BE123C]">Unable to load change requests.</span>
+                <Button size="sm" variant="outline" onClick={() => changeRequestsQuery.refetch()}>Retry</Button>
+              </div>
             ) : !changeRequestsQuery.data?.data.length ? (
               <div className="p-10 text-center text-sm text-text-muted">
                 No timetable change requests recorded yet.
               </div>
             ) : (
-              <div className="w-full overflow-x-auto">
-                <table className="w-full min-w-[760px] text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-border bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                      <th className="px-4 py-3">Timetable</th>
-                      <th className="px-4 py-3">Requested By</th>
-                      <th className="px-4 py-3">Reason &amp; Proposal</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3">Submitted</th>
-                      {isDean && <th className="px-4 py-3 text-right">Action</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border text-[13px]">
-                    {changeRequestsQuery.data.data.map((req) => (
-                      <tr key={req.id} className="hover:bg-canvas-subtle/50">
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-text-primary">
-                            {req.draft?.title ?? 'Timetable'}
-                          </div>
-                          <div className="tabular-nums text-[11px] text-text-muted">
-                            {req.draft?.department.code} · {req.draft?.semester.name}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="font-medium">{req.requestedBy.fullName}</div>
-                          <div className="tabular-nums text-[11px] text-text-muted">
-                            {req.requestedBy.email}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 max-w-md">
-                          <div className="text-xs text-text-primary">{req.reason}</div>
-                          {req.proposedDetails && (
-                            <div className="mt-1 text-[11px] text-text-secondary">
-                              {req.proposedDetails}
-                            </div>
-                          )}
-                          {req.reviewNote && (
-                            <div className="mt-1 text-[11px] text-[#0F294A] dark:text-[#38BDF8]">
-                              Review note: {req.reviewNote}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
-                          <Badge variant={REQUEST_STATUS_BADGE[req.status]}>
-                            {formatChangeRequestStatus(req.status)}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3 tabular-nums text-xs text-text-muted whitespace-nowrap">
-                          {formatTimestamp(req.createdAt)}
-                        </td>
-                        {isDean && (
-                          <td className="px-4 py-3 text-right whitespace-nowrap">
-                            <Button
+              <ul aria-label="Timetable change requests" className="divide-y divide-border">
+                {changeRequestsQuery.data.data.map(req => (
+                  <li key={req.id} className="space-y-4 px-4 py-5 sm:px-6">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 border-l-2 border-[#b29559] pl-3">
+                        {req.draft && <p className="font-sans text-xs font-normal text-text-secondary">{req.draft.department.code} · {req.draft.semester.name}</p>}
+                        <h3 className="mt-1 break-words font-sans text-base font-semibold leading-snug text-text-primary">{req.draft?.title ?? 'Timetable'}</h3>
+                      </div>
+                      <Badge variant={REQUEST_STATUS_BADGE[req.status]}>{formatChangeRequestStatus(req.status)}</Badge>
+                    </div>
+                    <dl className="grid gap-4 rounded-md bg-canvas px-4 py-3 sm:grid-cols-2">
+                      {req.proposedDetails && <div><dt className="text-xs font-semibold text-text-secondary">Proposed change</dt><dd className="mt-1 break-words text-sm leading-relaxed">{req.proposedDetails}</dd></div>}
+                      <div><dt className="text-xs font-semibold text-text-secondary">Reason</dt><dd className="mt-1 break-words text-sm leading-relaxed">{req.reason}</dd></div>
+                      {req.reviewNote && <div className="border-t border-border pt-3 sm:col-span-2"><dt className="text-xs font-semibold text-text-secondary">Review note</dt><dd className="mt-1 break-words text-sm">{req.reviewNote}</dd></div>}
+                    </dl>
+                    <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-text-secondary">
+                      <div>Requested by <strong className="font-semibold text-text-primary">{req.requestedBy.fullName}</strong><span className="block break-all">{req.requestedBy.email}</span></div>
+                      <div className="flex flex-wrap items-center gap-3"><time dateTime={req.createdAt} className="tabular-nums">Submitted {formatTimestamp(req.createdAt)}</time>
+                        {isDean && (<Button
                               size="sm"
                               variant="outline"
                               onClick={() => {
@@ -1076,14 +1128,12 @@ export function TimetablePage() {
                               }}
                             >
                               Review
-                            </Button>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                            </Button>)}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             )}
             <PaginationBar
               meta={changeRequestsQuery.data?.meta ?? null}
@@ -1095,7 +1145,12 @@ export function TimetablePage() {
 
       {/* SIDE-DRAWER CONFLICT RESOLVER */}
       {conflictDrawerOpen && draftDetail && (
-        <div className="fixed inset-0 z-50 flex justify-end">
+        <div
+          className="fixed inset-0 z-50 flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Schedule conflicts"
+        >
           <div
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
             onClick={() => setConflictDrawerOpen(false)}
@@ -1107,7 +1162,7 @@ export function TimetablePage() {
                   <AlertTriangle className="h-4 w-4" />
                 </div>
                 <div>
-                  <h2 className="text-base font-semibold text-text-primary">Conflict Resolver</h2>
+                  <h2 className="text-base font-semibold text-text-primary">Schedule conflicts</h2>
                   <p className="text-xs text-text-muted">
                     {draftDetail.conflicts.length} unresolved clash(es) blocking submission
                   </p>
@@ -1115,6 +1170,7 @@ export function TimetablePage() {
               </div>
               <button
                 type="button"
+                aria-label="Close conflict resolver"
                 onClick={() => setConflictDrawerOpen(false)}
                 className="rounded-lg p-1.5 text-text-muted hover:bg-canvas-subtle"
               >
@@ -1221,7 +1277,7 @@ export function TimetablePage() {
                 placeholder="e.g., CSE Odd 2026 Schedule Proposal"
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Semester</label>
                 <SelectInput
@@ -1627,6 +1683,101 @@ export function TimetablePage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* MANAGE ROOMS MODAL */}
+      <Dialog open={roomsOpen} onOpenChange={setRoomsOpen}>
+        <DialogContent className="max-w-lg rounded-md">
+          <DialogHeader>
+            <DialogTitle>Campus Classrooms &amp; Venues</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="max-h-56 overflow-y-auto divide-y divide-border rounded-md border border-border">
+              {(meta?.rooms ?? []).map((r) => (
+                <div
+                  key={r.id}
+                  className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                >
+                  <div>
+                    <span className="font-mono font-semibold text-text-primary">{r.code}</span> ·{' '}
+                    <span className="text-text-secondary">{r.building}</span>{' '}
+                    <span className="text-text-muted">(Cap: {r.capacity})</span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setEditingRoomId(r.id);
+                      setRoomCode(r.code);
+                      setRoomBuilding(r.building);
+                      setRoomCapacity(String(r.capacity));
+                    }}
+                  >
+                    Edit
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveRoomMutation.mutate();
+              }}
+              className="space-y-3 border-t border-border pt-3"
+            >
+              <div className="text-xs font-semibold">
+                {editingRoomId ? 'Edit Room' : 'Add New Room'}
+              </div>
+              <div className="grid grid-cols-3 gap-2.5">
+                <Input
+                  required
+                  placeholder="Code (e.g., LHC-103)"
+                  value={roomCode}
+                  onChange={(e) => setRoomCode(e.target.value)}
+                />
+                <Input
+                  required
+                  placeholder="Building"
+                  value={roomBuilding}
+                  onChange={(e) => setRoomBuilding(e.target.value)}
+                />
+                <Input
+                  type="number"
+                  min={1}
+                  max={2000}
+                  required
+                  placeholder="Capacity"
+                  value={roomCapacity}
+                  onChange={(e) => setRoomCapacity(e.target.value)}
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                {editingRoomId && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setEditingRoomId(null);
+                      setRoomCode('');
+                      setRoomBuilding('');
+                      setRoomCapacity('60');
+                    }}
+                  >
+                    Reset
+                  </Button>
+                )}
+                <Button type="button" variant="outline" onClick={() => setRoomsOpen(false)}>
+                  Close
+                </Button>
+                <Button type="submit" disabled={saveRoomMutation.isPending}>
+                  {editingRoomId ? 'Update Room' : 'Add Room'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -1749,7 +1900,7 @@ function WeeklyScheduleGrid({
 
   return (
     <div className="bg-white dark:bg-canvas-surface rounded-md border border-slate-200 dark:border-border overflow-x-auto">
-      <table className="w-full min-w-[880px] border-collapse text-left">
+      <table className="w-full min-w-[880px] table-fixed border-collapse text-left">
         <thead>
           <tr className="border-b border-border bg-slate-50/80 dark:bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted">
             <th className="w-36 px-3.5 py-3 border-r border-border">Time Slot</th>
@@ -1795,14 +1946,14 @@ function WeeklyScheduleGrid({
                               key={entry.id}
                               onClick={() => onClickEntry?.(entry)}
                               className={cn(
-                                'border-l-2 py-1 pl-2 pr-1 text-sm',
+                                'rounded-sm border-l-2 px-2.5 py-2 text-sm',
                                 editable && 'cursor-pointer hover:shadow-sm',
                                 hasClash
                                   ? 'ring-2 ring-rose-500/70 bg-rose-50/80 border-rose-300 border-l-rose-600 text-rose-950 dark:bg-rose-950/30 dark:border-rose-800 dark:text-rose-100'
-                                  : 'border-border border-l-slate-400 bg-canvas-surface text-text-primary'
+                                  : 'border-l-[#b29559] bg-canvas-subtle text-text-primary'
                               )}
                             >
-                              <div className="flex items-center justify-between gap-1">
+                              <div className="flex flex-wrap items-center justify-between gap-1">
                                 <span className="tabular-nums font-semibold text-[12px]">
                                   {entry.courseOffering.course.code}
                                 </span>

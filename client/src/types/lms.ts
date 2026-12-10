@@ -831,6 +831,8 @@ export interface AdministrativeReportResponse {
     isActive: boolean;
     academicYear: { id: string; label: string };
   }>;
+  departments?: Array<{ id: string; code: string; name: string }>;
+  selectedDepartmentId?: string | null;
   selectedSemesterId?: string | null;
   selectedSemesterLabel?: string;
   totals?: {

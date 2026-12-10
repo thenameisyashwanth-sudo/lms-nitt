@@ -25,6 +25,7 @@ export interface AuthContext {
   user: {
     id: string;
     email: string;
+    tokenVersion: number;
     fullName: string;
     phone: string | null;
     avatarUrl: string | null;

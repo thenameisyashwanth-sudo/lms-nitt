@@ -155,11 +155,11 @@ function hasInstituteHod(auth: AuthContext): boolean {
 }
 
 function isDeanAcademics(auth: AuthContext): boolean {
-  return hasRoleAssignment(auth, RoleCode.DEAN_ACADEMICS);
+  return hasRoleAssignment(auth, RoleCode.DEAN_ACADEMICS, (st) => st === ScopeType.INSTITUTE);
 }
 
 function isAdminUser(auth: AuthContext): boolean {
-  return hasRoleAssignment(auth, RoleCode.ADMIN);
+  return hasRoleAssignment(auth, RoleCode.ADMIN, (st) => st === ScopeType.INSTITUTE);
 }
 
 async function resolveOfferingCapabilities(
@@ -204,7 +204,13 @@ async function resolveOfferingCapabilities(
       offering.departmentId
     );
 
-  const canViewAllStatuses = isAssignedFaculty || isDeptHod || isDean;
+  const canViewAllStatuses =
+    isAssignedFaculty ||
+    isDeptHod ||
+    isDean ||
+    hasEditDelegation ||
+    hasPublishDelegation ||
+    hasDeleteDelegation;
   const canViewPublishedOnly = !canViewAllStatuses && isEnrolledStudent;
   const canViewTechnicalOnly =
     !canViewAllStatuses && !canViewPublishedOnly && isAdmin && auth.permissionSet.has('material:view_metadata');
@@ -383,31 +389,58 @@ router.get('/', authenticate, async (req: Request, res: Response, next) => {
     const isDean = isDeanAcademics(auth);
     const isAdmin = isAdminUser(auth);
 
-    const hasAcademicScope =
+    const materialDelPerms = new Set([
+      'material:edit',
+      'material:publish',
+      'material:delete',
+    ]);
+    let hasInstituteMatDel = false;
+    const delegatedDeptIds = new Set<string>();
+    const delegatedOfferingIds = new Set<string>();
+    for (const d of auth.delegations) {
+      const canonical = resolveCanonicalPermissionCode(d.permissionCode);
+      if (!materialDelPerms.has(canonical)) continue;
+      if (d.scopeType === ScopeType.INSTITUTE) hasInstituteMatDel = true;
+      else if (d.scopeType === ScopeType.DEPARTMENT && d.scopeId) delegatedDeptIds.add(d.scopeId);
+      else if (d.scopeType === ScopeType.COURSE_OFFERING && d.scopeId) delegatedOfferingIds.add(d.scopeId);
+    }
+
+    const hasAcademicRole =
       isDean ||
       hasInstituteHod(auth) ||
       hodDepts.size > 0 ||
+      hasRoleAssignment(auth, RoleCode.FACULTY) ||
+      hasRoleAssignment(auth, RoleCode.STUDENT);
+    const hasAcademicScope =
+      isDean ||
+      hasInstituteHod(auth) ||
+      hasInstituteMatDel ||
+      hodDepts.size > 0 ||
+      delegatedDeptIds.size > 0 ||
+      delegatedOfferingIds.size > 0 ||
       facultyIds.size > 0 ||
       enrolledIds.size > 0;
 
-    const technicalSupportOnly = isAdmin && !hasAcademicScope;
+    const technicalSupportOnly = isAdmin && !hasAcademicRole && !hasAcademicScope;
 
-    if (!hasAcademicScope && !(isAdmin && auth.permissionSet.has('material:view_metadata'))) {
+    if (!hasAcademicRole && !hasAcademicScope && !(isAdmin && auth.permissionSet.has('material:view_metadata'))) {
       throw new AppError(403, 'FORBIDDEN', 'You are not authorized to view learning materials.');
     }
 
-    const instituteWide = isDean || hasInstituteHod(auth) || technicalSupportOnly;
+    const instituteWide = isDean || hasInstituteHod(auth) || hasInstituteMatDel || technicalSupportOnly;
     const scopeOrClauses: Prisma.LearningMaterialWhereInput[] = [];
 
     if (!instituteWide) {
-      if (hodDepts.size > 0) {
+      const allDeptIds = Array.from(new Set([...hodDepts, ...delegatedDeptIds]));
+      if (allDeptIds.length > 0) {
         scopeOrClauses.push({
-          courseOffering: { course: { departmentId: { in: Array.from(hodDepts) } } },
+          courseOffering: { course: { departmentId: { in: allDeptIds } } },
         });
       }
-      if (facultyIds.size > 0) {
+      const allOfferingIds = Array.from(new Set([...facultyIds, ...delegatedOfferingIds]));
+      if (allOfferingIds.length > 0) {
         scopeOrClauses.push({
-          courseOfferingId: { in: Array.from(facultyIds) },
+          courseOfferingId: { in: allOfferingIds },
         });
       }
       if (enrolledIds.size > 0 && auth.permissionSet.has('material:view_published')) {
@@ -914,6 +947,14 @@ router.post(
       let newVersion;
       try {
         newVersion = await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT id FROM learning_materials WHERE id = ${existing.id} FOR UPDATE`;
+          const fresh = await tx.learningMaterial.findUniqueOrThrow({
+            where: { id: existing.id },
+            select: { status: true },
+          });
+          if (fresh.status === MaterialStatus.ARCHIVED) {
+            throw new AppError(409, 'MATERIAL_ARCHIVED', 'Cannot upload new versions to an archived material.');
+          }
           const agg = await tx.materialVersion.aggregate({
             where: { materialId: existing.id },
             _max: { versionNumber: true },

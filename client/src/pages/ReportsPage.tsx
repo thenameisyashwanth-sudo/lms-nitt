@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Building2,
@@ -30,9 +30,14 @@ export function ReportsPage() {
   const { toast } = useToast();
   const qc = useQueryClient();
   const [selectedSemesterId, setSelectedSemesterId] = useState<string | null>(null);
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('');
+
+  useEffect(() => {
+    setSelectedDepartmentId('');
+  }, [activeAssignment?.id]);
 
   const initialMetaQuery = useQuery({
-    queryKey: ['reports-semesters-meta'],
+    queryKey: ['reports-semesters-meta', activeAssignment?.id],
     queryFn: async () =>
       (await apiRequest<AdministrativeReportResponse>('/reports/administrative')).data,
   });
@@ -43,10 +48,13 @@ export function ReportsPage() {
     'all';
 
   const reportQuery = useQuery({
-    queryKey: ['administrative-report', activeSemId, activeAssignment?.id],
+    queryKey: ['administrative-report', activeSemId, selectedDepartmentId, activeAssignment?.id],
     queryFn: async () => {
-      const qs = activeSemId ? `?semesterId=${encodeURIComponent(activeSemId)}` : '';
-      return (await apiRequest<AdministrativeReportResponse>(`/reports/administrative${qs}`)).data;
+      const p = new URLSearchParams();
+      if (activeSemId) p.set('semesterId', activeSemId);
+      if (selectedDepartmentId) p.set('departmentId', selectedDepartmentId);
+      const qs = p.toString();
+      return (await apiRequest<AdministrativeReportResponse>(`/reports/administrative${qs ? `?${qs}` : ''}`)).data;
     },
   });
 
@@ -67,11 +75,11 @@ export function ReportsPage() {
 
   const handleExportCsv = async () => {
     try {
-      const qs = activeSemId
-        ? `&semesterId=${encodeURIComponent(activeSemId)}`
-        : '';
+      const p = new URLSearchParams({ format: 'csv' });
+      if (activeSemId) p.set('semesterId', activeSemId);
+      if (selectedDepartmentId) p.set('departmentId', selectedDepartmentId);
       await downloadAuthorizedFile(
-        `/reports/administrative/export?format=csv${qs}`,
+        `/reports/administrative/export?${p.toString()}`,
         `lms-nitt-${(report?.scopeMode ?? 'report').toLowerCase()}-report.csv`
       );
       qc.invalidateQueries({ queryKey: ['report-exports-history'] });
@@ -124,6 +132,21 @@ export function ReportsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {report?.scopeMode === 'INSTITUTE' && (report.departments?.length ?? 0) > 0 && (
+            <SelectInput
+              aria-label="Filter report by department"
+              value={selectedDepartmentId}
+              onChange={(e) => setSelectedDepartmentId(e.target.value)}
+              className="w-48"
+            >
+              <option value="">All Departments</option>
+              {report.departments?.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.code} — {d.name}
+                </option>
+              ))}
+            </SelectInput>
+          )}
           {report?.scopeMode !== 'SYSTEM' && (report?.semesters?.length ?? 0) > 0 && (
             <SelectInput
               aria-label="Filter report by semester"
@@ -259,7 +282,7 @@ export function ReportsPage() {
             <Card>
               <CardHeader>
                 <CardTitle>Audit Volume by Category</CardTitle>
-                <CardDescription>Recorded system activity across modules</CardDescription>
+                <CardDescription>Recorded activity by service area</CardDescription>
               </CardHeader>
               <CardContent className="p-0">
                 <div className="overflow-x-auto">
@@ -351,7 +374,7 @@ export function ReportsPage() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <Building2 className="h-4.5 w-4.5 text-[#0F294A] dark:text-[#38BDF8]" />
-                  Departmental Breakdown
+                  Department summary
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-0">

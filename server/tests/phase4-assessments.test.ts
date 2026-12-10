@@ -128,18 +128,17 @@ describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline &
       .set('Authorization', `Bearer ${studentCse.token}`);
     expect(matrixRes.status).toBe(403);
 
-    // Student submits correction request on published mark
-    const corrRes = await request(app)
+    // Seeded CS301 Cycle Test 1 already has a pending correction request; duplicate pending submissions are blocked with 409
+    const dupCorrRes = await request(app)
       .post('/api/v1/assessments/corrections')
       .set('Authorization', `Bearer ${studentCse.token}`)
       .send({
         studentMarkId: cs301PublishedMarkId,
         requestedMarks: 18,
-        reason: 'Test verification: Question 2 sub-part totalling correction',
+        reason: 'Duplicate pending correction check',
       });
-    expect(corrRes.status).toBe(201);
-    expect(corrRes.body.data.status).toBe('REQUESTED');
-    createdCorrectionIds.push(corrRes.body.data.id);
+    expect(dupCorrRes.status).toBe(409);
+    expect(dupCorrRes.body.error.code).toBe('PENDING_CORRECTION_EXISTS');
   });
 
   it('serializes simultaneous requests for the remaining assessment weight', async () => {

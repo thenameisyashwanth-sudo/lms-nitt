@@ -4,12 +4,25 @@ import type { AuthContext } from '../types/express.d.js';
 export function enrolmentVisibility(auth: AuthContext): Prisma.EnrolmentWhereInput {
   const clauses: Prisma.EnrolmentWhereInput[] = [];
   if (auth.user.studentProfile) clauses.push({ studentId: auth.user.studentProfile.id });
+  if (
+    auth.user.facultyProfile &&
+    auth.assignments.some((a) => a.roleCode === 'FACULTY' && a.permissions.includes('enrolment:view'))
+  ) {
+    clauses.push({
+      courseOffering: {
+        facultyAssignments: { some: { facultyId: auth.user.facultyProfile.id } },
+      },
+    });
+  }
   const grants = [
     ...auth.assignments.filter(a => a.roleCode !== 'STUDENT' && a.permissions.includes('enrolment:view')),
     ...auth.delegations.filter(d => d.permissionCode === 'enrolment:view'),
   ];
   for (const grant of grants) {
-    if (grant.scopeType === 'INSTITUTE') return {};
+    if (grant.scopeType === 'INSTITUTE') {
+      if ('roleCode' in grant && grant.roleCode === 'FACULTY') continue;
+      return {};
+    }
     if (!grant.scopeId) continue;
     if (grant.scopeType === 'COURSE_OFFERING') clauses.push({ courseOfferingId: grant.scopeId });
     if (grant.scopeType === 'DEPARTMENT') {

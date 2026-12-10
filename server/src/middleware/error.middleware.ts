@@ -32,6 +32,11 @@ export function errorHandler(
     return;
   }
 
+  if (err instanceof SyntaxError && 'status' in err && (err as { status?: number }).status === 400 && 'body' in err) {
+    sendError(res, 400, 'INVALID_JSON', 'Malformed JSON request body.');
+    return;
+  }
+
   if (err instanceof ZodError) {
     sendError(res, 400, 'VALIDATION_ERROR', 'Request validation failed.', err.flatten());
     return;

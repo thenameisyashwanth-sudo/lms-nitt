@@ -23,6 +23,9 @@ Create a root `.env` file (copied from `.env.example`) and ensure **every** valu
 | `COOKIE_SECURE` | `true` (enforces `Secure` flag on HTTP-only refresh cookies over HTTPS) |
 | `VITE_API_URL` | `https://lms.nitt.edu/api/v1` (or `/api/v1` when proxied on same origin) |
 | `VITE_SHOW_DEV_ACCOUNTS` | **`false`** (strictly disable developer quick sign-in box in production) |
+| `SMTP_HOST` / `SMTP_PORT` | Institutional SMTP relay host & TLS port (`587` or `465`) for email OTP codes |
+| `SMTP_FROM` | Official sender address (required whenever `SMTP_HOST` is set, e.g., `lms-noreply@nitt.edu`) |
+| `SMTP_USER` / `SMTP_PASSWORD` | Paired SMTP relay credentials (omit both if using IP-allowlisted internal campus relay) |
 
 > **Security Note:** Never commit `.env`, `server/.env`, or `client/.env` to version control. Ensure `server/storage/materials/` is persisted on a backed-up volume outside any public static directory.
 
@@ -53,6 +56,9 @@ GROUP BY semester_id, department_id, version_number HAVING count(*) > 1;
 SELECT user_id, role_id, scope_type, scope_id, count(*) FROM user_role_assignments
 WHERE is_active AND revoked_at IS NULL
 GROUP BY user_id, role_id, scope_type, scope_id HAVING count(*) > 1;
+SELECT student_mark_id, count(*) FROM mark_correction_requests
+WHERE status IN ('REQUESTED', 'HOD_REVIEWED')
+GROUP BY student_mark_id HAVING count(*) > 1;
 ```
 
 The `server` container runs `npx prisma migrate deploy && npm start` on boot (see `docker-compose.yml`). To run migrations manually or seed initial institutional roles/settings:
@@ -77,7 +83,14 @@ Terminate TLS 1.2/1.3 at the host Nginx reverse proxy and forward `/api/` to the
 server {
     listen 80;
     server_name lms.nitt.edu;
-    return 301 https://$host$request_uri;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
 }
 
 server {
@@ -96,10 +109,15 @@ server {
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self';" always;
 
     location /api/ {
         proxy_pass http://127.0.0.1:4000;
         proxy_http_version 1.1;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

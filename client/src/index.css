@@ -132,7 +132,7 @@
 }
 
 .profile-identity { display: flex; align-items: center; gap: 1.4rem; padding: clamp(1.25rem,4vw,3rem); background: #223c50; color: white; border-radius: .35rem; }
-.profile-monogram { display: grid; place-items: center; flex: none; width: 4.5rem; height: 4.5rem; background: #e9d8ac; color: #1b3c43; border-radius: 50%; font: 2rem Georgia,serif; }
+.profile-monogram { display: grid; place-items: center; flex: none; width: 4.5rem; height: 4.5rem; background: #e9d8ac; color: #1b3c43; border-radius: 50%; font-family: inherit; font-size: 1.5rem; font-weight: 600; }
 
 @media screen {
   .metric-strip { border: 1px solid var(--border-color); border-radius: .85rem; overflow: hidden; background: var(--border-color); gap: 1px; }

@@ -1,3 +1,4 @@
+import * as PopoverDialog from '@radix-ui/react-dialog';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -27,6 +28,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { BrandCrest } from '@/components/ui/brand-crest';
+import { Button } from '@/components/ui/button';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest } from '@/lib/api';
 import { canAccessAcademics, cn, formatRelativeTime, formatRolePill, formatScopeType } from '@/lib/utils';
@@ -220,65 +222,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Left Collapsible Deep NITT Navy Sidebar */}
-      <aside
+      <aside id="portal-sidebar"
         className={cn(
           'no-print fixed inset-y-0 left-0 z-40 flex flex-col bg-[#0B1F3A] text-slate-200 border-r border-slate-800/60 transition-all duration-200 lg:sticky lg:top-0 lg:h-screen lg:shrink-0',
-          collapsed ? 'lg:w-[70px]' : 'lg:w-[248px]',
+          collapsed ? 'lg:w-[88px]' : 'lg:w-[264px]',
           mobileOpen ? 'w-[248px] translate-x-0' : '-translate-x-full lg:translate-x-0'
         )}
       >
-        {/* Top Institutional Brand Area */}
-        {collapsed ? (
-          <div className="flex shrink-0 flex-col items-center gap-1.5 border-b border-white/10 py-2.5">
-            <Link to="/" title="National Institute of Technology, Tiruchirappalli · LMS Portal">
-              <BrandCrest
-                className="h-9 w-9 rounded-full bg-white p-0.5"
-                imgClassName="rounded-full object-contain"
-                iconClassName="h-5 w-5 text-amber-400"
-              />
-            </Link>
-            <button
-              onClick={() => setCollapsed(false)}
-              className="hidden lg:inline-flex shrink-0 h-7 w-7 items-center justify-center rounded-md text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
-              title="Expand sidebar"
-              aria-label="Expand sidebar"
-            >
-              <PanelLeftOpen className="h-4 w-4" />
-            </button>
-          </div>
-        ) : (
-          <div className="shrink-0 border-b border-white/15 px-4 pb-3 pt-4">
-            <Link
-              to="/"
-              aria-label="National Institute of Technology, Tiruchirappalli ? LMS dashboard"
-              className="flex items-center gap-3 rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-200"
-            >
-              <BrandCrest className="h-12 w-12" />
-              <div>
-                <div className="font-serif text-[19px] font-medium leading-[1.08] text-[#fffaf0]">
-                  National Institute<br />of Technology
-                </div>
-                <div className="mt-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#e1c693]">
-                  Tiruchirappalli
-                </div>
-              </div>
-            </Link>
-            <div className="mt-3 flex min-h-7 items-center justify-between gap-2 border-t border-[#c6ac78]/35 pt-2">
-              <span className="text-xs font-medium text-slate-200">Learning Management System</span>
-              <button
-                onClick={() => setCollapsed(true)}
-                className="hidden h-7 w-7 shrink-0 items-center justify-center rounded text-slate-300 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200 lg:inline-flex"
-                title="Collapse sidebar"
-                aria-label="Collapse sidebar"
-              >
-                <PanelLeftClose className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        )}
+        <div className={cn('relative flex shrink-0 items-center border-t-2 border-t-[#b29559] bg-[#0B1F3A]', collapsed ? 'justify-center py-3.5' : 'px-4 py-3.5')}>
+          <Link
+            to="/"
+            onClick={() => setMobileOpen(false)}
+            aria-label="National Institute of Technology, Tiruchirappalli dashboard"
+            className={cn('flex items-center rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200', collapsed ? 'justify-center' : 'gap-3')}
+          >
+            <BrandCrest className={collapsed ? 'h-9 w-9' : 'h-10 w-10 shrink-0'} />
+            {!collapsed && <span>
+              <span className="block font-sans text-[14px] font-semibold leading-snug whitespace-nowrap text-white">National Institute<br />of Technology</span>
+              <span className="mt-1 block text-[10px] font-semibold uppercase tracking-[0.14em] text-[#e1c693]">Tiruchirappalli</span>
+            </span>}
+          </Link>
+
+        </div>
 
         {/* Navigation Links */}
-        <nav aria-label="Portal navigation" className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2.5 py-3 [scrollbar-color:#40536a_transparent] [scrollbar-width:thin]">
+        <nav aria-label="Portal navigation" className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div aria-hidden="true" className="mx-1.5 mb-2.5 block h-px bg-white/15" />
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = location.pathname === item.to;
@@ -291,22 +260,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 aria-label={collapsed ? item.label : undefined}
                 title={collapsed ? item.label : undefined}
                 className={cn(
-                  'flex min-h-10 items-center gap-3 rounded-sm border-l-2 text-[13px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#d7bd8d]',
+                  'flex min-h-[38px] items-center gap-3 rounded-md border-l-2 py-1.5 text-[13px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#d7bd8d]',
                   collapsed ? 'justify-center px-0' : 'px-3',
                   active
-                    ? 'border-[#c8aa74] bg-[#21354d] font-semibold text-[#fffaf0]'
+                    ? 'border-[#c8aa74] bg-[#203a55] font-semibold text-white'
                     : 'border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-white'
                 )}
               >
-                <Icon aria-hidden="true" strokeWidth={1.6} className={cn('h-4 w-4 shrink-0', active && 'text-[#e4cc9e]')} />
+                <Icon aria-hidden="true" strokeWidth={1.6} className={cn('h-4 w-4 shrink-0', active && 'text-[#efdbb1]')} />
                 {!collapsed && <span className="truncate">{item.label}</span>}
               </Link>
             );
           })}
         </nav>
 
-        <footer className="shrink-0 border-t border-[#a99470]/35 bg-[#091a30]">
-          <div className={cn('flex items-center', collapsed ? 'flex-col gap-1 py-2' : 'gap-1 px-3 py-3')}>
+        <footer className="shrink-0 border-t border-white/15 bg-[#102840]">
+          <div className={cn('flex items-center', collapsed ? 'flex-col gap-1 py-2' : 'gap-1 px-3 py-2.5')}>
             <Link
               to="/profile"
               onClick={() => setMobileOpen(false)}
@@ -319,7 +288,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 location.pathname === '/profile' && 'bg-white/[0.07]'
               )}
             >
-              <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#eee5d3] font-serif text-sm font-semibold text-[#263547]">
+              <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#eadfc6] font-sans text-xs font-semibold text-[#19324c]">
                 {userInitials}
               </span>
               {!collapsed && (
@@ -340,7 +309,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 className="flex min-h-10 min-w-9 flex-col items-center justify-center gap-1 rounded-sm px-1 text-slate-300 hover:bg-white/[0.06] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d7bd8d]"
               >
                 <LogOut aria-hidden="true" strokeWidth={1.6} className="h-4 w-4" />
-                {!collapsed && <span className="text-[10px] leading-none">Sign out</span>}
+
               </button>
             </div>
           </div>
@@ -352,6 +321,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Top Header Bar */}
         <header className="no-print sticky top-0 z-20 flex h-14 items-center justify-between gap-3 bg-white border-b border-slate-200 dark:bg-canvas-surface dark:border-border px-4 lg:px-6">
           <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setCollapsed((value) => !value)}
+              aria-controls="portal-sidebar"
+              aria-expanded={!desktopCollapsed}
+              aria-label={desktopCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={desktopCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="hidden lg:inline-flex rounded-md p-1.5 text-text-secondary hover:bg-canvas-subtle hover:text-text-primary transition-colors"
+            >
+              {desktopCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+            </button>
             <button
               onClick={() => setMobileOpen(true)}
               className="lg:hidden rounded-md p-1.5 text-text-secondary hover:bg-canvas-subtle"
@@ -393,6 +373,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {activeAssignment && (
               <div className="relative">
                 <button
+                  aria-expanded={roleMenuOpen}
+                  aria-label={`Switch appointment: ${formatRolePill(activeAssignment)}`}
                   onClick={() => {
                     setRoleMenuOpen((o) => !o);
                     setNotifOpen(false);
@@ -409,13 +391,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       className="fixed inset-0 z-30"
                       onClick={() => setRoleMenuOpen(false)}
                     />
-                    <div className="fixed inset-x-3 top-14 sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 mt-1.5 sm:w-80 z-40 rounded-xl border border-border bg-canvas-surface p-2 shadow-lg">
+                    <div className="fixed inset-x-3 top-14 sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 mt-1.5 sm:w-80 max-h-[60dvh] overflow-y-auto z-40 rounded-md border border-border bg-canvas-surface p-2 shadow-lg">
                       <div className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-text-muted">
-                        Switch Active Role ({assignments.length})
+                        Your appointments
                       </div>
                       <div className="space-y-1">
                         {assignments.map((a) => {
                           const isSelected = a.id === activeAssignment.id;
+                          const scope = formatScopeType(a.scopeType);
+                          const detail = a.scopeLabel?.toLowerCase().startsWith(scope.toLowerCase() + ' — ')
+                            ? a.scopeLabel.slice(scope.length + 3) : a.scopeLabel;
                           return (
                             <button
                               key={a.id}
@@ -430,15 +415,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                                   : 'hover:bg-canvas-subtle'
                               )}
                             >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-semibold">{a.roleName}</span>
-                                <Badge variant={isSelected ? 'navy' : 'default'} className="text-[10px]">
-                                  {formatScopeType(a.scopeType)}
-                                </Badge>
-                              </div>
-                              <span className="mt-0.5 text-[11px] text-text-muted truncate">
-                                {a.scopeLabel}
+                              <span className="flex w-full items-center justify-between gap-2">
+                                <span className="text-sm font-semibold">{a.roleName} · {scope}</span>
+                                {isSelected && <span className="text-xs font-medium">Current</span>}
                               </span>
+                              {detail && <span className="mt-1 break-words text-xs leading-relaxed text-text-secondary">{detail}</span>}
                             </button>
                           );
                         })}
@@ -463,11 +444,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
 
             {/* Live Notification Bell */}
+            <PopoverDialog.Root modal={false} open={notifOpen} onOpenChange={open => {
+              setNotifOpen(open);
+              if (open) setRoleMenuOpen(false);
+            }}>
+              <PopoverDialog.Trigger asChild>
             <button
-              onClick={() => {
-                setNotifOpen(true);
-                setRoleMenuOpen(false);
-              }}
               className="relative flex h-8 w-8 items-center justify-center rounded-md text-text-secondary hover:bg-canvas-subtle hover:text-text-primary"
               aria-label="Notifications"
             >
@@ -479,43 +461,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </button>
 
-            {/* Dark Mode Toggle */}
-            <button
-              onClick={toggleDarkMode}
-              className="flex h-8 w-8 items-center justify-center rounded-md text-text-secondary hover:bg-canvas-subtle hover:text-text-primary"
-              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              aria-label="Toggle dark mode"
-            >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-          </div>
-        </header>
-
-        {/* Page Body */}
-        <main className="workspace min-w-0 flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto">
-          {children}
-        </main>
-      </div>
-
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
-
-      {/* Live Notification Center Slide-Over Drawer */}
-      {notifOpen && (
-        <div
-          className="no-print fixed inset-0 z-50 flex justify-end"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Notifications"
-        >
-          <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
-            onClick={() => setNotifOpen(false)}
-          />
-          <aside className="relative z-10 flex h-full w-full max-w-md flex-col bg-white dark:bg-canvas-surface shadow-2xl border-l border-slate-200 dark:border-border">
-            <div className="flex items-center justify-between border-b border-border px-5 py-4">
+              </PopoverDialog.Trigger>
+              <PopoverDialog.Portal>
+                <PopoverDialog.Content aria-describedby={undefined} className="fixed top-[3.75rem] right-3 sm:right-12 z-50 flex max-h-[min(24rem,65dvh)] w-[min(23rem,calc(100%-1.5rem))] flex-col overflow-hidden rounded-md border border-border bg-canvas-surface text-text-primary shadow-lg">
+            <div className="flex items-center justify-between border-b border-border px-3 py-3">
               <div className="flex items-center gap-2">
                 <Bell className="h-4 w-4 text-[#0F294A] dark:text-[#38BDF8]" />
-                <h2 className="text-sm font-semibold text-text-primary">Notifications</h2>
+                <PopoverDialog.Title className="text-sm font-semibold text-text-primary">Notifications</PopoverDialog.Title>
                 {unreadCount > 0 && (
                   <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-semibold text-white">
                     {unreadCount} new
@@ -545,8 +497,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto divide-y divide-border">
-              {notificationsList.length === 0 ? (
+            <div className="min-h-0 overflow-y-auto divide-y divide-border">
+              {notificationsQuery.isError ? (
+                <div className="p-6 text-center space-y-3">
+                  <p className="text-xs text-[#BE123C]">Unable to load notifications right now.</p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => notificationsQuery.refetch()}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              ) : notificationsList.length === 0 ? (
                 <div className="p-10 text-center text-xs text-text-muted">
                   You have no notifications yet.
                 </div>
@@ -586,7 +549,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         navigate(targetRoute);
                       }}
                       className={cn(
-                        'flex w-full items-start gap-3 px-5 py-4 text-left transition-colors hover:bg-canvas-subtle/60',
+                        'flex w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-canvas-subtle/60',
                         !n.isRead && 'bg-amber-50/40 dark:bg-amber-950/15'
                       )}
                     >
@@ -626,9 +589,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 })
               )}
             </div>
-          </aside>
-        </div>
-      )}
+                </PopoverDialog.Content>
+              </PopoverDialog.Portal>
+            </PopoverDialog.Root>
+            {/* Dark Mode Toggle */}
+            <button
+              onClick={toggleDarkMode}
+              className="flex h-8 w-8 items-center justify-center rounded-md text-text-secondary hover:bg-canvas-subtle hover:text-text-primary"
+              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label="Toggle dark mode"
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+          </div>
+        </header>
+
+        {/* Page Body */}
+        <main className="workspace min-w-0 flex-1 px-4 py-5 sm:px-6 lg:py-7 max-w-[1440px] w-full mx-auto">
+          {children}
+        </main>
+      </div>
+
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+
+
     </div>
   );
 }

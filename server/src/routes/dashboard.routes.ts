@@ -71,13 +71,35 @@ async function getFacultyAssignedOfferingIds(auth: AuthContext): Promise<Set<str
   return ids;
 }
 
+function getIstWeekdayNum(): { dayNum: number; isSunday: boolean } {
+  const shortDay = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'short',
+  }).format(new Date());
+  const map: Record<string, number> = {
+    Sun: 0,
+    Mon: 1,
+    Tue: 2,
+    Wed: 3,
+    Thu: 4,
+    Fri: 5,
+    Sat: 6,
+  };
+  const d = map[shortDay] ?? new Date().getDay();
+  return { dayNum: d === 0 ? 1 : d, isSunday: d === 0 };
+}
+
 router.get('/summary', authenticate, async (req: Request, res: Response, next) => {
   try {
     const auth = req.auth!;
     const perms = auth.permissionSet;
 
-    const isDean = hasRole(auth, RoleCode.DEAN_ACADEMICS);
-    const isAdmin = hasRole(auth, RoleCode.ADMIN);
+    const isDean = auth.assignments.some(
+      (a) => a.roleCode === RoleCode.DEAN_ACADEMICS && a.scopeType === ScopeType.INSTITUTE
+    );
+    const isAdmin = auth.assignments.some(
+      (a) => a.roleCode === RoleCode.ADMIN && a.scopeType === ScopeType.INSTITUTE
+    );
     const instHod = hasInstituteHod(auth);
     const hodDepts = getHodDepartmentIds(auth);
     const facultyProf = auth.user.facultyProfile;
@@ -97,19 +119,24 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
       typeof req.query.dayOfWeek === 'string' && /^[1-6]$/.test(req.query.dayOfWeek)
         ? Number(req.query.dayOfWeek)
         : null;
-    const jsDay = new Date().getDay();
-    const todayDayNum = requestedDay ?? (jsDay === 0 ? 1 : jsDay);
+    const istToday = getIstWeekdayNum();
+    const todayDayNum = requestedDay ?? istToday.dayNum;
 
     const hodDeptArray = Array.from(hodDepts);
     const deptFilter = !instituteWideAcademic && hodDeptArray.length > 0 ? { id: { in: hodDeptArray } } : { isActive: true };
     const deptRelFilter = !instituteWideAcademic && hodDeptArray.length > 0 ? { departmentId: { in: hodDeptArray } } : {};
+
+    const activeSemester = await prisma.semester.findFirst({
+      where: { isActive: true },
+      include: { academicYear: { select: { label: true } } },
+    });
+    const activeSemesterFilter = activeSemester ? { semesterId: activeSemester.id } : {};
 
     const [
       departmentsCount,
       programmesCount,
       coursesCount,
       offeringsCount,
-      activeSemester,
       currentYear,
       usersCount,
       activeDelegationsCount,
@@ -125,10 +152,6 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
       prisma.courseOffering.count({
         where: !instituteWideAcademic && hodDeptArray.length > 0 ? { course: { departmentId: { in: hodDeptArray } } } : {},
       }),
-      prisma.semester.findFirst({
-        where: { isActive: true },
-        include: { academicYear: { select: { label: true } } },
-      }),
       prisma.academicYear.findFirst({ where: { isCurrent: true } }),
       perms.has('user:view') ? prisma.user.count({ where: { isActive: true } }) : Promise.resolve(null),
       perms.has('delegation:view')
@@ -142,7 +165,11 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
       }),
       studentProf
         ? prisma.enrolment.findMany({
-            where: { studentId: studentProf.id, isActive: true },
+            where: {
+              studentId: studentProf.id,
+              isActive: true,
+              courseOffering: activeSemesterFilter,
+            },
             include: {
               courseOffering: {
                 include: {
@@ -160,13 +187,16 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
         : Promise.resolve([]),
       facultyProf
         ? prisma.facultyCourseAssignment.findMany({
-            where: { facultyId: facultyProf.id },
+            where: {
+              facultyId: facultyProf.id,
+              courseOffering: activeSemesterFilter,
+            },
             include: {
               courseOffering: {
                 include: {
                   course: { include: { department: { select: { code: true, name: true } } } },
                   semester: { select: { name: true } },
-                  _count: { select: { enrolments: true } },
+                  _count: { select: { enrolments: { where: { isActive: true } } } },
                 },
               },
             },
@@ -315,7 +345,10 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
       ? await prisma.timetableEntry.findMany({
           where: {
             dayOfWeek: todayDayNum,
-            draft: { status: TimetableStatus.PUBLISHED },
+            draft: {
+              status: TimetableStatus.PUBLISHED,
+              ...(activeSemester ? { semesterId: activeSemester.id } : {}),
+            },
             OR: personalScheduleOr,
           },
           orderBy: [{ startTime: 'asc' }],

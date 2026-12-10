@@ -33,6 +33,11 @@ const envSchema = z.object({
     .string()
     .optional()
     .transform((v) => v === 'true'),
+  SMTP_HOST: z.string().trim().optional(),
+  SMTP_PORT: z.coerce.number().int().positive().default(587),
+  SMTP_FROM: z.string().trim().optional(),
+  SMTP_USER: z.string().trim().optional(),
+  SMTP_PASSWORD: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -42,6 +47,12 @@ if (!parsed.success) {
 }
 
 const config = parsed.data;
+if (Boolean(config.SMTP_USER) !== Boolean(config.SMTP_PASSWORD)) {
+  throw new Error('SMTP_USER and SMTP_PASSWORD must either both be set or both be omitted.');
+}
+if (config.SMTP_HOST && !config.SMTP_FROM) {
+  throw new Error('SMTP_FROM is required when SMTP_HOST is configured.');
+}
 if (config.NODE_ENV === 'production') {
   const secrets = [config.JWT_ACCESS_SECRET, config.JWT_REFRESH_SECRET];
   if (secrets.some(value => value.length < 32 || /^(dev-lms-nitt|change-me)/i.test(value)) || secrets[0] === secrets[1]) {

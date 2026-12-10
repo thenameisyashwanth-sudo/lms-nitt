@@ -71,7 +71,10 @@ const bulkMarksSchema = z.object({
     .array(
       z.object({
         studentId: z.string().uuid(),
-        marksObtained: z.coerce.number().nullable(),
+        marksObtained: z.preprocess(
+          (v) => (v === null || v === undefined || v === '' ? null : Number(v)),
+          z.number().nullable()
+        ),
         isAbsent: z.boolean().default(false),
       })
     )
@@ -98,11 +101,15 @@ function hasRole(auth: AuthContext, roleCode: RoleCode): boolean {
 }
 
 function isDean(auth: AuthContext): boolean {
-  return hasRole(auth, RoleCode.DEAN_ACADEMICS);
+  return auth.assignments.some(
+    (a) => a.roleCode === RoleCode.DEAN_ACADEMICS && a.scopeType === ScopeType.INSTITUTE
+  );
 }
 
 function isAdmin(auth: AuthContext): boolean {
-  return hasRole(auth, RoleCode.ADMIN);
+  return auth.assignments.some(
+    (a) => a.roleCode === RoleCode.ADMIN && a.scopeType === ScopeType.INSTITUTE
+  );
 }
 
 function getHodDepartmentIds(auth: AuthContext): Set<string> {
@@ -202,48 +209,43 @@ async function resolveOfferingCapabilities(
   const assignedFac = facultyIds.has(offeringId);
   const deptHod = isDeptHodFor(auth, departmentId);
   const dean = isDean(auth);
-  const admin = isAdmin(auth);
-
-  const nonAdminAcademic = !admin && (assignedFac || deptHod || dean);
 
   const canCreateComponent =
-    !admin &&
-    (assignedFac ||
-      (deptHod &&
-        hasDelegation(auth, ['assessment:create', 'assessment.create'], offeringId, departmentId)));
+    assignedFac ||
+    (deptHod &&
+      hasDelegation(auth, ['assessment:create', 'assessment.create'], offeringId, departmentId));
 
   const canEditComponent =
-    !admin &&
-    (assignedFac ||
-      (deptHod &&
-        hasDelegation(auth, ['assessment:edit', 'assessment.edit'], offeringId, departmentId)));
+    assignedFac ||
+    (deptHod &&
+      hasDelegation(auth, ['assessment:edit', 'assessment.edit'], offeringId, departmentId));
 
-  const canLockComponent = nonAdminAcademic && (assignedFac || deptHod || dean);
+  const canLockComponent = assignedFac || deptHod || dean;
 
   const canEnterMarks =
-    !admin &&
-    (assignedFac ||
-      (deptHod && hasDelegation(auth, ['marks:enter', 'marks.enter'], offeringId, departmentId)) ||
-      (dean && hasDelegation(auth, ['marks:enter', 'marks.enter'], offeringId, departmentId)));
+    assignedFac ||
+    (deptHod && hasDelegation(auth, ['marks:enter', 'marks.enter'], offeringId, departmentId)) ||
+    (dean && hasDelegation(auth, ['marks:enter', 'marks.enter'], offeringId, departmentId));
 
   const canApproveMarks =
-    !admin &&
-    (deptHod ||
-      dean ||
-      (assignedFac &&
-        hasDelegation(auth, ['marks:approve', 'marks.approve'], offeringId, departmentId)));
+    deptHod ||
+    dean ||
+    (assignedFac &&
+      hasDelegation(auth, ['marks:approve', 'marks.approve'], offeringId, departmentId));
 
   const canPublishMarks =
-    !admin &&
-    (dean ||
-      ((deptHod || assignedFac) &&
-        hasDelegation(auth, ['marks:publish', 'marks.publish'], offeringId, departmentId)));
+    dean ||
+    ((deptHod || assignedFac) &&
+      hasDelegation(auth, ['marks:publish', 'marks.publish'], offeringId, departmentId));
+
+  const canViewCourseMarks =
+    assignedFac || deptHod || dean || canEnterMarks || canApproveMarks || canPublishMarks;
 
   return {
     isAssignedFaculty: assignedFac,
     isDeptHod: deptHod,
     isDean: dean,
-    canViewCourseMarks: nonAdminAcademic,
+    canViewCourseMarks,
     canCreateComponent,
     canEditComponent,
     canLockComponent,
@@ -1079,9 +1081,8 @@ router.put(
 
       const maxMarks = Number(component.maxMarks);
       for (const entry of input.entries) {
-        if (!entry.isAbsent) {
+        if (!entry.isAbsent && entry.marksObtained !== null) {
           if (
-            entry.marksObtained === null ||
             !Number.isFinite(entry.marksObtained) ||
             entry.marksObtained < 0 ||
             entry.marksObtained > maxMarks
@@ -1089,7 +1090,7 @@ router.put(
             throw new AppError(
               400,
               'INVALID_MARKS',
-              `Marks must be between 0 and ${maxMarks} unless marked absent.`
+              `Marks must be between 0 and ${maxMarks} unless marked absent or cleared.`
             );
           }
         }
@@ -1099,8 +1100,16 @@ router.put(
         await tx.$queryRaw`SELECT id FROM assessment_components WHERE id = ${component.id} FOR UPDATE`;
         const current = await tx.assessmentComponent.findUniqueOrThrow({ where: { id: component.id } });
         if (current.isLocked) throw new AppError(409, 'COMPONENT_LOCKED', 'Component has been locked.');
-        if (input.entries.some(e => !e.isAbsent && Number(e.marksObtained) > Number(current.maxMarks)))
+        if (
+          input.entries.some(
+            (e) =>
+              !e.isAbsent &&
+              e.marksObtained !== null &&
+              Number(e.marksObtained) > Number(current.maxMarks)
+          )
+        ) {
           throw new AppError(400, 'INVALID_MARK', 'A mark exceeds the current maximum.');
+        }
         const studentIds = input.entries.map((e) => e.studentId);
         const [enrolments, existingMarks] = await Promise.all([
           tx.enrolment.findMany({
@@ -1140,6 +1149,22 @@ router.put(
         const results = [];
         for (const entry of input.entries) {
           const prev = existingMap.get(entry.studentId);
+          if (!entry.isAbsent && entry.marksObtained === null) {
+            if (prev) {
+              await tx.studentMark.delete({ where: { id: prev.id } });
+              results.push({
+                studentId: entry.studentId,
+                oldMarks:
+                  prev.marksObtained !== null && prev.marksObtained !== undefined
+                    ? Number(prev.marksObtained)
+                    : null,
+                newMarks: null,
+                isAbsent: false,
+                cleared: true,
+              });
+            }
+            continue;
+          }
           const nextMarks = entry.isAbsent ? null : entry.marksObtained;
 
           const upserted = await tx.studentMark.upsert({
@@ -1543,6 +1568,21 @@ router.post('/corrections', authenticate, async (req: Request, res: Response, ne
     }
 
     const created = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM student_marks WHERE id = ${mark.id} FOR UPDATE`;
+      const existingPending = await tx.markCorrectionRequest.findFirst({
+        where: {
+          studentMarkId: mark.id,
+          status: { in: [CorrectionStatus.REQUESTED, CorrectionStatus.HOD_REVIEWED] },
+        },
+      });
+      if (existingPending) {
+        throw new AppError(
+          409,
+          'PENDING_CORRECTION_EXISTS',
+          'A pending correction request already exists for this mark.'
+        );
+      }
+
       const reqRec = await tx.markCorrectionRequest.create({
         data: {
           studentMarkId: mark.id,

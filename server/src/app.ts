@@ -5,7 +5,7 @@ import helmet from 'helmet';
 import { prisma } from './lib/prisma.js';
 import { env } from './config/env.js';
 import { sendSuccess } from './lib/response.js';
-import { errorHandler, notFoundHandler } from './middleware/error.middleware.js';
+import { AppError, errorHandler, notFoundHandler } from './middleware/error.middleware.js';
 import academicYearsRoutes from './routes/academicYears.routes.js';
 import assessmentsRoutes from './routes/assessments.routes.js';
 import auditLogsRoutes from './routes/auditLogs.routes.js';
@@ -46,7 +46,7 @@ app.use(
       if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);
       } else {
-        callback(new Error(`Origin ${origin} not allowed by CORS policy`));
+        callback(new AppError(403, 'CORS_FORBIDDEN', `Origin ${origin} not allowed by CORS policy.`));
       }
     },
     credentials: true,

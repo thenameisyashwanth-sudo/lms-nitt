@@ -21,6 +21,7 @@ const createOfferingSchema = z.object({
 const updateOfferingSchema = z.object({
   section: z.string().trim().min(1).max(16).optional(),
   batchLabel: z.string().trim().max(64).nullable().optional(),
+  facultyIds: z.array(z.string().uuid()).optional(),
 });
 
 router.get(
@@ -210,12 +211,48 @@ router.patch(
       }
 
       const updated = await prisma.$transaction(async (tx) => {
+        if (input.facultyIds !== undefined) {
+          const uniqueFacultyIds = Array.from(new Set(input.facultyIds));
+          if (uniqueFacultyIds.length > 0) {
+            const facCount = await tx.facultyProfile.count({
+              where: { id: { in: uniqueFacultyIds }, user: { isActive: true } },
+            });
+            if (facCount !== uniqueFacultyIds.length) {
+              throw new AppError(400, 'FACULTY_NOT_FOUND', 'All assigned faculty must exist and be active.');
+            }
+          }
+          await tx.facultyCourseAssignment.deleteMany({ where: { courseOfferingId: id } });
+          if (uniqueFacultyIds.length > 0) {
+            await tx.facultyCourseAssignment.createMany({
+              data: uniqueFacultyIds.map((facultyId, index) => ({
+                facultyId,
+                courseOfferingId: id,
+                isPrimary: index === 0,
+              })),
+            });
+          }
+        }
+
         const updated = await tx.courseOffering.update({
           where: { id },
-          data: input,
+          data: {
+            ...(input.section !== undefined ? { section: input.section } : {}),
+            ...(input.batchLabel !== undefined ? { batchLabel: input.batchLabel } : {}),
+          },
           include: {
             course: { include: { department: { select: { id: true, code: true, name: true } } } },
             semester: true,
+            facultyAssignments: {
+              include: {
+                faculty: {
+                  select: {
+                    id: true,
+                    employeeCode: true,
+                    user: { select: { id: true, fullName: true, email: true } },
+                  },
+                },
+              },
+            },
           },
         });
 

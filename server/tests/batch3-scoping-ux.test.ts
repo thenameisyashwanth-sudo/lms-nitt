@@ -195,9 +195,10 @@ describe('LMS-NITT Batch 3 — Role-Scoped Academics, Dashboard, Reports & Opera
     expect(deanBulk.body.data.skippedCount).toBe(1);
     expect(deanBulk.body.data.notFoundRolls).toEqual(['999999999']);
 
-    const post = (suffix: string, data: object) => request(app)
+    let activeToken = studentCse.token;
+    const post = (suffix: string, data: object, tokenOverride?: string) => request(app)
       .post('/api/v1/profile/change-password' + suffix)
-      .set('Authorization', `Bearer ${studentCse.token}`).send(data);
+      .set('Authorization', `Bearer ${tokenOverride ?? activeToken}`).send(data);
     const log = vi.spyOn(console, 'info').mockImplementation(() => {});
     vi.stubEnv('SMTP_HOST', '');
     try {
@@ -212,8 +213,19 @@ describe('LMS-NITT Batch 3 — Role-Scoped Academics, Dashboard, Reports & Opera
         expect((await post('', { currentPassword, newPassword })).status).toBe(400);
         const incorrect = code === '000000' ? '000001' : '000000';
         expect((await post('', { currentPassword, newPassword, code: incorrect })).status).toBe(400);
-        expect((await post('', { currentPassword, newPassword, code })).status).toBe(200);
+        const oldToken = activeToken;
+        const okRes = await post('', { currentPassword, newPassword, code });
+        expect(okRes.status).toBe(200);
+        expect(okRes.body.data.accessToken).toBeTypeOf('string');
+        activeToken = okRes.body.data.accessToken;
+        // Pre-change access token must be rejected via tokenVersion increment
+        const revokedCheck = await request(app)
+          .get('/api/v1/profile')
+          .set('Authorization', `Bearer ${oldToken}`);
+        expect(revokedCheck.status).toBe(401);
+        expect(revokedCheck.body.error.code).toBe('TOKEN_REVOKED');
       }
+      studentCse.token = activeToken;
     } finally {
       vi.unstubAllEnvs();
       log.mockRestore();

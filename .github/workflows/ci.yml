@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --prefix server && npm ci --prefix client
-      - run: npm --prefix server run prisma:generate && npm --prefix server run typecheck
+      - run: npm --prefix server run prisma:generate && npm --prefix server run typecheck && npm --prefix server run build
       - run: npm --prefix client run build
       - run: npm --prefix server run prisma:deploy && npm --prefix server run prisma:seed
       - run: npm --prefix server test -- --no-file-parallelism

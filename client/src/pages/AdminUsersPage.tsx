@@ -25,6 +25,7 @@ import {
   Department,
   LmsSetting,
   ManagedUser,
+  Programme,
   RoleCode,
   ScopeType,
 } from '@/types/lms';
@@ -80,6 +81,11 @@ export function AdminUsersPage() {
     queryFn: () => fetchAllPages<Department>('/departments'),
   });
 
+  const { data: allProgrammes } = useQuery({
+    queryKey: ['programmes-lookup'],
+    queryFn: () => fetchAllPages<Programme>('/programmes'),
+  });
+
   const { data: allOfferings } = useQuery({
     queryKey: ['offerings-lookup'],
     queryFn: () => fetchAllPages<CourseOffering>('/course-offerings'),
@@ -99,6 +105,19 @@ export function AdminUsersPage() {
   const [newRole, setNewRole] = useState<RoleCode>('FACULTY');
   const [newScopeType, setNewScopeType] = useState<ScopeType>('DEPARTMENT');
   const [newScopeId, setNewScopeId] = useState('');
+  const [newRollNumber, setNewRollNumber] = useState('');
+  const [newStuDeptId, setNewStuDeptId] = useState('');
+  const [newStuProgId, setNewStuProgId] = useState('');
+  const [newAdmissionYear, setNewAdmissionYear] = useState('2026');
+  const [newSemesterNum, setNewSemesterNum] = useState('1');
+  const [newSection, setNewSection] = useState('A');
+  const [newEmpCode, setNewEmpCode] = useState('');
+  const [newDesignation, setNewDesignation] = useState('Assistant Professor');
+  const [newFacDeptId, setNewFacDeptId] = useState('');
+
+  // Bulk import users modal
+  const [bulkUsersOpen, setBulkUsersOpen] = useState(false);
+  const [bulkUsersCsv, setBulkUsersCsv] = useState('');
 
   // Edit / Reset Password Modal
   const [editUserModal, setEditUserModal] = useState<{ open: boolean; user: ManagedUser | null }>({
@@ -108,6 +127,15 @@ export function AdminUsersPage() {
   const [editFullName, setEditFullName] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editPassword, setEditPassword] = useState('');
+  const [editRollNumber, setEditRollNumber] = useState('');
+  const [editStuDeptId, setEditStuDeptId] = useState('');
+  const [editStuProgId, setEditStuProgId] = useState('');
+  const [editAdmissionYear, setEditAdmissionYear] = useState('2026');
+  const [editSemesterNum, setEditSemesterNum] = useState('1');
+  const [editSection, setEditSection] = useState('A');
+  const [editEmpCode, setEditEmpCode] = useState('');
+  const [editDesignation, setEditDesignation] = useState('');
+  const [editFacDeptId, setEditFacDeptId] = useState('');
 
   // Assign Role Modal
   const [assignModal, setAssignModal] = useState<{ open: boolean; user: ManagedUser | null }>({
@@ -143,6 +171,41 @@ export function AdminUsersPage() {
     });
   };
 
+  const handleNewRoleChange = (nextRole: RoleCode) => {
+    setNewRole(nextRole);
+    if (nextRole === 'ADMIN' || nextRole === 'DEAN_ACADEMICS') {
+      setNewScopeType('INSTITUTE');
+      setNewScopeId('');
+    } else if (nextRole === 'STUDENT') {
+      setNewScopeType('DEPARTMENT');
+      setNewScopeId(allDepts?.[0]?.id ?? '');
+    } else {
+      setNewScopeType('DEPARTMENT');
+      setNewScopeId(allDepts?.[0]?.id ?? '');
+    }
+  };
+
+  const handleNewScopeTypeChange = (nextScope: ScopeType) => {
+    setNewScopeType(nextScope);
+    if (nextScope === 'INSTITUTE') setNewScopeId('');
+    else if (nextScope === 'DEPARTMENT') setNewScopeId(allDepts?.[0]?.id ?? '');
+    else setNewScopeId(allOfferings?.[0]?.id ?? '');
+  };
+
+  const handleAssignScopeTypeChange = (nextScope: ScopeType) => {
+    setScopeType(nextScope);
+    if (nextScope === 'INSTITUTE') setScopeId('');
+    else if (nextScope === 'DEPARTMENT') setScopeId(allDepts?.[0]?.id ?? '');
+    else setScopeId(allOfferings?.[0]?.id ?? '');
+  };
+
+  const handleDelegScopeTypeChange = (nextScope: ScopeType) => {
+    setDelegScopeType(nextScope);
+    if (nextScope === 'INSTITUTE') setDelegScopeId('');
+    else if (nextScope === 'DEPARTMENT') setDelegScopeId(allDepts?.[0]?.id ?? '');
+    else setDelegScopeId(allOfferings?.[0]?.id ?? '');
+  };
+
   const createUser = useMutation({
     mutationFn: async () =>
       apiRequest('/users', {
@@ -156,6 +219,27 @@ export function AdminUsersPage() {
             scopeType: newScopeType,
             scopeId: newScopeType === 'INSTITUTE' ? null : newScopeId || null,
           },
+          ...(newRole === 'STUDENT' && newRollNumber.trim() && newStuDeptId && newStuProgId
+            ? {
+                studentProfile: {
+                  rollNumber: newRollNumber.trim(),
+                  departmentId: newStuDeptId,
+                  programmeId: newStuProgId,
+                  admissionYear: Number(newAdmissionYear),
+                  currentSemester: Number(newSemesterNum),
+                  section: newSection.trim() || 'A',
+                },
+              }
+            : {}),
+          ...((newRole === 'FACULTY' || newRole === 'HOD') && newEmpCode.trim() && newFacDeptId
+            ? {
+                facultyProfile: {
+                  employeeCode: newEmpCode.trim(),
+                  designation: newDesignation.trim() || 'Faculty',
+                  departmentId: newFacDeptId,
+                },
+              }
+            : {}),
         }),
       }),
     onSuccess: () => {
@@ -166,15 +250,80 @@ export function AdminUsersPage() {
     onError,
   });
 
+  const bulkCreateUsers = useMutation({
+    mutationFn: async () => {
+      const deptByCode = new Map((allDepts ?? []).map((d) => [d.code.toUpperCase(), d.id]));
+      const rows = bulkUsersCsv
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l && !/^email[,;\t]/i.test(l))
+        .map((line) => {
+          const [email, fullName, password, roleRaw, deptCodeRaw] = line
+            .split(',')
+            .map((p) => p.trim());
+          const role = ((roleRaw || 'STUDENT').toUpperCase() as RoleCode);
+          const deptId = deptCodeRaw ? deptByCode.get(deptCodeRaw.toUpperCase()) : undefined;
+          return {
+            email,
+            fullName,
+            password,
+            initialRole: {
+              roleCode: role,
+              scopeType: (role === 'ADMIN' || role === 'DEAN_ACADEMICS'
+                ? 'INSTITUTE'
+                : 'DEPARTMENT') as ScopeType,
+              scopeId: role === 'ADMIN' || role === 'DEAN_ACADEMICS' ? null : deptId ?? null,
+            },
+          };
+        })
+        .filter((u) => u.email && u.fullName && u.password);
+
+      if (rows.length === 0) {
+        throw new Error('Provide at least one CSV line: email,fullName,password,roleCode,deptCode');
+      }
+      return apiRequest<{ createdCount: number; skippedCount: number }>('/users/bulk', {
+        method: 'POST',
+        body: JSON.stringify({ users: rows }),
+      });
+    },
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+      setBulkUsersOpen(false);
+      setBulkUsersCsv('');
+      toast('Bulk user import complete', {
+        description: `${res.data.createdCount} created · ${res.data.skippedCount} existing skipped.`,
+        variant: 'success',
+      });
+    },
+    onError,
+  });
+
   const updateUser = useMutation({
     mutationFn: async () => {
       if (!editUserModal.user) return;
-      const payload: Record<string, string | null> = {
+      const payload: Record<string, unknown> = {
         fullName: editFullName.trim(),
         phone: editPhone.trim() || null,
       };
       if (editPassword.trim()) {
         payload.password = editPassword.trim();
+      }
+      if (editUserModal.user.studentProfile && editRollNumber.trim() && editStuDeptId && editStuProgId) {
+        payload.studentProfile = {
+          rollNumber: editRollNumber.trim(),
+          departmentId: editStuDeptId,
+          programmeId: editStuProgId,
+          admissionYear: Number(editAdmissionYear),
+          currentSemester: Number(editSemesterNum),
+          section: editSection.trim() || 'A',
+        };
+      }
+      if (editUserModal.user.facultyProfile && editEmpCode.trim() && editFacDeptId) {
+        payload.facultyProfile = {
+          employeeCode: editEmpCode.trim(),
+          designation: editDesignation.trim() || 'Faculty',
+          departmentId: editFacDeptId,
+        };
       }
       return apiRequest(`/users/${editUserModal.user.id}`, {
         method: 'PATCH',
@@ -346,26 +495,49 @@ export function AdminUsersPage() {
                   className="pl-8"
                 />
               </div>
-              <Button
-                size="sm"
-                onClick={() => {
-                  setNewEmail('');
-                  setNewName('');
-                  setNewPassword('');
-                  setNewRole('FACULTY');
-                  setNewScopeType('DEPARTMENT');
-                  setNewScopeId(allDepts?.[0]?.id ?? '');
-                  setCreateUserOpen(true);
-                }}
-              >
-                
-                Create User
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setBulkUsersCsv('');
+                    setBulkUsersOpen(true);
+                  }}
+                >
+                  Bulk Import CSV
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setNewEmail('');
+                    setNewName('');
+                    setNewPassword('');
+                    setNewRole('FACULTY');
+                    setNewScopeType('DEPARTMENT');
+                    const firstDeptId = allDepts?.[0]?.id ?? '';
+                    setNewScopeId(firstDeptId);
+                    setNewRollNumber('');
+                    setNewStuDeptId(firstDeptId);
+                    setNewStuProgId(allProgrammes?.[0]?.id ?? '');
+                    setNewEmpCode('');
+                    setNewDesignation('Assistant Professor');
+                    setNewFacDeptId(firstDeptId);
+                    setCreateUserOpen(true);
+                  }}
+                >
+                  Create User
+                </Button>
+              </div>
             </div>
           </CardHeader>
           <CardContent className="p-0">
             {usersQuery.isLoading ? (
               <TableSkeleton rows={5} cols={4} />
+            ) : usersQuery.isError ? (
+              <div className="p-6 flex items-center justify-between gap-3 text-sm">
+                <span className="text-[#BE123C]">Unable to load user accounts.</span>
+                <Button size="sm" variant="outline" onClick={() => usersQuery.refetch()}>Retry</Button>
+              </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
@@ -427,6 +599,15 @@ export function AdminUsersPage() {
                               setEditFullName(u.fullName);
                               setEditPhone(u.phone ?? '');
                               setEditPassword('');
+                              setEditRollNumber(u.studentProfile?.rollNumber ?? '');
+                              setEditStuDeptId(u.studentProfile?.departmentId ?? allDepts?.[0]?.id ?? '');
+                              setEditStuProgId(u.studentProfile?.programmeId ?? allProgrammes?.[0]?.id ?? '');
+                              setEditAdmissionYear(String(u.studentProfile?.admissionYear ?? 2026));
+                              setEditSemesterNum(String(u.studentProfile?.currentSemester ?? 1));
+                              setEditSection(u.studentProfile?.section ?? 'A');
+                              setEditEmpCode(u.facultyProfile?.employeeCode ?? '');
+                              setEditDesignation(u.facultyProfile?.designation ?? '');
+                              setEditFacDeptId(u.facultyProfile?.departmentId ?? allDepts?.[0]?.id ?? '');
                               setEditUserModal({ open: true, user: u });
                             }}
                           >
@@ -518,6 +699,11 @@ export function AdminUsersPage() {
           <CardContent className="p-0">
             {delegationsQuery.isLoading ? (
               <TableSkeleton rows={4} cols={5} />
+            ) : delegationsQuery.isError ? (
+              <div className="p-6 flex items-center justify-between gap-3 text-sm">
+                <span className="text-[#BE123C]">Unable to load delegations.</span>
+                <Button size="sm" variant="outline" onClick={() => delegationsQuery.refetch()}>Retry</Button>
+              </div>
             ) : !delegationsQuery.data?.data.length ? (
               <div className="p-10 text-center text-sm text-text-muted">
                 No explicit authority delegations recorded.
@@ -613,6 +799,11 @@ export function AdminUsersPage() {
           <CardContent className="divide-y divide-border p-0">
             {settingsQuery.isLoading ? (
               <TableSkeleton rows={4} cols={3} />
+            ) : settingsQuery.isError ? (
+              <div className="p-6 flex items-center justify-between gap-3 text-sm">
+                <span className="text-[#BE123C]">Unable to load settings.</span>
+                <Button size="sm" variant="outline" onClick={() => settingsQuery.refetch()}>Retry</Button>
+              </div>
             ) : (
               settingsQuery.data?.map((setting) => {
                 const friendlyTitles: Record<string, { label: string; hint: string }> = {
@@ -740,12 +931,12 @@ export function AdminUsersPage() {
                 onChange={(e) => setNewPassword(e.target.value)}
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Initial Role</label>
                 <SelectInput
                   value={newRole}
-                  onChange={(e) => setNewRole(e.target.value as RoleCode)}
+                  onChange={(e) => handleNewRoleChange(e.target.value as RoleCode)}
                 >
                   <option value="STUDENT">Student</option>
                   <option value="FACULTY">Faculty</option>
@@ -758,7 +949,7 @@ export function AdminUsersPage() {
                 <label className="text-xs font-semibold">Assignment Scope</label>
                 <SelectInput
                   value={newScopeType}
-                  onChange={(e) => setNewScopeType(e.target.value as ScopeType)}
+                  onChange={(e) => handleNewScopeTypeChange(e.target.value as ScopeType)}
                 >
                   <option value="INSTITUTE">Institute</option>
                   <option value="DEPARTMENT">Department</option>
@@ -782,6 +973,59 @@ export function AdminUsersPage() {
                         </option>
                       ))}
                 </SelectInput>
+              </div>
+            )}
+            {newRole === 'STUDENT' && (
+              <div className="rounded-md border border-border bg-canvas p-3 space-y-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  Student Profile (Optional)
+                </div>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <Input
+                    placeholder="Roll No (e.g., 106126001)"
+                    value={newRollNumber}
+                    onChange={(e) => setNewRollNumber(e.target.value)}
+                  />
+                  <SelectInput value={newStuDeptId} onChange={(e) => setNewStuDeptId(e.target.value)}>
+                    {allDepts?.map((d) => (
+                      <option key={d.id} value={d.id}>{d.code}</option>
+                    ))}
+                  </SelectInput>
+                  <SelectInput value={newStuProgId} onChange={(e) => setNewStuProgId(e.target.value)}>
+                    {allProgrammes?.map((p) => (
+                      <option key={p.id} value={p.id}>{p.code}</option>
+                    ))}
+                  </SelectInput>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <Input type="number" title="Admission Year" value={newAdmissionYear} onChange={(e) => setNewAdmissionYear(e.target.value)} />
+                    <Input type="number" title="Semester" min={1} max={16} value={newSemesterNum} onChange={(e) => setNewSemesterNum(e.target.value)} />
+                    <Input title="Section" value={newSection} onChange={(e) => setNewSection(e.target.value)} />
+                  </div>
+                </div>
+              </div>
+            )}
+            {(newRole === 'FACULTY' || newRole === 'HOD') && (
+              <div className="rounded-md border border-border bg-canvas p-3 space-y-2.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  Faculty Profile (Optional)
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <Input
+                    placeholder="Employee Code"
+                    value={newEmpCode}
+                    onChange={(e) => setNewEmpCode(e.target.value)}
+                  />
+                  <Input
+                    placeholder="Designation"
+                    value={newDesignation}
+                    onChange={(e) => setNewDesignation(e.target.value)}
+                  />
+                  <SelectInput value={newFacDeptId} onChange={(e) => setNewFacDeptId(e.target.value)}>
+                    {allDepts?.map((d) => (
+                      <option key={d.id} value={d.id}>{d.code}</option>
+                    ))}
+                  </SelectInput>
+                </div>
               </div>
             )}
             <div className="flex justify-end gap-2 pt-2">
@@ -847,6 +1091,58 @@ export function AdminUsersPage() {
                 placeholder="Leave blank to keep existing password"
               />
             </div>
+            {editUserModal.user?.studentProfile && (
+              <div className="rounded-md border border-border bg-canvas p-3 space-y-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  Student Profile
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <Input
+                    value={editRollNumber}
+                    onChange={(e) => setEditRollNumber(e.target.value)}
+                    placeholder="Roll Number"
+                  />
+                  <SelectInput value={editStuDeptId} onChange={(e) => setEditStuDeptId(e.target.value)}>
+                    {allDepts?.map((d) => (
+                      <option key={d.id} value={d.id}>{d.code}</option>
+                    ))}
+                  </SelectInput>
+                  <SelectInput value={editStuProgId} onChange={(e) => setEditStuProgId(e.target.value)}>
+                    {allProgrammes?.map((p) => (
+                      <option key={p.id} value={p.id}>{p.code}</option>
+                    ))}
+                  </SelectInput>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    <Input type="number" min={1} max={16} value={editSemesterNum} onChange={(e) => setEditSemesterNum(e.target.value)} placeholder="Sem" />
+                    <Input value={editSection} onChange={(e) => setEditSection(e.target.value)} placeholder="Sec" />
+                  </div>
+                </div>
+              </div>
+            )}
+            {editUserModal.user?.facultyProfile && (
+              <div className="rounded-md border border-border bg-canvas p-3 space-y-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  Faculty Profile
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <Input
+                    value={editEmpCode}
+                    onChange={(e) => setEditEmpCode(e.target.value)}
+                    placeholder="Employee Code"
+                  />
+                  <Input
+                    value={editDesignation}
+                    onChange={(e) => setEditDesignation(e.target.value)}
+                    placeholder="Designation"
+                  />
+                  <SelectInput value={editFacDeptId} onChange={(e) => setEditFacDeptId(e.target.value)}>
+                    {allDepts?.map((d) => (
+                      <option key={d.id} value={d.id}>{d.code}</option>
+                    ))}
+                  </SelectInput>
+                </div>
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-2">
               <Button
                 type="button"
@@ -879,7 +1175,7 @@ export function AdminUsersPage() {
             }}
             className="space-y-3.5"
           >
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Role</label>
                 <SelectInput
@@ -897,7 +1193,7 @@ export function AdminUsersPage() {
                 <label className="text-xs font-semibold">Assignment Scope</label>
                 <SelectInput
                   value={scopeType}
-                  onChange={(e) => setScopeType(e.target.value as ScopeType)}
+                  onChange={(e) => handleAssignScopeTypeChange(e.target.value as ScopeType)}
                 >
                   <option value="INSTITUTE">Institute</option>
                   <option value="DEPARTMENT">Department</option>
@@ -943,7 +1239,7 @@ export function AdminUsersPage() {
       <Dialog open={delegModalOpen} onOpenChange={setDelegModalOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Grant Explicit Authority Delegation</DialogTitle>
+            <DialogTitle>Delegate authority</DialogTitle>
           </DialogHeader>
           <form
             onSubmit={(e) => {
@@ -984,12 +1280,12 @@ export function AdminUsersPage() {
                 placeholder="timetable:approve"
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Assignment Scope</label>
                 <SelectInput
                   value={delegScopeType}
-                  onChange={(e) => setDelegScopeType(e.target.value as ScopeType)}
+                  onChange={(e) => handleDelegScopeTypeChange(e.target.value as ScopeType)}
                 >
                   <option value="DEPARTMENT">Department</option>
                   <option value="INSTITUTE">Institute</option>
@@ -1040,6 +1336,44 @@ export function AdminUsersPage() {
               </Button>
               <Button type="submit" disabled={createDelegation.isPending}>
                 Grant Delegation
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* BULK IMPORT USERS MODAL */}
+      <Dialog open={bulkUsersOpen} onOpenChange={setBulkUsersOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Import accounts from CSV</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              bulkCreateUsers.mutate();
+            }}
+            className="space-y-3.5"
+          >
+            <p className="text-xs text-text-secondary">
+              Enter one user per line as{' '}
+              <code className="font-mono text-[11px]">email,fullName,password,roleCode,deptCode</code>
+              . Existing emails are safely skipped.
+            </p>
+            <textarea
+              rows={6}
+              required
+              value={bulkUsersCsv}
+              onChange={(e) => setBulkUsersCsv(e.target.value)}
+              placeholder={'student2@nitt.edu,Priya Nair,Nitt@2026,STUDENT,CSE\nfaculty2@nitt.edu,Dr. V. Karthik,Nitt@2026,FACULTY,CSE'}
+              className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 font-mono text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-[#0F294A]/30"
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setBulkUsersOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={bulkCreateUsers.isPending}>
+                {bulkCreateUsers.isPending ? 'Importing...' : 'Import Accounts'}
               </Button>
             </div>
           </form>
