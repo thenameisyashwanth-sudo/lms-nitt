@@ -1,0 +1,7 @@
+CREATE TABLE password_change_codes (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  digest TEXT NOT NULL,
+  issued_at TIMESTAMP(3) NOT NULL,
+  expires_at TIMESTAMP(3) NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0
+);

@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { app } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
 
@@ -195,25 +195,29 @@ describe('LMS-NITT Batch 3 — Role-Scoped Academics, Dashboard, Reports & Opera
     expect(deanBulk.body.data.skippedCount).toBe(1);
     expect(deanBulk.body.data.notFoundRolls).toEqual(['999999999']);
 
-    // Self-service change password rejects invalid current password & succeeds with audit log
-    const badPwd = await request(app)
-      .post('/api/v1/profile/change-password')
-      .set('Authorization', `Bearer ${studentCse.token}`)
-      .send({ currentPassword: 'WrongPassword!', newPassword: 'NewPassword@2026' });
-    expect(badPwd.status).toBe(400);
-
-    const okPwd = await request(app)
-      .post('/api/v1/profile/change-password')
-      .set('Authorization', `Bearer ${studentCse.token}`)
-      .send({ currentPassword: 'Nitt@2026', newPassword: 'TempPassword@2026' });
-    expect(okPwd.status).toBe(200);
-
-    // Restore original password
-    const restorePwd = await request(app)
-      .post('/api/v1/profile/change-password')
-      .set('Authorization', `Bearer ${studentCse.token}`)
-      .send({ currentPassword: 'TempPassword@2026', newPassword: 'Nitt@2026' });
-    expect(restorePwd.status).toBe(200);
+    const post = (suffix: string, data: object) => request(app)
+      .post('/api/v1/profile/change-password' + suffix)
+      .set('Authorization', `Bearer ${studentCse.token}`).send(data);
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    vi.stubEnv('SMTP_HOST', '');
+    try {
+      expect((await post('/code', { currentPassword: 'WrongPassword!' })).status).toBe(400);
+      for (const [currentPassword, newPassword] of [['Nitt@2026', 'TempPassword@2026'], ['TempPassword@2026', 'Nitt@2026']]) {
+        log.mockClear();
+        const issued = await post('/code', { currentPassword });
+        expect(issued.status).toBe(200);
+        const code = log.mock.calls.find(args => args[0] === '[Local password verification]' && args[1] === 'student.cse@nitt.edu')?.[2];
+        expect(code).toMatch(/^\d{6}$/);
+        expect((await post('/code', { currentPassword })).status).toBe(429);
+        expect((await post('', { currentPassword, newPassword })).status).toBe(400);
+        const incorrect = code === '000000' ? '000001' : '000000';
+        expect((await post('', { currentPassword, newPassword, code: incorrect })).status).toBe(400);
+        expect((await post('', { currentPassword, newPassword, code })).status).toBe(200);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      log.mockRestore();
+    }
 
     const pwdAudit = await prisma.auditLog.findFirst({
       where: { actorId: studentCse.userId, action: 'CHANGE_PASSWORD' },

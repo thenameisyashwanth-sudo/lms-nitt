@@ -371,20 +371,21 @@ export function ProjectsPhdPage() {
                       </span>
                       <Badge variant="default">{proj.academicTerm}</Badge>
                     </div>
-                    <h2 className="text-lg font-semibold text-text-primary">{proj.title}</h2>
-                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-canvas-subtle text-slate-700 dark:text-slate-200 px-2.5 py-0.5 text-xs font-medium">
-                        Supervisor: {proj.supervisor.user.fullName}
-                      </span>
-                      {proj.panelMembers.map((pm) => (
-                        <span
-                          key={pm.id}
-                          className="inline-flex items-center rounded-full bg-slate-100 dark:bg-canvas-subtle text-slate-700 dark:text-slate-300 px-2.5 py-0.5 text-xs"
-                        >
-                          Panel: {pm.fullName}
-                        </span>
-                      ))}
-                    </div>
+                    <h2 className="break-words font-serif text-2xl leading-tight text-text-primary">{proj.title}</h2>
+                    <dl className="mt-3 grid gap-x-8 gap-y-3 border-l-2 border-[#b59a68] pl-4 sm:grid-cols-[auto_minmax(0,1fr)]">
+                      <div>
+                        <dt className="text-xs font-medium text-text-secondary">Supervisor</dt>
+                        <dd className="mt-1 text-sm text-text-primary">{proj.supervisor.user.fullName}</dd>
+                      </div>
+                      {proj.panelMembers.length > 0 && (
+                        <div>
+                          <dt className="text-xs font-medium text-text-secondary">Review panel</dt>
+                          <dd className="mt-1 text-sm leading-relaxed text-text-primary">
+                            {proj.panelMembers.map(member => member.fullName).join(', ')}
+                          </dd>
+                        </div>
+                      )}
+                    </dl>
                   </div>
 
                   {proj.capabilities.canScheduleReview && (
@@ -409,7 +410,7 @@ export function ProjectsPhdPage() {
                     No project reviews scheduled yet.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-4">
                     {proj.reviews.map((rev) => (
                       <div
                         key={rev.id}

@@ -63,9 +63,19 @@ export function LoginPage() {
       <section className="relative isolate flex min-h-[200px] flex-col justify-between overflow-hidden bg-[#163942] px-6 py-6 text-white sm:px-10 lg:min-h-screen lg:p-14">
         <img alt="" src="/nitt-campus.jpg" className="absolute inset-0 -z-20 h-full w-full object-cover object-[35%_center]" />
         <div className="absolute inset-0 -z-10 bg-gradient-to-b from-[#071e28]/85 via-[#071e28]/10 to-[#071e28]/95" />
-        <header className="flex items-center gap-3">
-          <BrandCrest className="h-12 w-12 lg:h-14 lg:w-14" />
-          <p className="text-sm font-semibold leading-snug">National Institute of Technology<br />Tiruchirappalli</p>
+        <header className="flex items-start gap-3 sm:items-center sm:gap-4">
+          <BrandCrest className="mt-1 h-12 w-12 sm:mt-0 lg:h-14 lg:w-14" />
+          <div className="min-w-0 space-y-1 border-l border-[#e4bb77]/60 pl-3 sm:pl-4">
+            <p lang="ta" className="text-[13px] font-medium leading-relaxed text-white sm:text-sm">
+              தேசிய தொழில்நுட்பக் கழகம், திருச்சிராப்பள்ளி
+            </p>
+            <p lang="hi" className="text-sm font-medium leading-relaxed text-white sm:text-base">
+              राष्ट्रीय प्रौद्योगिकी संस्थान, तिरुचिरापल्ली
+            </p>
+            <p lang="en" className="text-sm font-semibold leading-snug text-white sm:text-base">
+              National Institute of Technology, Tiruchirappalli
+            </p>
+          </div>
         </header>
         <div className="mt-6 lg:mt-32">
           <div className="mb-4 h-1 w-12 bg-[#e4bb77]" />

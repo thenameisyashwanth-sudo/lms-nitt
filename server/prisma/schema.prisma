@@ -109,6 +109,7 @@ enum AuditScope {
 // ============================================================================
 
 model User {
+  passwordChangeCode PasswordChangeCode?
   refreshSessions RefreshSession[]
   id           String    @id @default(uuid())
   email        String    @unique
@@ -828,4 +829,15 @@ model RefreshSession {
 
   @@index([userId])
   @@map("refresh_sessions")
+}
+
+model PasswordChangeCode {
+  userId    String   @id @map("user_id")
+  digest    String
+  issuedAt  DateTime @map("issued_at")
+  expiresAt DateTime @map("expires_at")
+  attempts  Int      @default(0)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_change_codes")
 }

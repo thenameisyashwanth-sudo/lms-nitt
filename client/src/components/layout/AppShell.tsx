@@ -22,7 +22,6 @@ import {
   PanelLeftOpen,
   ShieldCheck,
   Sun,
-  UserCircle,
   X,
   Zap,
 } from 'lucide-react';
@@ -190,15 +189,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           activePerms.has('audit:view_academic') ||
           activePerms.has('audit:view_system'),
       },
-      {
-        to: '/profile',
-        label: 'My Profile',
-        icon: UserCircle,
-        visible: true,
-      },
     ];
     return items.filter((i) => i.visible);
-  }, [activePerms]);
+  }, [activePerms, activeAssignment?.roleCode]);
 
   const currentBreadcrumb = ROUTE_LABELS[location.pathname] ?? 'Overview';
 
@@ -235,48 +228,57 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
       >
         {/* Top Institutional Brand Area */}
-        <div className={cn(
-          'flex shrink-0 items-center border-b border-white/10',
-          collapsed ? 'flex-col gap-1 py-2' : 'h-14 justify-between px-3.5'
-        )}>
-          <Link to="/" className="flex items-center gap-2.5 min-w-0">
-            <BrandCrest
-              className="h-9 w-9 rounded-full bg-white p-0.5"
-              imgClassName="rounded-full object-contain"
-              iconClassName="h-5 w-5 text-amber-400"
-            />
-            {!collapsed && (
-              <div className="min-w-0">
-                <div className="text-sm font-bold tracking-tight text-white leading-none">
-                  LMS-NITT
+        {collapsed ? (
+          <div className="flex shrink-0 flex-col items-center gap-1.5 border-b border-white/10 py-2.5">
+            <Link to="/" title="National Institute of Technology, Tiruchirappalli · LMS Portal">
+              <BrandCrest
+                className="h-9 w-9 rounded-full bg-white p-0.5"
+                imgClassName="rounded-full object-contain"
+                iconClassName="h-5 w-5 text-amber-400"
+              />
+            </Link>
+            <button
+              onClick={() => setCollapsed(false)}
+              className="hidden lg:inline-flex shrink-0 h-7 w-7 items-center justify-center rounded-md text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
+              title="Expand sidebar"
+              aria-label="Expand sidebar"
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
+          </div>
+        ) : (
+          <div className="shrink-0 border-b border-white/15 px-4 pb-3 pt-4">
+            <Link
+              to="/"
+              aria-label="National Institute of Technology, Tiruchirappalli ? LMS dashboard"
+              className="flex items-center gap-3 rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-200"
+            >
+              <BrandCrest className="h-12 w-12" />
+              <div>
+                <div className="font-serif text-[19px] font-medium leading-[1.08] text-[#fffaf0]">
+                  National Institute<br />of Technology
                 </div>
-                <div className="text-amber-400 text-[10px] tracking-[0.18em] font-semibold mt-1">
-                  NIT TRICHY
+                <div className="mt-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#e1c693]">
+                  Tiruchirappalli
                 </div>
               </div>
-            )}
-          </Link>
-          <button
-            onClick={() => setCollapsed((c) => !c)}
-            className="hidden lg:inline-flex shrink-0 h-7 w-7 items-center justify-center rounded-md text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          >
-            {collapsed ? (
-              <PanelLeftOpen className="h-4 w-4" />
-            ) : (
-              <PanelLeftClose className="h-4 w-4" />
-            )}
-          </button>
-        </div>
+            </Link>
+            <div className="mt-3 flex min-h-7 items-center justify-between gap-2 border-t border-[#c6ac78]/35 pt-2">
+              <span className="text-xs font-medium text-slate-200">Learning Management System</span>
+              <button
+                onClick={() => setCollapsed(true)}
+                className="hidden h-7 w-7 shrink-0 items-center justify-center rounded text-slate-300 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200 lg:inline-flex"
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+              >
+                <PanelLeftClose className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Navigation Links */}
-        <nav className="flex-1 space-y-1 p-2.5 overflow-y-auto">
-          {!collapsed && (
-            <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-              NAVIGATION
-            </div>
-          )}
+        <nav aria-label="Portal navigation" className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2.5 py-3 [scrollbar-color:#40536a_transparent] [scrollbar-width:thin]">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = location.pathname === item.to;
@@ -286,57 +288,63 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 to={item.to}
                 onClick={() => setMobileOpen(false)}
                 aria-current={active ? 'page' : undefined}
+                aria-label={collapsed ? item.label : undefined}
                 title={collapsed ? item.label : undefined}
                 className={cn(
-                  'flex items-center gap-2.5 px-3 py-2.5 text-[13px] transition-colors',
+                  'flex min-h-10 items-center gap-3 rounded-sm border-l-2 text-[13px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#d7bd8d]',
+                  collapsed ? 'justify-center px-0' : 'px-3',
                   active
-                    ? 'bg-white/[0.12] text-white font-semibold border-l-2 border-amber-400 rounded-r-sm'
-                    : 'text-slate-300 hover:bg-white/5 hover:text-white rounded-lg'
+                    ? 'border-[#c8aa74] bg-[#21354d] font-semibold text-[#fffaf0]'
+                    : 'border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-white'
                 )}
               >
-                <Icon className={cn('h-4 w-4 shrink-0', active && 'text-white')} />
+                <Icon aria-hidden="true" strokeWidth={1.6} className={cn('h-4 w-4 shrink-0', active && 'text-[#e4cc9e]')} />
                 {!collapsed && <span className="truncate">{item.label}</span>}
               </Link>
             );
           })}
         </nav>
 
-        {/* Bottom User Card */}
-        <div className="border-t border-white/10 p-3">
-          {!collapsed ? (
-            <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-2.5">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-400/20 border border-amber-300/30 text-xs font-semibold text-amber-200">
-                  {userInitials}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-xs font-semibold text-white">
-                    {user?.fullName}
-                  </div>
-                  <div className="truncate font-mono text-[11px] text-slate-300">
-                    {user?.email}
-                  </div>
-                </div>
-              </div>
+        <footer className="shrink-0 border-t border-[#a99470]/35 bg-[#091a30]">
+          <div className={cn('flex items-center', collapsed ? 'flex-col gap-1 py-2' : 'gap-1 px-3 py-3')}>
+            <Link
+              to="/profile"
+              onClick={() => setMobileOpen(false)}
+              aria-label={`My profile, ${user?.fullName ?? 'account'}`}
+              aria-current={location.pathname === '/profile' ? 'page' : undefined}
+              title={collapsed ? 'My profile' : user?.email}
+              className={cn(
+                'group flex min-w-0 items-center rounded-sm p-1.5 hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d7bd8d]',
+                !collapsed && 'flex-1 gap-2.5',
+                location.pathname === '/profile' && 'bg-white/[0.07]'
+              )}
+            >
+              <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#eee5d3] font-serif text-sm font-semibold text-[#263547]">
+                {userInitials}
+              </span>
+              {!collapsed && (
+                <span className="min-w-0">
+                  <span className="block truncate text-[13px] font-semibold leading-tight text-[#fffaf0]">{user?.fullName}</span>
+                  <span className="mt-1 flex items-center gap-1 text-[11px] text-[#cdbe9f]">
+                    My profile <ChevronRight aria-hidden="true" className="h-3 w-3" />
+                  </span>
+                </span>
+              )}
+            </Link>
+            <div className={cn(!collapsed && 'border-l border-white/15 pl-1.5')}>
               <button
                 type="button"
                 onClick={handleLogout}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10 hover:text-white transition-colors"
+                aria-label="Sign out"
+                title="Sign out"
+                className="flex min-h-10 min-w-9 flex-col items-center justify-center gap-1 rounded-sm px-1 text-slate-300 hover:bg-white/[0.06] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d7bd8d]"
               >
-                <LogOut className="h-3.5 w-3.5" />
-                Sign Out
+                <LogOut aria-hidden="true" strokeWidth={1.6} className="h-4 w-4" />
+                {!collapsed && <span className="text-[10px] leading-none">Sign out</span>}
               </button>
             </div>
-          ) : (
-            <button
-              onClick={handleLogout}
-              title="Sign Out"
-              className="flex h-9 w-full items-center justify-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
-          )}
-        </div>
+          </div>
+        </footer>
       </aside>
 
       {/* Main Content Area */}

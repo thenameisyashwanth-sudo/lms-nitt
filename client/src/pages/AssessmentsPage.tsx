@@ -539,7 +539,7 @@ export function AssessmentsPage() {
     return (
       <div className="space-y-6">
         <div>
-          <h1 className="workspace-title flex items-center gap-2">
+          <h1 className="font-serif text-3xl tracking-tight text-text-primary">
             Assessments &amp; Marks
           </h1>
           <p className="text-sm text-text-secondary mt-0.5">
@@ -585,13 +585,13 @@ export function AssessmentsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="workspace-title flex items-center gap-2">
+          <h1 className="font-serif text-3xl tracking-tight text-text-primary">
             Assessments &amp; Marks
           </h1>
           <p className="text-sm text-text-secondary mt-0.5">
             {isStudent
               ? 'View your published marks or request a correction.'
-              : 'Select a course to view assessments and available marks actions.'}
+              : 'Course assessments, mark entry and publication.'}
           </p>
         </div>
 
@@ -786,10 +786,9 @@ export function AssessmentsPage() {
       {/* TAB 2 (FACULTY / HOD / DEAN): COURSE MARKS */}
       {tab === 'marks' && !isStudent && (
         <div className="space-y-5">
-          {/* Cascading Department & Semester Selectors */}
-          {(availableDepts.length > 1 || availableSemesters.length > 0) && (
-            <div className="flex flex-wrap items-center gap-2.5">
+          <section aria-label="Course selection" className="flex flex-wrap items-end gap-4 rounded-md border border-border bg-canvas-surface p-4 text-xs font-medium text-text-secondary sm:p-5">
               {availableDepts.length > 1 && (
+                <label className="grid min-w-0 gap-1.5">Department
                 <SelectInput
                   aria-label="Filter assessment courses by department"
                   value={deptFilter}
@@ -800,7 +799,7 @@ export function AssessmentsPage() {
                       setSelectedComponentId('');
                     })
                   }
-                  className="w-52 h-8 text-xs"
+                  className="w-full"
                 >
                   <option value="">All Departments</option>
                   {availableDepts.map((d) => (
@@ -808,9 +807,10 @@ export function AssessmentsPage() {
                       {d.code} — {d.name}
                     </option>
                   ))}
-                </SelectInput>
+                </SelectInput></label>
               )}
               {availableSemesters.length > 0 && (
+                <label className="grid min-w-0 gap-1.5">Semester
                 <SelectInput
                   aria-label="Filter assessment courses by semester"
                   value={semFilter}
@@ -821,7 +821,7 @@ export function AssessmentsPage() {
                       setSelectedComponentId('');
                     })
                   }
-                  className="w-52 h-8 text-xs"
+                  className="w-full"
                 >
                   <option value="">All Semesters</option>
                   {availableSemesters.map((s) => (
@@ -829,63 +829,19 @@ export function AssessmentsPage() {
                       {s.name} ({s.yearLabel})
                     </option>
                   ))}
-                </SelectInput>
+                </SelectInput></label>
               )}
-            </div>
-          )}
-
-          {/* Course Offering Selector */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {offerings.length <= 6 ? (
-                offerings.map((o) => {
-                  const active = o.id === activeOfferingId;
-                  return (
-                    <button
-                      key={o.id}
-                      type="button"
-                      onClick={() =>
-                        confirmDiscardIfDirty(() => {
-                          setSelectedOfferingId(o.id);
-                          setSelectedComponentId('');
-                        })
-                      }
-                      className={cn(
-                        'inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-medium transition-colors',
-                        active
-                          ? 'bg-[#0B1F3A] text-white border-[#0B1F3A] dark:bg-[#38BDF8] dark:text-[#0B1120] dark:border-[#38BDF8]'
-                          : 'bg-white dark:bg-canvas-surface border-slate-200 dark:border-border text-text-secondary hover:border-slate-300'
-                      )}
-                    >
-                      <span className="tabular-nums font-semibold">{o.course.code}</span>
-                      <span className="hidden sm:inline opacity-85">
-                        · {o.course.title} (Sec {o.section})
-                      </span>
-                    </button>
-                  );
-                })
-              ) : (
-                <SelectInput
-                  aria-label="Select course offering"
-                  value={activeOfferingId}
-                  onChange={(e) =>
-                    confirmDiscardIfDirty(() => {
-                      setSelectedOfferingId(e.target.value);
-                      setSelectedComponentId('');
-                    })
-                  }
-                  className="w-80 text-xs"
-                >
-                  {offerings.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.course.department.code} · {o.course.code} — {o.course.title} (Sec{' '}
-                      {o.section}, {o.semester.name})
-                    </option>
-                  ))}
-                </SelectInput>
-              )}
-            </div>
-
+            <label className="grid min-w-0 flex-[2_1_16rem] gap-1.5">Course offering
+              <SelectInput value={activeOfferingId} onChange={e => confirmDiscardIfDirty(() => {
+                setSelectedOfferingId(e.target.value);
+                setSelectedComponentId('');
+              })}>
+                {!offerings.length && <option value="">No course offerings</option>}
+                {offerings.map(o => <option key={o.id} value={o.id}>
+                  {o.course.department.code} ? {o.course.code} ? {o.course.title} (Section {o.section})
+                </option>)}
+              </SelectInput>
+            </label>
             {caps?.canCreateComponent && (
               <Button
                 size="sm"
@@ -901,31 +857,7 @@ export function AssessmentsPage() {
                 Add Component
               </Button>
             )}
-          </div>
-
-          {/* Unmistakable Context Banner */}
-          {activeOffering && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-canvas-subtle/60 px-4 py-2.5 text-xs text-text-secondary">
-              <div>
-                <span className="font-semibold text-text-primary">
-                  {activeOffering.course.department.code}
-                </span>
-                {' · '}
-                <span>
-                  {activeOffering.semester.name} ({activeOffering.semester.academicYear.label})
-                </span>
-                {' · '}
-                <span className="font-semibold text-[#0F294A] dark:text-[#38BDF8]">
-                  {activeOffering.course.code} — {activeOffering.course.title}
-                </span>
-                {' · '}
-                <span>Sec {activeOffering.section}</span>
-              </div>
-              {dirtyMarks && (
-                <Badge variant="warning">Unsaved marks edits</Badge>
-              )}
-            </div>
-          )}
+          </section>
 
           {courseMarksQuery.isLoading ? (
             <Card>
@@ -942,46 +874,44 @@ export function AssessmentsPage() {
           ) : (
             <>
               {/* Component Tabs */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border">
                 <div className="flex flex-wrap items-center gap-2">
                   {components.map((c) => {
                     const active = c.id === activeComponent?.id;
                     return (
                       <button
                         key={c.id}
+                        aria-pressed={active}
                         type="button"
                         onClick={() =>
                           confirmDiscardIfDirty(() => setSelectedComponentId(c.id))
                         }
                         className={cn(
-                          'inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
+                          'inline-flex items-center gap-2 border-b-2 px-3 py-3 text-xs font-medium transition-colors',
                           active
-                            ? 'bg-[#0F294A] text-white border-[#0F294A] dark:bg-[#38BDF8] dark:text-[#0B1120]'
-                            : 'bg-canvas-surface border-border text-text-secondary hover:bg-canvas-subtle'
+                            ? 'border-[#ac915d] text-text-primary'
+                            : 'border-transparent text-text-secondary hover:bg-canvas-subtle'
                         )}
                       >
                         <span>{c.name}</span>
-                        <span className="tabular-nums text-[10px] opacity-80">
-                          {c.weightage}% · /{c.maxMarks}
-                        </span>
                         {c.isLocked && <Lock className="h-3 w-3 text-amber-400" />}
                       </button>
                     );
                   })}
                 </div>
                 <span className="tabular-nums text-xs text-text-muted">
-                  Allocated Weightage: {totalWeightage}% / 100%
+                  {totalWeightage}% of course weight allocated
                 </span>
               </div>
 
               {/* Visual Assessment Pipeline Stepper + Contextual Actions */}
               {activeComponent && (
                 <Card>
-                  <CardContent className="p-5 space-y-4">
+                  <CardContent className="space-y-5 p-4 sm:p-6">
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                       <div>
                         <div className="flex items-center gap-2">
-                          <h2 className="text-base font-semibold text-text-primary">
+                          <h2 className="font-serif text-2xl text-text-primary">
                             {activeComponent.name}
                           </h2>
                           {activeComponent.isLocked ? (
@@ -993,7 +923,7 @@ export function AssessmentsPage() {
                             <Badge variant="warning">Open for Entry</Badge>
                           )}
                         </div>
-                        <p className="text-xs text-text-muted mt-0.5 font-mono">
+                        <p className="mt-1.5 text-sm text-text-secondary">
                           Max Marks: {activeComponent.maxMarks} · Weightage:{' '}
                           {activeComponent.weightage}%
                         </p>
@@ -1069,34 +999,16 @@ export function AssessmentsPage() {
                       </div>
                     </div>
 
-                    {/* 4-Step Pipeline Bar */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-                      {[
-                        { label: 'Draft', done: true },
-                        {
-                          label: 'Locked',
-                          done: ['LOCKED', 'APPROVED', 'PUBLISHED'].includes(componentStage),
-                        },
-                        {
-                          label: 'Approved',
-                          done: ['APPROVED', 'PUBLISHED'].includes(componentStage),
-                        },
-                        { label: 'Published', done: componentStage === 'PUBLISHED' },
-                      ].map((step, idx) => (
-                        <div
-                          key={step.label}
-                          className={cn(
-                            'flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium',
-                            step.done
-                              ? 'border-[#0B1F3A]/30 bg-[#0B1F3A]/5 text-[#0B1F3A] dark:border-[#38BDF8]/40 dark:bg-[#38BDF8]/10 dark:text-[#38BDF8]'
-                              : 'border-border bg-canvas text-text-muted'
-                          )}
-                        >
-                          <span className="tabular-nums text-[11px]">{idx + 1}.</span>
-                          <span>{step.label}</span>
-                        </div>
-                      ))}
-                    </div>
+                    <ol aria-label="Mark publication progress" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      {['Draft', 'Locked', 'Approved', 'Published'].map((stage, index, stages) => {
+                        const current = stage.toUpperCase() === componentStage;
+                        const reached = index <= stages.findIndex(label => label.toUpperCase() === componentStage);
+                        return <li key={stage} aria-current={current ? 'step' : undefined}
+                          className={cn('border-t-2 pt-2 text-xs', reached ? 'border-[#ac915d] text-text-primary' : 'border-border text-text-muted', current && 'font-semibold')}>
+                          {stage}{current && <span className="sr-only"> (current)</span>}
+                        </li>;
+                      })}
+                    </ol>
 
                     {activeComponent.isLocked ? (
                       <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30 px-3.5 py-2 text-xs text-amber-900 dark:text-amber-200">
@@ -1106,14 +1018,26 @@ export function AssessmentsPage() {
                           post-publication changes require a formal correction request.
                         </span>
                       </div>
-                    ) : (
-                      caps?.canEnterMarks && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    ) : null}
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Keyboard-Friendly Marks Entry Grid */}
+              {activeComponent && courseMarksQuery.data && (
+                <Card>
+                  <CardContent className="p-0">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-4 sm:px-6">
+                      <h2 className="font-serif text-xl text-text-primary">Marks register</h2>
+                      <span className="text-xs text-text-secondary">{courseMarksQuery.data.students.length} {courseMarksQuery.data.students.length === 1 ? 'student' : 'students'}</span>
+                    </div>
+                    {!activeComponent.isLocked && caps?.canEnterMarks && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">
                           <span className="text-[11px] text-text-muted">
-                            Bulk upload CSV (<code className="font-mono">rollNumber,marks</code> or{' '}
-                            <code className="font-mono">rollNumber,ABSENT</code>) to populate draft marks.
+                            CSV format: <code className="font-mono">rollNumber,marks</code> or{' '}
+                            <code className="font-mono">rollNumber,ABSENT</code>.
                           </span>
-                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-canvas px-3 py-1.5 text-xs font-medium text-text-primary hover:bg-canvas-subtle">
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-canvas px-3 py-1.5 text-xs font-medium text-text-primary hover:bg-canvas-subtle focus-within:ring-2">
                             <FileSpreadsheet className="h-3.5 w-3.5" />
                             <span>Import Marks CSV</span>
                             <input
@@ -1177,16 +1101,7 @@ export function AssessmentsPage() {
                             />
                           </label>
                         </div>
-                      )
                     )}
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Keyboard-Friendly Marks Entry Grid */}
-              {activeComponent && courseMarksQuery.data && (
-                <Card>
-                  <CardContent className="p-0">
                     {dirtyMarks && (
                       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-amber-50/70 dark:bg-amber-950/20 px-5 py-2.5">
                         <span className="text-xs font-medium text-amber-900 dark:text-amber-200">

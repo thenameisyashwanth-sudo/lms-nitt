@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { KeyRound, Shield, UserCheck } from 'lucide-react';
+import { Shield, UserCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Dialog, DialogTrigger } from '@/components/ui/dialog';
+import { PasswordChangeDialog } from './PasswordChangeDialog';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -20,10 +22,7 @@ export function ProfilePage() {
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl ?? '');
   const [saving, setSaving] = useState(false);
 
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [changingPassword, setChangingPassword] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
 
   useEffect(() => {
     setFullName(user?.fullName ?? '');
@@ -61,44 +60,7 @@ export function ProfilePage() {
     }
   };
 
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newPassword.length < 8) {
-      toast('Password too short', {
-        description: 'New password must be at least 8 characters.',
-        variant: 'error',
-      });
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      toast('Passwords do not match', {
-        description: 'New password and confirmation must match.',
-        variant: 'error',
-      });
-      return;
-    }
-    setChangingPassword(true);
-    try {
-      await apiRequest('/profile/change-password', {
-        method: 'POST',
-        body: JSON.stringify({ currentPassword, newPassword }),
-      });
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      toast('Password updated', {
-        description: 'Other active refresh sessions have been revoked.',
-        variant: 'success',
-      });
-    } catch (err) {
-      toast('Failed to change password', {
-        description: err instanceof ApiClientError ? err.message : 'Unexpected error',
-        variant: 'error',
-      });
-    } finally {
-      setChangingPassword(false);
-    }
-  };
+
 
   return (
     <div className="space-y-6">
@@ -280,62 +242,12 @@ export function ProfilePage() {
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <KeyRound className="h-4.5 w-4.5 text-[#0F294A] dark:text-[#38BDF8]" />
-                Change Password
-              </CardTitle>
-              <CardDescription>
-                Update your account password. Active refresh sessions are revoked on change.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleChangePassword} className="space-y-3.5">
-                <div className="space-y-1">
-                  <label htmlFor="cur-pwd" className="text-xs font-semibold text-text-secondary">
-                    Current Password
-                  </label>
-                  <Input
-                    id="cur-pwd"
-                    type="password"
-                    required
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="new-pwd" className="text-xs font-semibold text-text-secondary">
-                    New Password
-                  </label>
-                  <Input
-                    id="new-pwd"
-                    type="password"
-                    required
-                    minLength={8}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="confirm-pwd" className="text-xs font-semibold text-text-secondary">
-                    Confirm New Password
-                  </label>
-                  <Input
-                    id="confirm-pwd"
-                    type="password"
-                    required
-                    minLength={8}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                  />
-                </div>
-                <Button type="submit" variant="outline" disabled={changingPassword}>
-                  {changingPassword ? 'Updating Password...' : 'Update Password'}
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
+          <div>
+            <Dialog open={passwordOpen} onOpenChange={setPasswordOpen}>
+              <DialogTrigger asChild><Button variant="outline">Change Password</Button></DialogTrigger>
+              {passwordOpen && <PasswordChangeDialog email={user?.email ?? ''} onComplete={() => setPasswordOpen(false)} />}
+            </Dialog>
+          </div>
         </div>
       </div>
     </div>

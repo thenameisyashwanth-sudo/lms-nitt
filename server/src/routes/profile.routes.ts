@@ -1,3 +1,6 @@
+import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
+import { env } from '../config/env.js';
+import { sendPasswordCode } from '../services/passwordEmail.js';
 import bcrypt from 'bcrypt';
 import { AuditScope } from '@prisma/client';
 import { Request, Response, Router } from 'express';
@@ -123,7 +126,39 @@ router.patch(
   }
 );
 
+function codeDigest(user: { id: string; email: string; passwordHash: string }, code: string) {
+  return createHmac('sha256', env.JWT_REFRESH_SECRET)
+    .update(JSON.stringify(['password-change', user.id, user.email, user.passwordHash, code])).digest('hex');
+}
+
+router.post('/change-password/code', authenticate, authorize('profile:view_own'), async (req, res, next) => {
+  try {
+    const { currentPassword } = z.object({ currentPassword: z.string().min(1).max(128) }).parse(req.body);
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: req.auth!.user.id } });
+    if (!await bcrypt.compare(currentPassword, user.passwordHash)) {
+      throw new AppError(400, 'INVALID_CURRENT_PASSWORD', 'Current password is incorrect.');
+    }
+    const code = randomInt(1000000).toString().padStart(6, '0');
+    const digest = codeDigest(user, code);
+    const inserted = await prisma.$executeRaw`
+      INSERT INTO password_change_codes (user_id, digest, issued_at, expires_at)
+      VALUES (${user.id}, ${digest}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + interval '10 minutes')
+      ON CONFLICT (user_id) DO UPDATE SET digest = EXCLUDED.digest, issued_at = EXCLUDED.issued_at,
+        expires_at = EXCLUDED.expires_at, attempts = 0
+      WHERE password_change_codes.issued_at <= CURRENT_TIMESTAMP - interval '60 seconds'`;
+    if (!inserted) throw new AppError(429, 'CODE_COOLDOWN', 'Please wait one minute before requesting another code.');
+    try {
+      await sendPasswordCode(user.email, code);
+    } catch (error) {
+      await prisma.$executeRaw`DELETE FROM password_change_codes WHERE user_id = ${user.id} AND digest = ${digest}`;
+      throw error;
+    }
+    sendSuccess(res, { sent: true });
+  } catch (err) { next(err); }
+});
+
 const changePasswordSchema = z.object({
+  code: z.string().regex(/^\d{6}$/, 'Enter the six-digit email code.'),
   currentPassword: z.string().min(1, 'Current password is required.'),
   newPassword: z.string().min(8, 'New password must be at least 8 characters.').max(128),
 });
@@ -148,6 +183,7 @@ router.post(
         select: {
           id: true,
           passwordHash: true,
+          email: true,
           facultyProfile: { select: { departmentId: true } },
           studentProfile: { select: { departmentId: true } },
         },
@@ -161,11 +197,17 @@ router.post(
       const nextHash = await bcrypt.hash(input.newPassword, 12);
       const deptId = user.facultyProfile?.departmentId ?? user.studentProfile?.departmentId ?? null;
 
-      await prisma.$transaction(async (tx) => {
-        await tx.user.update({
-          where: { id: user.id },
+      const changed = await prisma.$transaction(async (tx) => {
+        const rows = await tx.$queryRaw<{ digest: string }[]>`
+          UPDATE password_change_codes SET attempts = attempts + 1 WHERE user_id = ${user.id}
+          AND attempts < 5 AND expires_at > CURRENT_TIMESTAMP RETURNING digest`;
+        if (!rows.length || !timingSafeEqual(Buffer.from(rows[0].digest), Buffer.from(codeDigest(user, input.code)))) return false;
+        const updated = await tx.user.updateMany({
+          where: { id: user.id, email: user.email, passwordHash: user.passwordHash, isActive: true },
           data: { passwordHash: nextHash },
         });
+        if (!updated.count) return false;
+        await tx.$executeRaw`DELETE FROM password_change_codes WHERE user_id = ${user.id}`;
         await tx.refreshSession.updateMany({
           where: { userId: user.id, revoked: false },
           data: { revoked: true },
@@ -180,7 +222,9 @@ router.post(
           entityId: user.id,
           req,
         });
+        return true;
       });
+      if (!changed) throw new AppError(400, 'INVALID_CODE', 'Invalid or expired verification code. Request a new code if needed.');
 
       sendSuccess(res, { passwordChanged: true });
     } catch (err) {
