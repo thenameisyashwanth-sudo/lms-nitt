@@ -14,5 +14,7 @@ export default defineConfig({
     testTimeout: 30000,
     hookTimeout: 30000,
     setupFiles: ['./tests/testDatabaseGuard.ts'],
+    // Test files share seeded users and mutate their passwords, tokens, and assignments.
+    fileParallelism: false,
   },
 });

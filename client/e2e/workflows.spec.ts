@@ -54,7 +54,7 @@ interface LoginResponse {
 }
 
 async function signIn(page: Page, email: string): Promise<LoginResponse> {
-  await page.goto('/login');
+  await page.goto('/login', { waitUntil: 'domcontentloaded' });
   const loginResponsePromise = page.waitForResponse((response) =>
     response.url().includes('/auth/login')
   );

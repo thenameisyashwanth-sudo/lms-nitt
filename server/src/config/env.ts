@@ -9,7 +9,7 @@ const __dirname = path.dirname(__filename);
 if (process.env.NODE_ENV === 'test') {
   const testEnv = dotenv.config({
     path: path.resolve(__dirname, '../../.env.test'),
-    override: true,
+    override: false,
   });
   if (testEnv.error) {
     throw new Error('NODE_ENV=test requires a dedicated server/.env.test configuration.');
