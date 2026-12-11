@@ -110,6 +110,38 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     await prisma.$disconnect();
   });
 
+  it('filters timetable requests by semester and department within each login scope', async () => {
+    const phd = await loginAs('phd.cse@nitt.edu');
+    const users = [studentCse, phd, facultyCse, hodCse, dean];
+    const draft = await prisma.timetableDraft.findUniqueOrThrow({ where: { id: publishedCseDraftId } });
+    const otherDept = await prisma.department.findUniqueOrThrow({ where: { code: 'ECE' } });
+    const fixtureIds: string[] = [];
+    for (const user of users) {
+      const row = await prisma.timetableChangeRequest.create({
+        data: { draftId: draft.id, requestedById: user.userId, reason: 'Semester and department filter test' },
+      });
+      createdChangeRequestIds.push(row.id);
+      fixtureIds.push(row.id);
+    }
+    const list = (user: LoginState, filters: Record<string, string>) =>
+      request(app).get('/api/v1/timetables/change-requests').query({ limit: 100, ...filters })
+        .set('Authorization', `Bearer ${user.token}`);
+    for (const [index, user] of users.entries()) {
+      const matches = await list(user, { semesterId: draft.semesterId, departmentId: cseDeptId }).expect(200);
+      const ids = matches.body.data.map((row: { id: string }) => row.id);
+      expect(ids).toContain(fixtureIds[index]);
+      if (user !== dean && user !== hodCse) {
+        expect(matches.body.data.every((row: { requestedBy: { id: string } }) => row.requestedBy.id === user.userId)).toBe(true);
+      }
+      for (const mismatch of [{ departmentId: otherDept.id }, { semesterId: '00000000-0000-4000-8000-000000000000' }]) {
+        const result = await list(user, { draftId: draft.id, ...mismatch }).expect(200);
+        expect(result.body.data).toEqual([]);
+        expect(result.body.meta.total).toBe(0);
+      }
+    }
+    await list(admin, { departmentId: cseDeptId }).expect(403);
+  });
+
   it('allows only one of two departments to publish the same room and slot concurrently', async () => {
     const ec = await prisma.courseOffering.findFirstOrThrow({ where: { semesterId: odd2026SemId, course: { department: { code: 'ECE' } } }, include: { course: true } });
     const prior = await prisma.timetableDraft.findMany({ where: { semesterId: odd2026SemId, status: 'PUBLISHED',

@@ -1575,8 +1575,10 @@ router.get('/change-requests', authenticate, async (req: Request, res: Response,
           }
         : { requestedById: auth.user.id };
 
+    const semesterId = typeof req.query.semesterId === 'string' ? req.query.semesterId : undefined;
+    const departmentId = typeof req.query.departmentId === 'string' ? req.query.departmentId : undefined;
     const where: Prisma.TimetableChangeRequestWhereInput = {
-      ...scopeWhere,
+      AND: [scopeWhere, { draft: { semesterId: semesterId || undefined, departmentId: departmentId || undefined } }],
       ...(draftId ? { draftId } : {}),
       ...(rawStatus ? { status: rawStatus as ChangeRequestStatus } : {}),
     };

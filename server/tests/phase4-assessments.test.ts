@@ -62,12 +62,13 @@ describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline &
     });
     cs301PublishedMarkId = pubMark.id;
 
-    const cs301Ct2 = await prisma.assessmentComponent.findUniqueOrThrow({
-      where: {
-        courseOfferingId_name: { courseOfferingId: cs301OfferingId, name: 'Cycle Test 2' },
-      },
-    });
-    cs301DraftCompId = cs301Ct2.id;
+    const draft = await prisma.assessmentComponent.create({ data: {
+      courseOfferingId: cs301OfferingId, name: `Draft visibility ${Date.now()}`,
+      maxMarks: 20, weightage: 0, createdById: hodCse.userId,
+      marks: { create: { studentId: ugStudentId, enteredById: hodCse.userId, marksObtained: 14, status: 'DRAFT' } },
+    } });
+    cs301DraftCompId = draft.id;
+    createdComponentIds.push(draft.id);
   });
 
   afterAll(async () => {
@@ -96,6 +97,47 @@ describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline &
     await prisma.$disconnect();
   });
 
+  it('exports only the permitted assessment rows for each login', async () => {
+    const phd = await loginAs('phd.cse@nitt.edu');
+    const scholar = await prisma.studentProfile.findUniqueOrThrow({ where: { userId: phd.userId } });
+    const external = await prisma.courseOffering.findFirstOrThrow({ where: { course: { code: 'EC301' } } });
+    const cases = [
+      { key: 'own', offering: cs301OfferingId, student: ugStudentId, published: true },
+      { key: 'draft', offering: cs302OfferingId, student: ugStudentId, published: false },
+      { key: 'scholar', offering: cs302OfferingId, student: scholar.id, published: true },
+      { key: 'external', offering: external.id, student: scholar.id, published: false },
+    ];
+    const marker = `Export scope ${Date.now()} `;
+    for (const c of cases) {
+      const component = await prisma.assessmentComponent.create({ data: {
+        courseOfferingId: c.offering, name: marker + c.key, maxMarks: 10, weightage: 0,
+        createdById: dean.userId, marks: { create: { studentId: c.student, enteredById: dean.userId,
+          marksObtained: 8, status: c.published ? 'PUBLISHED' : 'DRAFT' } },
+      } });
+      createdComponentIds.push(component.id);
+    }
+    const expectations: [LoginState, string[]][] = [
+      [studentCse, ['own']], [phd, ['scholar']], [facultyCse, ['draft', 'scholar']],
+      [hodCse, ['own', 'draft', 'scholar']], [dean, cases.map(c => c.key)], [admin, []],
+    ];
+    for (const [user, allowed] of expectations) {
+      for (const offering of [null, external.id]) {
+        const result = await request(app).get('/api/v1/assessments/export')
+          .query(offering ? { courseOfferingId: offering } : {})
+          .set('Authorization', `Bearer ${user.token}`).expect(200).expect('Content-Type', /text\/csv/);
+        for (const c of cases) {
+          expect(result.text.includes(marker + c.key)).toBe(
+            allowed.includes(c.key) && (!offering || c.offering === offering)
+          );
+        }
+        if (user === admin) {
+          expect(result.text).toContain('Published Marks Count');
+          expect(result.text).not.toContain('Student Name');
+        }
+      }
+    }
+  });
+
   it('1. STUDENT sees ONLY PUBLISHED marks on /my-marks, gets 403 on /courses/:id/marks, and can request correction on published mark', async () => {
     const myRes = await request(app)
       .get('/api/v1/assessments/my-marks')
@@ -118,7 +160,7 @@ describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline &
     expect(ct1?.mark).not.toBeNull();
     expect(ct1?.mark?.status).toBe('PUBLISHED');
 
-    // Cycle Test 2 is DRAFT -> mark MUST be null (never leaked to student)
+    // The test-owned component mark is DRAFT -> mark MUST be null (never leaked to student)
     const ct2 = cs301!.components.find((c) => c.componentId === cs301DraftCompId);
     expect(ct2?.mark).toBeNull();
 

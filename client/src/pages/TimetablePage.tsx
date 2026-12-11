@@ -210,12 +210,14 @@ export function TimetablePage() {
   });
 
   const changeRequestsQuery = useQuery({
-    queryKey: ['timetable-change-requests', requestsPage],
-    enabled: canRequestChange && tab === 'requests',
-    queryFn: async () =>
-      apiRequest<TimetableChangeRequest[]>(
-        `/timetables/change-requests?page=${requestsPage}&limit=20`
-      ),
+    queryKey: ['timetable-change-requests', activeAssignment?.id, requestsPage, filterSemesterId, filterDeptId],
+    enabled: !!metaQuery.data && canRequestChange && tab === 'requests',
+    queryFn: async () => {
+      const params = new URLSearchParams({ page: String(requestsPage), limit: '20' });
+      if (filterSemesterId) params.set('semesterId', filterSemesterId);
+      if (filterDeptId) params.set('departmentId', filterDeptId);
+      return apiRequest<TimetableChangeRequest[]>(`/timetables/change-requests?${params}`);
+    },
   });
 
   const meta = metaQuery.data;
@@ -601,6 +603,7 @@ export function TimetablePage() {
             value={filterSemesterId}
             onChange={(e) => {
               setFilterSemesterId(e.target.value);
+              setRequestsPage(1);
               setDraftsPage(1);
             }}
             className="w-full sm:max-w-60 font-normal"
@@ -620,6 +623,7 @@ export function TimetablePage() {
               value={filterDeptId}
               onChange={(e) => {
                 setFilterDeptId(e.target.value);
+                setRequestsPage(1);
                 setDraftsPage(1);
               }}
               className="w-full sm:max-w-60 font-normal"
