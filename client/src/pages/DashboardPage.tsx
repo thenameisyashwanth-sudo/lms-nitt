@@ -17,11 +17,13 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { QueryErrorState } from '@/components/ui/query-error-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest } from '@/lib/api';
 import {
   formatAppointmentSubtitle,
+  formatBytes,
   formatDayName,
   formatMaterialCategory,
   formatMaterialStatus,
@@ -33,6 +35,7 @@ import {
 } from '@/lib/utils';
 import type {
   LearningMaterial,
+  MyMarksResponse,
   NotificationsResponse,
   PhdScholarItem,
   ProjectsListResponse,
@@ -188,8 +191,9 @@ export function DashboardPage() {
   const materials = useQuery({
     queryKey: ['dashboard-materials', user?.id, activeAssignment?.id],
     enabled: showMaterials,
-    queryFn: async () => (await apiRequest<LearningMaterial[]>('/materials?page=1&limit=4')).data,
+    queryFn: async () => apiRequest<LearningMaterial[]>('/materials?page=1&limit=4'),
   });
+  const recentMaterialsQuery = materials;
 
   const notices = useQuery({
     queryKey: ['portal-notifications'],
@@ -199,6 +203,17 @@ export function DashboardPage() {
   });
 
   const canViewTimetable = hasPermission('timetable:view_published');
+  const canViewOwnMarks = hasPermission('marks:view_own_published');
+  const canViewCourseMarks = hasPermission('marks:view_course');
+  const isAdminOnly =
+    activeAssignment?.roleCode === 'ADMIN' && !canViewCourseMarks && !canViewOwnMarks;
+
+  const myMarksQuery = useQuery({
+    queryKey: ['dashboard-my-marks', activeAssignment?.id],
+    enabled: canViewOwnMarks && !canViewCourseMarks,
+    queryFn: async () => (await apiRequest<MyMarksResponse>('/assessments/my-marks')).data,
+  });
+
   const canViewProjectsPhd =
     roleCode !== 'ADMIN' &&
     (hasPermission('project:view_own_results') ||
@@ -806,6 +821,432 @@ export function DashboardPage() {
               </CardHeader>
               <CardContent className="space-y-2.5 text-xs">
                 {data?.myPhdCommittees && data.myPhdCommittees.length > 0 ? (
+                  data.myPhdCommittees.map((committee) => (
+                    <div
+                      key={committee.id}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-canvas px-3.5 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-text-primary truncate">
+                          {committee.student.user.fullName}
+                        </div>
+                        <div className="text-[11px] text-text-muted tabular-nums">
+                          {committee.student.rollNumber} · {committee.student.programme.code}
+                        </div>
+                      </div>
+                      <Badge variant="default" className="shrink-0">
+                        {committee.committeeRole}
+                      </Badge>
+                    </div>
+                  ))
+                ) : (
+                  <div className="rounded-lg border border-border bg-canvas p-3 text-text-muted">
+                    No doctoral committee assignments on record.
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2.5 pt-1">
+                  <Link
+                    to="/projects-phd"
+                    className="rounded-lg border border-border bg-canvas px-3 py-2.5 hover:bg-canvas-subtle transition-colors"
+                  >
+                    <div className="text-text-muted">Supervised projects</div>
+                    <div className="mt-1 text-base font-semibold tabular-nums text-text-primary">
+                      {myProjectsQuery.data?.projects.length ?? data?.counts.activeProjects ?? 0}
+                    </div>
+                  </Link>
+                  <Link
+                    to="/assessments?tab=corrections"
+                    className="rounded-lg border border-border bg-canvas px-3 py-2.5 hover:bg-canvas-subtle transition-colors"
+                  >
+                    <div className="text-text-muted">Mark corrections</div>
+                    <div className="mt-1 text-base font-semibold tabular-nums text-text-primary">
+                      {data?.counts.activeCorrectionRequests ?? 0}
+                    </div>
+                  </Link>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0">
+                <div>
+                  <CardTitle>Recent Learning Materials</CardTitle>
+                  <CardDescription>
+                    {recentMaterialsQuery.isError
+                      ? 'Resource count unavailable'
+                      : `${recentMaterialsQuery.data?.meta?.total ?? 0} available resource(s) across your courses`}
+                  </CardDescription>
+                </div>
+                <Link
+                  to="/materials"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline"
+                >
+                  View All
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </CardHeader>
+              <CardContent className="p-0">
+                {recentMaterialsQuery.isLoading ? (
+                  <div className="p-5 space-y-2">
+                    <Skeleton className="h-10" />
+                    <Skeleton className="h-10" />
+                  </div>
+                ) : recentMaterialsQuery.isError ? (
+                  <QueryErrorState
+                    error={recentMaterialsQuery.error}
+                    onRetry={() => void recentMaterialsQuery.refetch()}
+                  />
+                ) : recentMaterialsQuery.data?.data.length ? (
+                  <div className="divide-y divide-border">
+                    {recentMaterialsQuery.data.data.map((m) => (
+                      <Link
+                        key={m.id}
+                        to="/materials"
+                        className="flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-canvas-subtle/50 transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="tabular-nums text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                              {m.courseOffering.course.code}
+                            </span>
+                            <span className="font-medium text-sm text-text-primary truncate">
+                              {m.title}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-xs text-text-muted flex items-center gap-2">
+                            <span>{formatMaterialCategory(m.category)}</span>
+                            <span>·</span>
+                            <span className="font-mono">
+                              v{m.latestVersion?.versionNumber ?? m.latestVersionNumber ?? 1}
+                            </span>
+                            <span>·</span>
+                            <span className="tabular-nums">
+                              {formatBytes(m.latestVersion?.fileSizeBytes ?? m.totalFileSizeBytes)}
+                            </span>
+                          </div>
+                        </div>
+                        <Badge
+                          variant={
+                            m.status === 'PUBLISHED'
+                              ? 'success'
+                              : m.status === 'DRAFT'
+                              ? 'warning'
+                              : 'default'
+                          }
+                        >
+                          {formatMaterialStatus(m.status)}
+                        </Badge>
+                      </Link>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="p-6 text-center text-sm text-text-muted">
+                    No learning materials available yet.
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </>
+        )}
+          {(canViewOwnMarks || canViewCourseMarks) && !isAdminOnly && (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0">
+                <div>
+                  <CardTitle>
+                    {canViewCourseMarks
+                      ? 'Assessment & Correction Summary'
+                      : 'Published Results Summary'}
+                  </CardTitle>
+                  <CardDescription>
+                    {canViewCourseMarks
+                      ? 'Pending mark correction requests requiring departmental or Dean action'
+                      : 'Your published semester evaluation scores'}
+                  </CardDescription>
+                </div>
+                <Link
+                  to="/assessments"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline"
+                >
+                  Open
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </CardHeader>
+              <CardContent>
+                {canViewCourseMarks ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-canvas p-4 text-xs">
+                    <div>
+                      <div className="text-text-muted">Active Correction Requests</div>
+                      <div className="mt-1 tabular-nums text-xl font-semibold tabular-nums">
+                        {data?.counts.activeCorrectionRequests ?? 0}
+                      </div>
+                    </div>
+                    <Badge variant="warning">
+                      {data?.counts.totalCorrectionRequests ?? 0} Total Logged
+                    </Badge>
+                  </div>
+                ) : (
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    {myMarksQuery.isLoading ? (
+                      <Skeleton className="h-24" />
+                    ) : myMarksQuery.isError ? (
+                      <QueryErrorState error={myMarksQuery.error} onRetry={() => void myMarksQuery.refetch()} />
+                    ) : myMarksQuery.data?.courses.length ? myMarksQuery.data.courses.map((c) => (
+                      <div
+                        key={c.courseOffering.id}
+                        className="rounded-md border border-border bg-canvas p-3.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="tabular-nums font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                            {c.courseOffering.course.code}
+                          </span>
+                          <Badge variant="success" className="font-mono">
+                            {c.summary.weightedTotal} / {c.summary.publishedWeightage}%
+                          </Badge>
+                        </div>
+                        <div className="mt-1 font-medium text-text-primary truncate">
+                          {c.courseOffering.course.title}
+                        </div>
+                      </div>
+                    )) : (
+                      <p className="col-span-full py-4 text-center text-sm text-text-muted">
+                        No published results are available yet.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {canViewProjectsPhd && (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0">
+                <div>
+                  <CardTitle>
+                    {isPhdStudent
+                      ? 'My Ph.D. Progress'
+                      : isStudentRole
+                      ? 'My Project'
+                      : 'Projects & Doctoral Milestones'}
+                  </CardTitle>
+                  <CardDescription>
+                    {isPhdStudent
+                      ? 'Published doctoral evaluation milestones and progress'
+                      : isStudentRole
+                      ? 'Active project review panels and scheduled evaluations'
+                      : 'Active project review panels and Ph.D. evaluation milestones'}
+                  </CardDescription>
+                </div>
+                <Link
+                  to="/projects-phd"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline shrink-0"
+                >
+                  Open
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </CardHeader>
+              {isPhdStudent ? (
+                myPhdQuery.isError ? (
+                  <CardContent>
+                    <QueryErrorState error={myPhdQuery.error} onRetry={() => void myPhdQuery.refetch()} />
+                  </CardContent>
+                ) : myPhdQuery.isLoading ? (
+                  <CardContent className="grid sm:grid-cols-2 gap-3">
+                    <Skeleton className="h-20" />
+                    <Skeleton className="h-20" />
+                  </CardContent>
+                ) : (
+                <CardContent className="grid sm:grid-cols-2 gap-3 text-xs">
+                  {(['FIRST_SEMESTER', 'COMPREHENSIVE_VIVA'] as const).map((evalType) => {
+                    const ev = myPhdQuery.data?.[0]?.evaluations.find(
+                      (item) => item.evaluationType === evalType
+                    );
+                    const isPublished = Boolean(ev?.isPublished);
+                    const outcomeLabel = isPublished && ev ? formatPhdOutcome(ev.outcome) : 'Pending';
+                    return (
+                      <div
+                        key={evalType}
+                        className="rounded-md border border-border bg-canvas p-3.5 flex items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="text-text-muted">{formatPhdEvalType(evalType)}</div>
+                          <div className="mt-1 tabular-nums text-sm font-semibold">
+                            {myPhdQuery.isLoading ? 'Loading...' : outcomeLabel}
+                          </div>
+                        </div>
+                        <Badge
+                          variant={
+                            !isPublished
+                              ? 'default'
+                              : ev?.outcome === 'PASS'
+                              ? 'success'
+                              : ev?.outcome === 'REVISED'
+                              ? 'warning'
+                              : 'danger'
+                          }
+                        >
+                          {isPublished ? 'Published' : 'Awaiting'}
+                        </Badge>
+                      </div>
+                    );
+                  })}
+                </CardContent>
+                )
+              ) : isStudentRole ? (
+                <CardContent className="text-xs">
+                  <div className="rounded-md border border-border bg-canvas p-3.5">
+                    <div className="text-text-muted">Active Projects</div>
+                    <div className="mt-1 tabular-nums text-xl font-semibold tabular-nums">
+                      {data?.counts.activeProjects ?? 0}
+                    </div>
+                  </div>
+                </CardContent>
+              ) : (
+                <CardContent className="grid sm:grid-cols-2 gap-3 text-xs">
+                  <div className="rounded-md border border-border bg-canvas p-3.5">
+                    <div className="text-text-muted">Active Projects</div>
+                    <div className="mt-1 tabular-nums text-xl font-semibold tabular-nums">
+                      {data?.counts.activeProjects ?? 0}
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-border bg-canvas p-3.5">
+                    <div className="text-text-muted">Ph.D. scholars</div>
+                    <div className="mt-1 tabular-nums text-xl font-semibold tabular-nums">
+                      {data?.counts.phdScholarsInScope ?? 0}
+                    </div>
+                  </div>
+                </CardContent>
+              )}
+            </Card>
+          )}
+        </div>
+
+        {/* Right Column: Governance / Today's Schedule, Active Appointments & Quick Links */}
+        <div className="lg:col-span-4 space-y-5 lg:order-first">
+          {(roleCode === 'HOD' || roleCode === 'DEAN_ACADEMICS') && data?.timetableGovernance && (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0">
+                <div>
+                  <CardTitle>Timetable Governance</CardTitle>
+                  <CardDescription>
+                    {roleCode === 'HOD' ? 'Department workflow status' : 'Institute workflow overview'}
+                  </CardDescription>
+                </div>
+                <Link
+                  to="/timetable?tab=drafts"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline"
+                >
+                  Open Drafts
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </CardHeader>
+              <CardContent className="grid grid-cols-2 gap-2.5 text-xs">
+                <div className="rounded-lg border border-border bg-canvas p-3">
+                  <div className="text-text-muted">Published</div>
+                  <div className="mt-1 text-lg font-semibold tabular-nums text-[#047857] dark:text-[#6EE7B7]">
+                    {data.timetableGovernance.publishedTimetables}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-border bg-canvas p-3">
+                  <div className="text-text-muted">Awaiting Publish</div>
+                  <div className="mt-1 text-lg font-semibold tabular-nums text-[#0F294A] dark:text-[#38BDF8]">
+                    {data.timetableGovernance.awaitingPublication}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-border bg-canvas p-3">
+                  <div className="text-text-muted">In Review / Draft</div>
+                  <div className="mt-1 text-lg font-semibold tabular-nums">
+                    {data.timetableGovernance.submittedTimetables + data.timetableGovernance.draftTimetables}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-border bg-canvas p-3">
+                  <div className="text-text-muted">Change Requests</div>
+                  <div className="mt-1 text-lg font-semibold tabular-nums text-[#B45309] dark:text-[#F59E0B]">
+                    {data.timetableGovernance.pendingChangeRequests}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {roleCode !== 'ADMIN' &&
+            canViewTimetable &&
+            (roleCode === 'STUDENT' || roleCode === 'FACULTY' || todaysEntries.length > 0) && (
+              <Card>
+                <CardHeader className="flex flex-row items-center justify-between space-y-0">
+                  <div>
+                    <CardTitle>
+                      {roleCode === 'HOD' ? 'My Teaching Today' : "Today's Schedule"}
+                    </CardTitle>
+                    <CardDescription>
+                      {isSunday ? 'Upcoming Monday' : formatDayName(todayDayNum)} classes
+                    </CardDescription>
+                  </div>
+                  <Link
+                    to="/timetable"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline"
+                  >
+                    Full Grid
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </Link>
+                </CardHeader>
+                <CardContent className="space-y-2.5">
+                  {isLoading ? (
+                    <Skeleton className="h-20" />
+                  ) : todaysEntries.length > 0 ? (
+                    todaysEntries.map((slot) => (
+                      <div
+                        key={slot.id}
+                        className="rounded-lg border border-border bg-canvas p-3 text-xs space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="tabular-nums font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                            {slot.courseOffering.course.code}
+                          </span>
+                          <span className="inline-flex items-center gap-1 tabular-nums text-[11px] text-text-muted">
+                            <Clock className="h-3 w-3" />
+                            {slot.startTime}–{slot.endTime}
+                          </span>
+                        </div>
+                        <div className="font-medium text-text-primary truncate">
+                          {slot.courseOffering.course.title}
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] text-text-muted">
+                          <span className="truncate">{slot.faculty.user.fullName}</span>
+                          <span className="inline-flex items-center gap-0.5 tabular-nums shrink-0">
+                            <MapPin className="h-3 w-3" />
+                            {slot.room.code}
+                          </span>
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="py-4 text-center text-xs text-text-muted">
+                      No classes scheduled for {formatDayName(todayDayNum)}.
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
+          {roleCode === 'ADMIN' && data?.systemSummary && (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0">
+                <div>
+                  <CardTitle>System Operations</CardTitle>
+                  <CardDescription>Platform storage and audit status</CardDescription>
+                </div>
+                <Link
+                  to="/reports"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline"
+                >
+                  Reports
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </CardHeader>
+              <CardContent className="space-y-2.5 text-xs">
+                {data?.myPhdCommittees && data.myPhdCommittees.length > 0 ? (
                   data.myPhdCommittees.map((c) => (
                     <div
                       key={c.id}
@@ -852,7 +1293,6 @@ export function DashboardPage() {
                 </div>
               </CardContent>
             </Card>
-          </>
         )}
 
         {/* 3. HoD & Dean (Academics) Panels */}
@@ -1215,9 +1655,9 @@ export function DashboardPage() {
                 <Button variant="outline" size="sm" onClick={() => materials.refetch()}>
                   Retry materials
                 </Button>
-              ) : materials.data?.length ? (
+              ) : materials.data?.data.length ? (
                 <div className="space-y-2.5">
-                  {materials.data.slice(0, 4).map((m) => (
+                  {materials.data.data.slice(0, 4).map((m) => (
                     <Link
                       key={m.id}
                       to="/materials"

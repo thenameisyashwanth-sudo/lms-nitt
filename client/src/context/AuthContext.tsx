@@ -5,6 +5,7 @@ import {
   bumpAuthEpoch,
   refreshAccessToken,
   registerAuthListeners,
+  setActiveRoleAssignmentId,
   setAccessToken,
 } from '@/lib/api';
 import { AuthPayload, AuthUser, Delegation, RoleAssignment } from '@/types/lms';
@@ -65,23 +66,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setDelegations(payload.delegations);
     setPermissions(payload.permissions);
 
-    setActiveAssignmentIdState((prev) => {
-      if (prev && payload.assignments.some((a) => a.id === prev)) {
-        return prev;
-      }
-      const saved = sessionStorage.getItem('lms_nitt_active_role');
-      if (saved && payload.assignments.some((a) => a.id === saved)) {
-        return saved;
-      }
-      return payload.assignments[0]?.id ?? null;
-    });
+    const saved = sessionStorage.getItem('lms_nitt_active_role');
+    const selectedAssignment =
+      payload.assignments.find((assignment) => assignment.id === saved) ??
+      payload.assignments[0] ??
+      null;
+    const selectedId = selectedAssignment?.id ?? null;
+    setActiveAssignmentIdState(selectedId);
+    setActiveRoleAssignmentId(selectedId);
+    if (selectedId) sessionStorage.setItem('lms_nitt_active_role', selectedId);
+    else sessionStorage.removeItem('lms_nitt_active_role');
   }, []);
 
   const setActiveAssignmentId = useCallback((id: string) => {
+    if (!assignments.some((assignment) => assignment.id === id)) return;
     queryClient.clear();
     setActiveAssignmentIdState(id);
+    setActiveRoleAssignmentId(id);
     sessionStorage.setItem('lms_nitt_active_role', id);
-  }, [queryClient]);
+  }, [assignments, queryClient]);
 
   const refreshSession = useCallback(async () => {
     try {
@@ -101,6 +104,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       onRefreshed: (payload) => applyAuthPayload(payload),
       onRefreshFailed: () => {
         queryClient.clear();
+        setActiveRoleAssignmentId(null);
         setUser(null);
         setAssignments([]);
         setDelegations([]);
@@ -139,6 +143,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Ignore network errors on logout
     } finally {
       setAccessToken(null);
+      setActiveRoleAssignmentId(null);
       queryClient.clear();
       sessionStorage.removeItem('lms_nitt_active_role');
       setUser(null);

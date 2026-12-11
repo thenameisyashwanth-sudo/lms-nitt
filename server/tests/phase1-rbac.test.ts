@@ -1,5 +1,7 @@
 import { enrolmentVisibility } from '../src/services/enrolmentVisibility.js';
-import { loadAuthContext } from '../src/middleware/auth.middleware.js';
+import { findAuthorizationMatch, loadAuthContext } from '../src/middleware/auth.middleware.js';
+import { resolveAcademicScope } from '../src/services/academicScope.js';
+import { isRoleScopeCombinationAllowed } from '../src/services/roleScope.js';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { app } from '../src/app.js';
@@ -21,6 +23,24 @@ async function loginAs(email: string, password = 'Nitt@2026'): Promise<LoginStat
   };
 }
 
+async function waitForProgrammeLockWaiters(expected: number): Promise<boolean> {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const rows = await prisma.$queryRaw<Array<{ count: bigint }>>`
+      SELECT COUNT(*)::bigint AS "count"
+      FROM pg_stat_activity
+      WHERE datname = current_database()
+        AND wait_event_type = 'Lock'
+        AND query ILIKE '%programmes%'
+    `;
+    if (Number(rows[0]?.count ?? 0n) >= expected) {
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return false;
+}
+
 describe('LMS-NITT Phase 1 — Zero-Trust Scoped RBAC, Dual-Hatting & Audit Trail', () => {
   let admin: LoginState;
   let dean: LoginState;
@@ -32,6 +52,8 @@ describe('LMS-NITT Phase 1 — Zero-Trust Scoped RBAC, Dual-Hatting & Audit Trai
   let eceDeptId: string;
   let tempDeptId: string | null = null;
   let tempUserId: string | null = null;
+  const createdUserIds: string[] = [];
+  const createdProgrammeIds: string[] = [];
 
   beforeAll(async () => {
     admin = await loginAs('admin@nitt.edu');
@@ -67,6 +89,12 @@ describe('LMS-NITT Phase 1 — Zero-Trust Scoped RBAC, Dual-Hatting & Audit Trai
     }
     if (tempUserId) {
       await prisma.user.deleteMany({ where: { id: tempUserId } });
+    }
+    if (createdUserIds.length > 0) {
+      await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } });
+    }
+    if (createdProgrammeIds.length > 0) {
+      await prisma.programme.deleteMany({ where: { id: { in: createdProgrammeIds } } });
     }
     await prisma.auditLog.deleteMany({
       where: { action: 'ECE_TEST_EVENT' },
@@ -366,6 +394,11 @@ describe('LMS-NITT Phase 1 — Zero-Trust Scoped RBAC, Dual-Hatting & Audit Trai
           scopeType: 'DEPARTMENT',
           scopeId: cseDeptId,
         },
+        facultyProfile: {
+          employeeCode: `FAC-TEMP-${Date.now()}`,
+          designation: 'Assistant Professor',
+          departmentId: cseDeptId,
+        },
       });
     expect(createUserRes.status).toBe(201);
     tempUserId = createUserRes.body.data.id;
@@ -400,6 +433,520 @@ describe('LMS-NITT Phase 1 — Zero-Trust Scoped RBAC, Dual-Hatting & Audit Trai
       expect(delAudit).not.toBeNull();
       expect(delAudit?.oldValue).not.toBeNull();
       tempDeptId = null;
+    }
+  });
+
+  it('6. C1: Enforces StudentProfile and FacultyProfile onboarding requirements and programme-department match', async () => {
+    const cseProg = await prisma.programme.findFirstOrThrow({ where: { departmentId: cseDeptId } });
+    const eceProg = await prisma.programme.findFirstOrThrow({ where: { departmentId: eceDeptId } });
+    const ts = Date.now();
+
+    // STUDENT without studentProfile -> 400
+    const missingStudentProf = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        email: `c1.noprof.stu.${ts}@nitt.edu`,
+        fullName: 'No Profile Student',
+        password: 'Password@123',
+        initialRole: { roleCode: 'STUDENT', scopeType: 'DEPARTMENT', scopeId: cseDeptId },
+      });
+    expect(missingStudentProf.status).toBe(400);
+    expect(missingStudentProf.body.error.code).toBe('STUDENT_PROFILE_REQUIRED');
+
+    // FACULTY without facultyProfile -> 400
+    const missingFacultyProf = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        email: `c1.noprof.fac.${ts}@nitt.edu`,
+        fullName: 'No Profile Faculty',
+        password: 'Password@123',
+        initialRole: { roleCode: 'FACULTY', scopeType: 'DEPARTMENT', scopeId: cseDeptId },
+      });
+    expect(missingFacultyProf.status).toBe(400);
+    expect(missingFacultyProf.body.error.code).toBe('FACULTY_PROFILE_REQUIRED');
+
+    // STUDENT with programme belonging to ECE while department is CSE -> 400
+    const mismatchRes = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        email: `c1.mismatch.${ts}@nitt.edu`,
+        fullName: 'Mismatch Student',
+        password: 'Password@123',
+        initialRole: { roleCode: 'STUDENT', scopeType: 'DEPARTMENT', scopeId: cseDeptId },
+        studentProfile: {
+          rollNumber: `1061${ts % 100000}`,
+          departmentId: cseDeptId,
+          programmeId: eceProg.id,
+          admissionYear: 2025,
+          currentSemester: 1,
+          section: 'A',
+        },
+      });
+    expect(mismatchRes.status).toBe(400);
+    expect(mismatchRes.body.error.code).toBe('PROGRAMME_DEPARTMENT_MISMATCH');
+
+    // Valid STUDENT onboarding -> 201 + profile created
+    const roll = `1061C1${ts % 100000}`;
+    const validStuRes = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        email: `c1.student.${ts}@nitt.edu`,
+        fullName: 'C1 Valid Student',
+        password: 'Password@123',
+        initialRole: { roleCode: 'STUDENT', scopeType: 'DEPARTMENT', scopeId: cseDeptId },
+        studentProfile: {
+          rollNumber: roll,
+          departmentId: cseDeptId,
+          programmeId: cseProg.id,
+          admissionYear: 2025,
+          currentSemester: 1,
+          section: 'A',
+        },
+      });
+    expect(validStuRes.status).toBe(201);
+    expect(validStuRes.body.data.studentProfile?.rollNumber).toBe(roll);
+    createdUserIds.push(validStuRes.body.data.id as string);
+
+    // Duplicate rollNumber -> 409
+    const dupRollRes = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        email: `c1.student2.${ts}@nitt.edu`,
+        fullName: 'C1 Dup Roll Student',
+        password: 'Password@123',
+        initialRole: { roleCode: 'STUDENT', scopeType: 'DEPARTMENT', scopeId: cseDeptId },
+        studentProfile: {
+          rollNumber: roll,
+          departmentId: cseDeptId,
+          programmeId: cseProg.id,
+          admissionYear: 2025,
+          currentSemester: 1,
+          section: 'A',
+        },
+      });
+    expect(dupRollRes.status).toBe(409);
+
+    // Valid FACULTY onboarding -> 201 + profile created
+    const empCode = `FAC-C1-${ts % 100000}`;
+    const validFacRes = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        email: `c1.faculty.${ts}@nitt.edu`,
+        fullName: 'C1 Valid Faculty',
+        password: 'Password@123',
+        initialRole: { roleCode: 'FACULTY', scopeType: 'DEPARTMENT', scopeId: cseDeptId },
+        facultyProfile: {
+          employeeCode: empCode,
+          designation: 'Assistant Professor',
+          departmentId: cseDeptId,
+        },
+      });
+    expect(validFacRes.status).toBe(201);
+    expect(validFacRes.body.data.facultyProfile?.employeeCode).toBe(empCode);
+    createdUserIds.push(validFacRes.body.data.id as string);
+
+    // Backward-compatible ADMIN creation without profile -> 201
+    const adminCreateRes = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        email: `c1.admin.${ts}@nitt.edu`,
+        fullName: 'C1 Tech Admin',
+        password: 'Password@123',
+        initialRole: { roleCode: 'ADMIN', scopeType: 'INSTITUTE' },
+      });
+    expect(adminCreateRes.status).toBe(201);
+    createdUserIds.push(adminCreateRes.body.data.id as string);
+  });
+
+  it('requires matching profiles when assigning Student and Faculty roles', async () => {
+    const ts = Date.now();
+    const cseProgramme = await prisma.programme.findFirstOrThrow({
+      where: { departmentId: cseDeptId },
+    });
+    const eceProgramme = await prisma.programme.findFirstOrThrow({
+      where: { departmentId: eceDeptId },
+    });
+
+    const noProfileRes = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        email: `c1.assignment.noprofile.${ts}@nitt.edu`,
+        fullName: 'No Profile Assignment Target',
+        password: 'Password@123',
+      });
+    expect(noProfileRes.status).toBe(201);
+    const noProfileUserId = noProfileRes.body.data.id as string;
+    createdUserIds.push(noProfileUserId);
+
+    for (const roleCode of ['STUDENT', 'FACULTY'] as const) {
+      const missingProfile = await request(app)
+        .post(`/api/v1/users/${noProfileUserId}/roles`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ roleCode, scopeType: 'DEPARTMENT', scopeId: cseDeptId });
+      expect(missingProfile.status).toBe(400);
+      expect(missingProfile.body.error.code).toBe(`${roleCode}_PROFILE_REQUIRED`);
+    }
+
+    const studentRes = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        email: `c1.assignment.student.${ts}@nitt.edu`,
+        fullName: 'Student Assignment Target',
+        password: 'Password@123',
+        studentProfile: {
+          rollNumber: `C1A${ts}`,
+          departmentId: cseDeptId,
+          programmeId: cseProgramme.id,
+          admissionYear: 2025,
+          currentSemester: 1,
+          section: 'A',
+        },
+      });
+    expect(studentRes.status).toBe(201);
+    const studentUserId = studentRes.body.data.id as string;
+    createdUserIds.push(studentUserId);
+
+    const validStudentAssignment = await request(app)
+      .post(`/api/v1/users/${studentUserId}/roles`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ roleCode: 'STUDENT', scopeType: 'DEPARTMENT', scopeId: cseDeptId });
+    expect(validStudentAssignment.status).toBe(201);
+
+    const mismatchedStudentScope = await request(app)
+      .post(`/api/v1/users/${studentUserId}/roles`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ roleCode: 'STUDENT', scopeType: 'DEPARTMENT', scopeId: eceDeptId });
+    expect(mismatchedStudentScope.status).toBe(400);
+    expect(mismatchedStudentScope.body.error.code).toBe('ROLE_SCOPE_PROFILE_MISMATCH');
+
+    const inconsistentStudentRes = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        email: `c1.assignment.programme.${ts}@nitt.edu`,
+        fullName: 'Inconsistent Programme Target',
+        password: 'Password@123',
+        studentProfile: {
+          rollNumber: `C1P${ts}`,
+          departmentId: cseDeptId,
+          programmeId: cseProgramme.id,
+          admissionYear: 2025,
+          currentSemester: 1,
+          section: 'A',
+        },
+      });
+    expect(inconsistentStudentRes.status).toBe(201);
+    const inconsistentStudentUserId = inconsistentStudentRes.body.data.id as string;
+    createdUserIds.push(inconsistentStudentUserId);
+    const inconsistentProfile = await prisma.studentProfile.update({
+      where: { userId: inconsistentStudentUserId },
+      data: { programmeId: eceProgramme.id },
+    });
+    expect(inconsistentProfile.departmentId).toBe(cseDeptId);
+
+    const inconsistentProgrammeAssignment = await request(app)
+      .post(`/api/v1/users/${inconsistentStudentUserId}/roles`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ roleCode: 'STUDENT', scopeType: 'DEPARTMENT', scopeId: cseDeptId });
+    expect(inconsistentProgrammeAssignment.status).toBe(400);
+    expect(inconsistentProgrammeAssignment.body.error.code).toBe(
+      'PROGRAMME_DEPARTMENT_MISMATCH'
+    );
+
+    const facultyRes = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        email: `c1.assignment.faculty.${ts}@nitt.edu`,
+        fullName: 'Faculty Assignment Target',
+        password: 'Password@123',
+        facultyProfile: {
+          employeeCode: `C1F${ts}`,
+          designation: 'Assistant Professor',
+          departmentId: cseDeptId,
+        },
+      });
+    expect(facultyRes.status).toBe(201);
+    const facultyUserId = facultyRes.body.data.id as string;
+    createdUserIds.push(facultyUserId);
+
+    const validFacultyAssignment = await request(app)
+      .post(`/api/v1/users/${facultyUserId}/roles`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ roleCode: 'FACULTY', scopeType: 'DEPARTMENT', scopeId: cseDeptId });
+    expect(validFacultyAssignment.status).toBe(201);
+
+    const mismatchedFacultyScope = await request(app)
+      .post(`/api/v1/users/${facultyUserId}/roles`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ roleCode: 'FACULTY', scopeType: 'DEPARTMENT', scopeId: eceDeptId });
+    expect(mismatchedFacultyScope.status).toBe(400);
+    expect(mismatchedFacultyScope.body.error.code).toBe('ROLE_SCOPE_PROFILE_MISMATCH');
+
+    const mismatchedInitialRole = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        email: `c1.initial.scope.${ts}@nitt.edu`,
+        fullName: 'Initial Role Scope Mismatch',
+        password: 'Password@123',
+        initialRole: { roleCode: 'STUDENT', scopeType: 'DEPARTMENT', scopeId: eceDeptId },
+        studentProfile: {
+          rollNumber: `C1I${ts}`,
+          departmentId: cseDeptId,
+          programmeId: cseProgramme.id,
+          admissionYear: 2025,
+          currentSemester: 1,
+          section: 'A',
+        },
+      });
+    expect(mismatchedInitialRole.status).toBe(400);
+    expect(mismatchedInitialRole.body.error.code).toBe('ROLE_SCOPE_PROFILE_MISMATCH');
+
+    const mismatchedInitialFacultyRole = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        email: `c1.initial.faculty.scope.${ts}@nitt.edu`,
+        fullName: 'Initial Faculty Role Scope Mismatch',
+        password: 'Password@123',
+        initialRole: { roleCode: 'FACULTY', scopeType: 'DEPARTMENT', scopeId: eceDeptId },
+        facultyProfile: {
+          employeeCode: `C1FI${ts}`,
+          designation: 'Assistant Professor',
+          departmentId: cseDeptId,
+        },
+      });
+    expect(mismatchedInitialFacultyRole.status).toBe(400);
+    expect(mismatchedInitialFacultyRole.body.error.code).toBe(
+      'ROLE_SCOPE_PROFILE_MISMATCH'
+    );
+  });
+
+  it('serializes StudentProfile creation with programme department changes', async () => {
+    const ts = Date.now();
+    const baseProgramme = await prisma.programme.findFirstOrThrow({
+      where: { departmentId: cseDeptId },
+    });
+    const programme = await prisma.programme.create({
+      data: {
+        code: `RACE-C1-${ts}`,
+        name: `Programme Race ${ts}`,
+        level: baseProgramme.level,
+        durationYears: baseProgramme.durationYears,
+        departmentId: cseDeptId,
+      },
+    });
+    createdProgrammeIds.push(programme.id);
+
+    let releaseHeldLock!: () => void;
+    let signalHeldLock!: () => void;
+    const heldLockReady = new Promise<void>((resolve) => {
+      signalHeldLock = resolve;
+    });
+    const holdProgrammeLock = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`
+          SELECT "id" FROM "programmes" WHERE "id" = ${programme.id} FOR UPDATE
+        `;
+        signalHeldLock();
+        await new Promise<void>((resolve) => {
+          releaseHeldLock = resolve;
+        });
+      },
+      { timeout: 15000 }
+    );
+    await heldLockReady;
+
+    let profileCreateWaited = false;
+    let programmeMoveWaited = false;
+    const profileCreate = request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        email: `c1.programme.race.${ts}@nitt.edu`,
+        fullName: 'Programme Race Student',
+        password: 'Password@123',
+        initialRole: { roleCode: 'STUDENT', scopeType: 'DEPARTMENT', scopeId: cseDeptId },
+        studentProfile: {
+          rollNumber: `C1R${ts}`,
+          departmentId: cseDeptId,
+          programmeId: programme.id,
+          admissionYear: 2025,
+          currentSemester: 1,
+          section: 'A',
+        },
+      }).then((response) => response);
+    let programmeMove: Promise<request.Response> | undefined;
+
+    try {
+      profileCreateWaited = await waitForProgrammeLockWaiters(1);
+      programmeMove = request(app)
+        .patch(`/api/v1/programmes/${programme.id}`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ departmentId: eceDeptId })
+        .then((response) => response);
+      programmeMoveWaited = await waitForProgrammeLockWaiters(2);
+    } finally {
+      releaseHeldLock();
+    }
+
+    const [createRes, moveRes] = await Promise.all([
+      profileCreate,
+      programmeMove ?? Promise.reject(new Error('Programme update request was not started.')),
+      holdProgrammeLock,
+    ]);
+
+    if (createRes.status === 201) {
+      createdUserIds.push(createRes.body.data.id as string);
+    }
+    expect(profileCreateWaited).toBe(true);
+    expect(programmeMoveWaited).toBe(true);
+    expect(createRes.status).toBe(201);
+    expect(moveRes.status).toBe(409);
+    expect(moveRes.body.error.code).toBe('PROGRAMME_HAS_STUDENT_PROFILES');
+
+    const [savedProgramme, savedProfile] = await Promise.all([
+      prisma.programme.findUniqueOrThrow({ where: { id: programme.id } }),
+      prisma.studentProfile.findUniqueOrThrow({
+        where: { userId: createRes.body.data.id as string },
+      }),
+    ]);
+    expect(savedProgramme.departmentId).toBe(cseDeptId);
+    expect(savedProfile.departmentId).toBe(savedProgramme.departmentId);
+    expect(savedProfile.programmeId).toBe(savedProgramme.id);
+  });
+
+  it('7. C3: Enforces valid role-scope combinations, existing scope targets, and non-null scope isolation', async () => {
+    const ts = Date.now();
+    const missingUuid = '00000000-0000-4000-8000-000000000000';
+
+    // Invalid role/scope combinations on POST /users/:id/roles -> 400
+    for (const bad of [
+      { roleCode: 'ADMIN', scopeType: 'DEPARTMENT', scopeId: cseDeptId },
+      { roleCode: 'STUDENT', scopeType: 'INSTITUTE', scopeId: null },
+      { roleCode: 'HOD', scopeType: 'INSTITUTE', scopeId: null },
+      { roleCode: 'FACULTY', scopeType: 'INSTITUTE', scopeId: null },
+    ]) {
+      const res = await request(app)
+        .post(`/api/v1/users/${facultyCse.userId}/roles`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send(bad);
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('INVALID_ROLE_SCOPE');
+    }
+
+    // Missing scopeId for DEPARTMENT -> 400
+    const missingScopeRes = await request(app)
+      .post(`/api/v1/users/${facultyCse.userId}/roles`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ roleCode: 'HOD', scopeType: 'DEPARTMENT' });
+    expect(missingScopeRes.status).toBe(400);
+    expect(missingScopeRes.body.error.code).toBe('SCOPE_ID_REQUIRED');
+
+    // Non-existent scope target -> 404
+    const notFoundScopeRes = await request(app)
+      .post(`/api/v1/users/${facultyCse.userId}/roles`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ roleCode: 'HOD', scopeType: 'DEPARTMENT', scopeId: missingUuid });
+    expect(notFoundScopeRes.status).toBe(404);
+    expect(notFoundScopeRes.body.error.code).toBe('SCOPE_NOT_FOUND');
+
+    // Invalid initialRole scope on POST /users -> 400
+    const badInitialRes = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        email: `c3.bad.${ts}@nitt.edu`,
+        fullName: 'Bad Scope User',
+        password: 'Password@123',
+        initialRole: { roleCode: 'HOD', scopeType: 'INSTITUTE' },
+      });
+    expect(badInitialRes.status).toBe(400);
+    expect(badInitialRes.body.error.code).toBe('INVALID_ROLE_SCOPE');
+
+    expect(isRoleScopeCombinationAllowed('ADMIN', 'INSTITUTE', null)).toBe(true);
+    expect(isRoleScopeCombinationAllowed('HOD', 'DEPARTMENT', cseDeptId)).toBe(true);
+    expect(isRoleScopeCombinationAllowed('HOD', 'INSTITUTE', null)).toBe(false);
+    expect(isRoleScopeCombinationAllowed('STUDENT', 'DEPARTMENT', null)).toBe(false);
+
+    // Null scopeId on non-INSTITUTE assignment must never grant access
+    const hodAuth = await loadAuthContext(hodCse.userId);
+    expect(hodAuth).toBeTruthy();
+    const malformedHodAuth = {
+      ...hodAuth!,
+      assignments: hodAuth!.assignments.map((a) =>
+        a.roleCode === 'HOD' ? { ...a, scopeType: 'DEPARTMENT' as const, scopeId: null } : a
+      ),
+      delegations: [],
+    };
+    const match = findAuthorizationMatch(malformedHodAuth, 'timetable:approve', [
+      { scopeType: 'DEPARTMENT', scopeId: undefined },
+    ]);
+    expect(match).toBeNull();
+
+    // Malformed HOD + INSTITUTE assignment must not grant institute-wide scope
+    const instituteHodAuth = {
+      ...hodAuth!,
+      assignments: [
+        {
+          id: 'malformed-hod-inst',
+          roleId: 'malformed-role-id',
+          roleCode: 'HOD' as const,
+          roleName: 'Head of Department',
+          scopeType: 'INSTITUTE' as const,
+          scopeId: null,
+          permissions: ['department:view'],
+        },
+      ],
+      delegations: [],
+    };
+    const academicScope = await resolveAcademicScope(instituteHodAuth);
+    expect(academicScope.isInstituteWide).toBe(false);
+    expect(
+      findAuthorizationMatch(instituteHodAuth, 'department:view', [
+        { scopeType: 'DEPARTMENT', scopeId: cseDeptId },
+      ])
+    ).toBeNull();
+    expect(findAuthorizationMatch(instituteHodAuth, 'department:view', null)).toBeNull();
+
+    expect(
+      findAuthorizationMatch(hodAuth!, 'timetable:approve', [
+        { scopeType: 'DEPARTMENT', scopeId: cseDeptId },
+      ])
+    ).not.toBeNull();
+    const adminAuth = await loadAuthContext(admin.userId);
+    expect(
+      findAuthorizationMatch(adminAuth!, 'department:view', [
+        { scopeType: 'DEPARTMENT', scopeId: cseDeptId },
+      ])
+    ).not.toBeNull();
+
+    const hodAssignment = await prisma.userRoleAssignment.findFirstOrThrow({
+      where: { userId: hodCse.userId, role: { code: 'HOD' } },
+    });
+    try {
+      await prisma.userRoleAssignment.update({
+        where: { id: hodAssignment.id },
+        data: { scopeType: 'INSTITUTE', scopeId: null },
+      });
+      const loadedMalformedAuth = await loadAuthContext(hodCse.userId);
+      expect(loadedMalformedAuth?.assignments.some((a) => a.id === hodAssignment.id)).toBe(false);
+      expect(loadedMalformedAuth?.permissionSet.has('timetable:approve')).toBe(false);
+    } finally {
+      await prisma.userRoleAssignment.update({
+        where: { id: hodAssignment.id },
+        data: { scopeType: hodAssignment.scopeType, scopeId: hodAssignment.scopeId },
+      });
     }
   });
 });

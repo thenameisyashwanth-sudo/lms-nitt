@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input, SelectInput } from '@/components/ui/input';
+import { QueryErrorState } from '@/components/ui/query-error-state';
 import { PaginationBar, TableSkeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest } from '@/lib/api';
@@ -24,7 +25,7 @@ export function AuditLogsPage() {
   const [toDate, setToDate] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const { data, isLoading, error, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['audit-logs', user?.id, activeAssignment?.id, page, search, moduleFilter, fromDate, toDate],
     queryFn: async () => {
       const params = new URLSearchParams({
@@ -153,11 +154,8 @@ export function AuditLogsPage() {
         <CardContent className="p-0">
           {isLoading ? (
             <TableSkeleton rows={6} cols={6} />
-          ) : error ? (
-            <div className="p-8 text-center text-sm text-[#BE123C]">
-              {(error as Error).message}
-              <Button variant="ghost" onClick={() => void refetch()}>Retry</Button>
-            </div>
+          ) : isError ? (
+            <QueryErrorState error={error} onRetry={() => void refetch()} />
           ) : !data?.data.length ? (
             <div className="p-10 text-center text-sm text-text-muted">
               No activity records found.
@@ -183,6 +181,8 @@ export function AuditLogsPage() {
                       <React.Fragment key={log.id}>
                         <tr
                           tabIndex={0}
+                          role="button"
+                          aria-label={`${isOpen ? 'Collapse' : 'Expand'} activity details for ${formatAuditAction(log.action)}`}
                           aria-expanded={isOpen}
                           onClick={() => setExpandedId(isOpen ? null : log.id)}
                           onKeyDown={(e) => {

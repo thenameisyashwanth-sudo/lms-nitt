@@ -2,10 +2,12 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { app } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
+import { lockCourseOfferingCohort } from '../src/services/enrolmentCohortLock.js';
 
 interface LoginState {
   token: string;
   userId: string;
+  assignmentIds: string[];
 }
 
 async function loginAs(email: string, password = 'Nitt@2026'): Promise<LoginState> {
@@ -14,7 +16,26 @@ async function loginAs(email: string, password = 'Nitt@2026'): Promise<LoginStat
   return {
     token: res.body.data.accessToken,
     userId: res.body.data.user.id,
+    assignmentIds: res.body.data.assignments.map((assignment: { id: string }) => assignment.id),
   };
+}
+
+async function waitForCohortLockWaiters(expected: number): Promise<boolean> {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const rows = await prisma.$queryRaw<Array<{ count: bigint }>>`
+      SELECT COUNT(*)::bigint AS "count"
+      FROM pg_stat_activity
+      WHERE datname = current_database()
+        AND wait_event_type = 'Lock'
+        AND query ILIKE '%course_offerings%'
+    `;
+    if (Number(rows[0]?.count ?? 0n) >= expected) {
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return false;
 }
 
 describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline & Corrections', () => {
@@ -32,6 +53,10 @@ describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline &
 
   const createdComponentIds: string[] = [];
   const createdCorrectionIds: string[] = [];
+  const createdTestUserIds: string[] = [];
+  const createdOfferingIds: string[] = [];
+  const createdFacultyAssignmentIds: string[] = [];
+  const createdRoleAssignmentIds: string[] = [];
 
   beforeAll(async () => {
     admin = await loginAs('admin@nitt.edu');
@@ -93,7 +118,37 @@ describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline &
         where: { id: { in: createdComponentIds } },
       });
     }
+    if (createdTestUserIds.length > 0) {
+      await prisma.user.deleteMany({ where: { id: { in: createdTestUserIds } } });
+    }
+    if (createdRoleAssignmentIds.length > 0) {
+      await prisma.userRoleAssignment.deleteMany({ where: { id: { in: createdRoleAssignmentIds } } });
+    }
+    if (createdFacultyAssignmentIds.length > 0) {
+      await prisma.facultyCourseAssignment.deleteMany({
+        where: { id: { in: createdFacultyAssignmentIds } },
+      });
+    }
+    if (createdOfferingIds.length > 0) {
+      await prisma.courseOffering.deleteMany({ where: { id: { in: createdOfferingIds } } });
+    }
     await prisma.$disconnect();
+  });
+
+  it('uses only a validated active assignment for workspace context, without accepting forged assignment ids', async () => {
+    const activeContext = await request(app)
+      .get('/api/v1/assessments/courses-context')
+      .set('Authorization', `Bearer ${studentCse.token}`)
+      .set('X-Active-Role-Assignment', studentCse.assignmentIds[0]);
+    expect(activeContext.status).toBe(200);
+    expect(activeContext.body.data.roleMode).toBe('STUDENT');
+
+    const invalidContext = await request(app)
+      .get('/api/v1/assessments/courses-context')
+      .set('Authorization', `Bearer ${studentCse.token}`)
+      .set('X-Active-Role-Assignment', 'not-an-active-assignment');
+    expect(invalidContext.status).toBe(400);
+    expect(invalidContext.body.error.code).toBe('INVALID_ACTIVE_ROLE_ASSIGNMENT');
   });
 
   it('1. STUDENT sees ONLY PUBLISHED marks on /my-marks, gets 403 on /courses/:id/marks, and can request correction on published mark', async () => {
@@ -128,7 +183,7 @@ describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline &
       .set('Authorization', `Bearer ${studentCse.token}`);
     expect(matrixRes.status).toBe(403);
 
-    // Seeded CS301 Cycle Test 1 already has a pending correction request; duplicate pending submissions are blocked with 409
+    // Seeded CS301 Cycle Test 1 already has an open correction request; duplicates are blocked with 409.
     const dupCorrRes = await request(app)
       .post('/api/v1/assessments/corrections')
       .set('Authorization', `Bearer ${studentCse.token}`)
@@ -139,6 +194,44 @@ describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline &
       });
     expect(dupCorrRes.status).toBe(409);
     expect(dupCorrRes.body.error.code).toBe('PENDING_CORRECTION_EXISTS');
+
+    // Student submits correction request on a clean published mark -> 201
+    const cleanComp = await prisma.assessmentComponent.create({
+      data: {
+        courseOffering: { connect: { id: cs301OfferingId } },
+        createdBy: { connect: { id: hodCse.userId } },
+        name: `Test1 Clean Published ${Date.now()}`,
+        maxMarks: 20,
+        weightage: 5,
+        isLocked: true,
+        lockedAt: new Date(),
+      },
+    });
+    createdComponentIds.push(cleanComp.id);
+    const cleanMark = await prisma.studentMark.create({
+      data: {
+        component: { connect: { id: cleanComp.id } },
+        student: { connect: { id: ugStudentId } },
+        marksObtained: 15,
+        isAbsent: false,
+        status: 'PUBLISHED',
+        enteredBy: { connect: { id: hodCse.userId } },
+        approvedBy: { connect: { id: hodCse.userId } },
+        approvedAt: new Date(),
+        publishedBy: { connect: { id: dean.userId } },
+        publishedAt: new Date(),
+      },
+    });
+
+    const corrRes = await request(app)
+      .post('/api/v1/assessments/corrections')
+      .set('Authorization', `Bearer ${studentCse.token}`)
+      .send({
+        studentMarkId: cleanMark.id,
+        requestedMarks: 18,
+        reason: 'Test verification: Question 2 sub-part totalling correction',
+      });
+    expect(corrRes.status).toBe(201);
   });
 
   it('serializes simultaneous requests for the remaining assessment weight', async () => {
@@ -399,5 +492,305 @@ describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline &
     expect(exportRes.text).toContain('Published Marks Count');
     expect(exportRes.text).not.toContain('Aravindh Subramanian');
     expect(exportRes.text).not.toContain('106124001');
+  });
+
+  it('6. H4: Blocks lock/approve/publish with incomplete cohort and allows complete cohort including isAbsent=true', async () => {
+    const compRes = await request(app)
+      .post(`/api/v1/assessments/courses/${cs301OfferingId}/components`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({
+        name: `H4 Cohort Check ${Date.now()}`,
+        maxMarks: 10,
+        weightage: 5,
+      });
+    expect(compRes.status).toBe(201);
+    const compId = compRes.body.data.id as string;
+
+    try {
+      // No marks entered yet -> lock and approve must return 409 INCOMPLETE_COHORT_MARKS
+      const lockIncomplete = await request(app)
+        .post(`/api/v1/assessments/components/${compId}/lock`)
+        .set('Authorization', `Bearer ${hodCse.token}`);
+      expect(lockIncomplete.status).toBe(409);
+      expect(lockIncomplete.body.error.code).toBe('INCOMPLETE_COHORT_MARKS');
+      expect(lockIncomplete.body.error.details.missingCount).toBeGreaterThan(0);
+
+      const approveIncomplete = await request(app)
+        .post(`/api/v1/assessments/components/${compId}/approve`)
+        .set('Authorization', `Bearer ${hodCse.token}`);
+      expect(approveIncomplete.status).toBe(409);
+      expect(approveIncomplete.body.error.code).toBe('INCOMPLETE_COHORT_MARKS');
+
+      // Enter explicit isAbsent=true for all active enrolled students
+      const enrolments = await prisma.enrolment.findMany({
+        where: { courseOfferingId: cs301OfferingId, isActive: true },
+        select: { studentId: true },
+      });
+      const enterRes = await request(app)
+        .put(`/api/v1/assessments/components/${compId}/marks`)
+        .set('Authorization', `Bearer ${hodCse.token}`)
+        .send({
+          entries: enrolments.map((e, idx) =>
+            idx === 0
+              ? { studentId: e.studentId, marksObtained: null, isAbsent: true }
+              : { studentId: e.studentId, marksObtained: 8, isAbsent: false }
+          ),
+        });
+      expect(enterRes.status).toBe(200);
+
+      const lockComplete = await request(app)
+        .post(`/api/v1/assessments/components/${compId}/lock`)
+        .set('Authorization', `Bearer ${hodCse.token}`);
+      expect(lockComplete.status).toBe(200);
+
+      const approveComplete = await request(app)
+        .post(`/api/v1/assessments/components/${compId}/approve`)
+        .set('Authorization', `Bearer ${hodCse.token}`);
+      expect(approveComplete.status).toBe(200);
+
+      const publishComplete = await request(app)
+        .post(`/api/v1/assessments/components/${compId}/publish`)
+        .set('Authorization', `Bearer ${dean.token}`);
+      expect(publishComplete.status).toBe(200);
+    } finally {
+      await prisma.studentMark.deleteMany({ where: { componentId: compId } });
+      await prisma.assessmentComponent.deleteMany({ where: { id: compId } });
+    }
+  });
+
+  it('serializes enrolment creation before cohort completion checks', async () => {
+    const ts = Date.now();
+    const baseOffering = await prisma.courseOffering.findUniqueOrThrow({
+      where: { id: cs301OfferingId },
+      select: { courseId: true, semesterId: true, course: { select: { departmentId: true } } },
+    });
+    const offering = await prisma.courseOffering.create({
+      data: {
+        courseId: baseOffering.courseId,
+        semesterId: baseOffering.semesterId,
+        section: `H4${String(ts).slice(-8)}`,
+      },
+    });
+    createdOfferingIds.push(offering.id);
+    const departmentId = baseOffering.course.departmentId;
+    const hodFaculty = await prisma.facultyProfile.findUniqueOrThrow({
+      where: { userId: hodCse.userId },
+    });
+    const facultyAssignment = await prisma.facultyCourseAssignment.create({
+      data: { facultyId: hodFaculty.id, courseOfferingId: offering.id, isPrimary: true },
+    });
+    createdFacultyAssignmentIds.push(facultyAssignment.id);
+    const facultyRole = await prisma.role.findUniqueOrThrow({ where: { code: 'FACULTY' } });
+    const roleAssignment = await prisma.userRoleAssignment.create({
+      data: {
+        userId: hodCse.userId,
+        roleId: facultyRole.id,
+        scopeType: 'COURSE_OFFERING',
+        scopeId: offering.id,
+      },
+    });
+    createdRoleAssignmentIds.push(roleAssignment.id);
+    const programme = await prisma.programme.findFirstOrThrow({
+      where: { departmentId },
+    });
+    const studentRes = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        email: `h4.concurrent.${ts}@nitt.edu`,
+        fullName: 'H4 Concurrent Enrolment Student',
+        password: 'Password@123',
+        studentProfile: {
+          rollNumber: `H4C${ts}`,
+          departmentId,
+          programmeId: programme.id,
+          admissionYear: 2025,
+          currentSemester: 1,
+          section: 'A',
+        },
+      });
+    expect(studentRes.status).toBe(201);
+    const studentUserId = studentRes.body.data.id as string;
+    const newStudentId = studentRes.body.data.studentProfile.id as string;
+    createdTestUserIds.push(studentUserId);
+
+    const existingEnrolment = await request(app)
+      .post('/api/v1/enrolments')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ studentId: ugStudentId, courseOfferingId: offering.id });
+    expect(existingEnrolment.status).toBe(201);
+
+    const compRes = await request(app)
+      .post(`/api/v1/assessments/courses/${offering.id}/components`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({ name: `H4 Concurrent ${ts}`, maxMarks: 10, weightage: 5 });
+    expect(compRes.status).toBe(201);
+    const compId = compRes.body.data.id as string;
+    createdComponentIds.push(compId);
+
+    let enrolmentId: string | undefined;
+    try {
+      const activeEnrolments = await prisma.enrolment.findMany({
+        where: { courseOfferingId: offering.id, isActive: true },
+        select: { studentId: true },
+      });
+      const marksRes = await request(app)
+        .put(`/api/v1/assessments/components/${compId}/marks`)
+        .set('Authorization', `Bearer ${hodCse.token}`)
+        .send({
+          entries: activeEnrolments.map((enrolment) => ({
+            studentId: enrolment.studentId,
+            marksObtained: 8,
+            isAbsent: false,
+          })),
+        });
+      expect(marksRes.status).toBe(200);
+
+      let releaseHeldLock!: () => void;
+      let signalHeldLock!: () => void;
+      const heldLockReady = new Promise<void>((resolve) => {
+        signalHeldLock = resolve;
+      });
+      const holdLock = prisma.$transaction(
+        async (tx) => {
+          await lockCourseOfferingCohort(tx, offering.id);
+          signalHeldLock();
+          await new Promise<void>((resolve) => {
+            releaseHeldLock = resolve;
+          });
+        },
+        { timeout: 15000 }
+      );
+      await heldLockReady;
+
+      const enrollmentRequest = request(app)
+        .post('/api/v1/enrolments')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ studentId: newStudentId, courseOfferingId: offering.id })
+        .then((response) => response);
+      let assessmentRequest!: Promise<request.Response>;
+      let enrollmentWasBlocked = false;
+      let assessmentWasBlocked = false;
+
+      try {
+        enrollmentWasBlocked = await waitForCohortLockWaiters(1);
+        assessmentRequest = request(app)
+          .post(`/api/v1/assessments/components/${compId}/lock`)
+          .set('Authorization', `Bearer ${hodCse.token}`)
+          .then((response) => response);
+          assessmentWasBlocked = await waitForCohortLockWaiters(2);
+      } finally {
+        releaseHeldLock();
+      }
+
+      const [, enrolment, locked] = await Promise.all([
+        holdLock,
+        enrollmentRequest,
+        assessmentRequest,
+      ]);
+      enrolmentId = enrolment.body.data.id as string | undefined;
+      expect(enrollmentWasBlocked).toBe(true);
+      expect(assessmentWasBlocked).toBe(true);
+      expect(enrolment.status).toBe(201);
+      expect(locked.status).toBe(409);
+      expect(locked.body.error.code).toBe('INCOMPLETE_COHORT_MARKS');
+    } finally {
+      await prisma.studentMark.deleteMany({ where: { componentId: compId } });
+      await prisma.assessmentComponent.deleteMany({ where: { id: compId } });
+      await prisma.enrolment.deleteMany({
+        where: { courseOfferingId: cs301OfferingId, studentId: newStudentId },
+      });
+      if (enrolmentId) {
+        await prisma.auditLog.deleteMany({
+          where: { entityType: 'Enrolment', entityId: enrolmentId },
+        });
+      }
+      await prisma.user.deleteMany({ where: { id: studentUserId } });
+
+      const index = createdTestUserIds.indexOf(studentUserId);
+      if (index >= 0) createdTestUserIds.splice(index, 1);
+      const componentIndex = createdComponentIds.indexOf(compId);
+      if (componentIndex >= 0) createdComponentIds.splice(componentIndex, 1);
+    }
+  });
+
+  it('7. H5: Prevents concurrent and sequential duplicate open mark correction requests', async () => {
+    const comp = await prisma.assessmentComponent.create({
+      data: {
+        courseOffering: { connect: { id: cs301OfferingId } },
+        createdBy: { connect: { id: hodCse.userId } },
+        name: `H5 Correction Target ${Date.now()}`,
+        maxMarks: 10,
+        weightage: 5,
+        isLocked: true,
+        lockedAt: new Date(),
+      },
+    });
+    createdComponentIds.push(comp.id);
+
+    const markRow = await prisma.studentMark.create({
+      data: {
+        component: { connect: { id: comp.id } },
+        student: { connect: { id: ugStudentId } },
+        marksObtained: 7,
+        isAbsent: false,
+        status: 'PUBLISHED',
+        enteredBy: { connect: { id: hodCse.userId } },
+        approvedBy: { connect: { id: hodCse.userId } },
+        approvedAt: new Date(),
+        publishedBy: { connect: { id: dean.userId } },
+        publishedAt: new Date(),
+      },
+    });
+
+    // Two simultaneous correction requests -> exactly one 201 and one 409
+    const [r1, r2] = await Promise.all([
+      request(app)
+        .post('/api/v1/assessments/corrections')
+        .set('Authorization', `Bearer ${studentCse.token}`)
+        .send({ studentMarkId: markRow.id, requestedMarks: 9.5, reason: 'Concurrent check A' }),
+      request(app)
+        .post('/api/v1/assessments/corrections')
+        .set('Authorization', `Bearer ${studentCse.token}`)
+        .send({ studentMarkId: markRow.id, requestedMarks: 9.5, reason: 'Concurrent check B' }),
+    ]);
+    const statuses = [r1.status, r2.status].sort();
+    expect(statuses).toEqual([201, 409]);
+    const openId = (r1.status === 201 ? r1.body.data.id : r2.body.data.id) as string;
+    createdCorrectionIds.push(openId);
+
+    // Sequential duplicate while REQUESTED -> 409
+    const dupRequested = await request(app)
+      .post('/api/v1/assessments/corrections')
+      .set('Authorization', `Bearer ${studentCse.token}`)
+      .send({ studentMarkId: markRow.id, requestedMarks: 9, reason: 'Duplicate while REQUESTED' });
+    expect(dupRequested.status).toBe(409);
+
+    // Advance to HOD_REVIEWED -> still blocks new open request
+    const hodReview = await request(app)
+      .patch(`/api/v1/assessments/corrections/${openId}/hod-review`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({ note: 'Forwarded for H5 check' });
+    expect(hodReview.status).toBe(200);
+
+    const dupHodReviewed = await request(app)
+      .post('/api/v1/assessments/corrections')
+      .set('Authorization', `Bearer ${studentCse.token}`)
+      .send({ studentMarkId: markRow.id, requestedMarks: 9, reason: 'Duplicate while HOD_REVIEWED' });
+    expect(dupHodReviewed.status).toBe(409);
+
+    // Reject the open request -> new request is now allowed
+    const rejectRes = await request(app)
+      .patch(`/api/v1/assessments/corrections/${openId}/decide`)
+      .set('Authorization', `Bearer ${dean.token}`)
+      .send({ decision: 'REJECT', note: 'Closing open request for H5 test' });
+    expect(rejectRes.status).toBe(200);
+
+    const afterReject = await request(app)
+      .post('/api/v1/assessments/corrections')
+      .set('Authorization', `Bearer ${studentCse.token}`)
+      .send({ studentMarkId: markRow.id, requestedMarks: 9, reason: 'Allowed after REJECTED' });
+    expect(afterReject.status).toBe(201);
+    createdCorrectionIds.push(afterReject.body.data.id as string);
   });
 });

@@ -38,6 +38,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
 
   const createdDraftIds: string[] = [];
   const createdChangeRequestIds: string[] = [];
+  const createdFacultyAssignmentIds: string[] = [];
 
   beforeAll(async () => {
     admin = await loginAs('admin@nitt.edu');
@@ -85,6 +86,21 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     lhc101Id = lhc101.id;
     lhc102Id = lhc102.id;
     publishedCseDraftId = pubDraft.id;
+
+    for (const [facultyId, courseOfferingId] of [
+      [cseFacultyId, cs303OfferingId],
+      [hodFacultyId, cs303OfferingId],
+    ]) {
+      const existing = await prisma.facultyCourseAssignment.findUnique({
+        where: { facultyId_courseOfferingId: { facultyId, courseOfferingId } },
+      });
+      if (!existing) {
+        const assignment = await prisma.facultyCourseAssignment.create({
+          data: { facultyId, courseOfferingId, isPrimary: false },
+        });
+        createdFacultyAssignmentIds.push(assignment.id);
+      }
+    }
   });
 
   afterAll(async () => {
@@ -105,6 +121,11 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
       });
       await prisma.timetableDraft.deleteMany({
         where: { id: { in: createdDraftIds } },
+      });
+    }
+    if (createdFacultyAssignmentIds.length > 0) {
+      await prisma.facultyCourseAssignment.deleteMany({
+        where: { id: { in: createdFacultyAssignmentIds } },
       });
     }
     await prisma.$disconnect();
@@ -559,5 +580,153 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
         reason: 'Admin change request attempt',
       });
     expect(changeReqRes.status).toBe(403);
+  });
+
+  it('7. H2: /timetables/meta enforces permission, scopes offerings/departments, and omits employeeCode/email from students', async () => {
+    const bcrypt = await import('bcrypt');
+    const passwordHash = await bcrypt.default.hash('Password@123', 10);
+    const noPermEmail = `noperm.tt.${Date.now()}@nitt.edu`;
+    const noPermUser = await prisma.user.create({
+      data: {
+        email: noPermEmail,
+        passwordHash,
+        fullName: 'No Timetable Perm User',
+        isActive: true,
+      },
+    });
+    try {
+      const noPermLogin = await loginAs(noPermEmail, 'Password@123');
+      const noPermMeta = await request(app)
+        .get('/api/v1/timetables/meta')
+        .set('Authorization', `Bearer ${noPermLogin.token}`);
+      expect(noPermMeta.status).toBe(403);
+    } finally {
+      await prisma.user.delete({ where: { id: noPermUser.id } });
+    }
+
+    const stuMeta = await request(app)
+      .get('/api/v1/timetables/meta')
+      .set('Authorization', `Bearer ${studentCse.token}`);
+    expect(stuMeta.status).toBe(200);
+    for (const f of stuMeta.body.data.faculty as Array<Record<string, unknown>>) {
+      expect(f).not.toHaveProperty('employeeCode');
+      expect((f.user as Record<string, unknown>) ?? {}).not.toHaveProperty('email');
+    }
+    for (const co of stuMeta.body.data.courseOfferings as Array<{
+      facultyAssignments: Array<{ faculty: Record<string, unknown> }>;
+    }>) {
+      for (const fa of co.facultyAssignments) {
+        expect(fa.faculty).not.toHaveProperty('employeeCode');
+        expect((fa.faculty.user as Record<string, unknown>) ?? {}).not.toHaveProperty('email');
+      }
+    }
+
+    const hodMeta = await request(app)
+      .get('/api/v1/timetables/meta')
+      .set('Authorization', `Bearer ${hodCse.token}`);
+    expect(hodMeta.status).toBe(200);
+    expect((hodMeta.body.data.departments as Array<{ id: string }>).every((d) => d.id === cseDeptId)).toBe(true);
+    expect(hodMeta.body.data.faculty[0]).toHaveProperty('employeeCode');
+
+    const deanMeta = await request(app)
+      .get('/api/v1/timetables/meta')
+      .set('Authorization', `Bearer ${dean.token}`);
+    expect(deanMeta.status).toBe(200);
+    expect(deanMeta.body.data.departments.length).toBeGreaterThan(1);
+    expect(deanMeta.body.data.faculty[0]).toHaveProperty('employeeCode');
+  });
+
+  it('8. H3: Atomic timetable transitions prevent edit/submit races and reject repeat submit/withdraw or post-submit edits', async () => {
+    const createRes = await request(app)
+      .post('/api/v1/timetables/drafts')
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({
+        semesterId: odd2026SemId,
+        departmentId: cseDeptId,
+        title: 'H3 Concurrency Test Draft',
+      });
+    expect(createRes.status).toBe(201);
+    const draftId = createRes.body.data.id as string;
+    createdDraftIds.push(draftId);
+
+    const baseEntryRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/entries`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({
+        courseOfferingId: cs301OfferingId,
+        facultyId: hodFacultyId,
+        roomId: lhc101Id,
+        dayOfWeek: 6,
+        startTime: '09:30',
+        endTime: '10:20',
+      });
+    expect(baseEntryRes.status).toBe(201);
+    const entryId = baseEntryRes.body.data.entries[0].id as string;
+
+    // Concurrent entry create vs submit: submit wins or entry commits before submit; never corrupts
+    const [concurrentAdd, concurrentSubmit] = await Promise.all([
+      request(app)
+        .post(`/api/v1/timetables/drafts/${draftId}/entries`)
+        .set('Authorization', `Bearer ${hodCse.token}`)
+        .send({
+          courseOfferingId: cs302OfferingId,
+          facultyId: cseFacultyId,
+          roomId: lhc102Id,
+          dayOfWeek: 6,
+          startTime: '10:30',
+          endTime: '11:20',
+        }),
+      request(app)
+        .post(`/api/v1/timetables/drafts/${draftId}/submit`)
+        .set('Authorization', `Bearer ${hodCse.token}`),
+    ]);
+    expect([201, 409]).toContain(concurrentAdd.status);
+    expect(concurrentSubmit.status).toBe(200);
+    expect(concurrentSubmit.body.data.status).toBe('SUBMITTED');
+
+    // Repeat submit -> 409
+    const repeatSubmit = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/submit`)
+      .set('Authorization', `Bearer ${hodCse.token}`);
+    expect(repeatSubmit.status).toBe(409);
+
+    // Edit/delete on SUBMITTED draft -> 409
+    const editSubmitted = await request(app)
+      .patch(`/api/v1/timetables/drafts/${draftId}/entries/${entryId}`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({ slotLabel: 'Blocked' });
+    expect(editSubmitted.status).toBe(409);
+    const deleteSubmitted = await request(app)
+      .delete(`/api/v1/timetables/drafts/${draftId}/entries/${entryId}`)
+      .set('Authorization', `Bearer ${hodCse.token}`);
+    expect(deleteSubmitted.status).toBe(409);
+
+    // Approve -> Publish -> Repeat Withdraw (200 then 409)
+    await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/review`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .send({ decision: 'APPROVE' });
+    const pub = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/publish`)
+      .set('Authorization', `Bearer ${dean.token}`);
+    expect(pub.status).toBe(200);
+
+    const w1 = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/withdraw`)
+      .set('Authorization', `Bearer ${dean.token}`)
+      .send({ reason: 'First withdrawal' });
+    expect(w1.status).toBe(200);
+
+    const w2 = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/withdraw`)
+      .set('Authorization', `Bearer ${dean.token}`)
+      .send({ reason: 'Repeat withdrawal' });
+    expect(w2.status).toBe(409);
+
+    // Restore baseline published seed
+    await prisma.timetableDraft.update({
+      where: { id: publishedCseDraftId },
+      data: { status: 'PUBLISHED' },
+    });
   });
 });

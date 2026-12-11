@@ -11,7 +11,7 @@ import {
 } from '../lib/materialStorage.js';
 import { prisma } from '../lib/prisma.js';
 import { buildPaginationMeta, parsePagination, sendSuccess } from '../lib/response.js';
-import { authenticate } from '../middleware/auth.middleware.js';
+import { authenticate, getWorkspaceAuthContext } from '../middleware/auth.middleware.js';
 import { AppError } from '../middleware/error.middleware.js';
 import { resolveCanonicalPermissionCode } from '../rbac/permissions.js';
 import { auditLog } from '../services/audit.service.js';
@@ -103,6 +103,62 @@ function hasDelegationForScope(
   });
 }
 
+function getDelegatedMaterialScopes(auth: AuthContext) {
+  const authoringOfferingIds = new Set<string>();
+  const authoringDeptIds = new Set<string>();
+  const viewPublishedOfferingIds = new Set<string>();
+  const viewPublishedDeptIds = new Set<string>();
+  const allOfferingIds = new Set<string>();
+  const allDeptIds = new Set<string>();
+
+  if (isAdminUser(auth)) {
+    return {
+      authoringOfferingIds,
+      authoringDeptIds,
+      viewPublishedOfferingIds,
+      viewPublishedDeptIds,
+      allOfferingIds,
+      allDeptIds,
+    };
+  }
+
+  const isStudentOnlyRole =
+    hasRoleAssignment(auth, RoleCode.STUDENT) &&
+    !hasRoleAssignment(auth, RoleCode.FACULTY) &&
+    !hasRoleAssignment(auth, RoleCode.HOD) &&
+    !hasRoleAssignment(auth, RoleCode.DEAN_ACADEMICS);
+
+  const authoringPerms = new Set(['material:edit', 'material:publish', 'material:delete']);
+  const viewPerm = 'material:view_published';
+
+  for (const d of auth.delegations) {
+    if (!d.scopeId) continue;
+    const canonical = resolveCanonicalPermissionCode(d.permissionCode);
+    const isAuthoring = !isStudentOnlyRole && authoringPerms.has(canonical);
+    const isViewPublished = canonical === viewPerm;
+    if (!isAuthoring && !isViewPublished) continue;
+
+    if (d.scopeType === ScopeType.COURSE_OFFERING) {
+      allOfferingIds.add(d.scopeId);
+      if (isAuthoring) authoringOfferingIds.add(d.scopeId);
+      if (isViewPublished) viewPublishedOfferingIds.add(d.scopeId);
+    } else if (d.scopeType === ScopeType.DEPARTMENT) {
+      allDeptIds.add(d.scopeId);
+      if (isAuthoring) authoringDeptIds.add(d.scopeId);
+      if (isViewPublished) viewPublishedDeptIds.add(d.scopeId);
+    }
+  }
+
+  return {
+    authoringOfferingIds,
+    authoringDeptIds,
+    viewPublishedOfferingIds,
+    viewPublishedDeptIds,
+    allOfferingIds,
+    allDeptIds,
+  };
+}
+
 async function getFacultyAssignedOfferingIds(auth: AuthContext): Promise<Set<string>> {
   const ids = new Set<string>();
   const hasFacultyRole = hasRoleAssignment(auth, RoleCode.FACULTY);
@@ -150,8 +206,9 @@ function getHodDepartmentIds(auth: AuthContext): Set<string> {
   return ids;
 }
 
-function hasInstituteHod(auth: AuthContext): boolean {
-  return hasRoleAssignment(auth, RoleCode.HOD, (st) => st === ScopeType.INSTITUTE);
+function hasInstituteHod(_auth: AuthContext): boolean {
+  // HOD is strictly department-scoped; institute-wide HOD elevation is disallowed.
+  return false;
 }
 
 function isDeanAcademics(auth: AuthContext): boolean {
@@ -204,20 +261,28 @@ async function resolveOfferingCapabilities(
       offering.departmentId
     );
 
-  const canViewAllStatuses =
-    isAssignedFaculty ||
-    isDeptHod ||
-    isDean ||
-    hasEditDelegation ||
-    hasPublishDelegation ||
-    hasDeleteDelegation;
-  const canViewPublishedOnly = !canViewAllStatuses && isEnrolledStudent;
+  const hasViewPublishedDelegation =
+    !isAdmin &&
+    hasDelegationForScope(
+      auth,
+      ['material:view_published', 'materials.view_published'],
+      offering.id,
+      offering.departmentId
+    );
+
+  const hasAuthoringDelegation = hasEditDelegation || hasPublishDelegation || hasDeleteDelegation;
+  const canViewAllStatuses = isAssignedFaculty || isDeptHod || isDean || hasAuthoringDelegation;
+  const canViewPublishedOnly =
+    !canViewAllStatuses && (isEnrolledStudent || hasViewPublishedDelegation);
   const canViewTechnicalOnly =
     !canViewAllStatuses && !canViewPublishedOnly && isAdmin && auth.permissionSet.has('material:view_metadata');
 
+  const isDelegatedAcademic = !isAdmin && (hasAuthoringDelegation || hasViewPublishedDelegation);
   const canDownload =
-    (isAssignedFaculty || isDeptHod || isDean || isEnrolledStudent) &&
-    auth.permissionSet.has('material:download');
+    !isAdmin &&
+    (((isAssignedFaculty || isDeptHod || isDean || isEnrolledStudent) &&
+      auth.permissionSet.has('material:download')) ||
+      isDelegatedAcademic);
 
   return {
     canViewAllStatuses,
@@ -293,11 +358,15 @@ const offeringSelect = {
 router.get('/contexts', authenticate, async (req: Request, res: Response, next) => {
   try {
     const auth = req.auth!;
-    const facultyIds = await getFacultyAssignedOfferingIds(auth);
-    const enrolledIds = await getStudentEnrolledOfferingIds(auth);
-    const hodDepts = getHodDepartmentIds(auth);
-    const isDean = isDeanAcademics(auth);
-    const isAdmin = isAdminUser(auth);
+    const workspaceAuth = getWorkspaceAuthContext(auth);
+    const facultyIds = await getFacultyAssignedOfferingIds(workspaceAuth);
+    const enrolledIds = hasRoleAssignment(workspaceAuth, RoleCode.STUDENT)
+      ? await getStudentEnrolledOfferingIds(workspaceAuth)
+      : new Set<string>();
+    const hodDepts = getHodDepartmentIds(workspaceAuth);
+    const delegated = getDelegatedMaterialScopes(auth);
+    const isDean = isDeanAcademics(workspaceAuth);
+    const isAdmin = isAdminUser(workspaceAuth);
 
     let where: Prisma.CourseOfferingWhereInput | null = null;
 
@@ -314,12 +383,18 @@ router.get('/contexts', authenticate, async (req: Request, res: Response, next) 
       if (enrolledIds.size > 0) {
         orClauses.push({ id: { in: Array.from(enrolledIds) } });
       }
+      if (delegated.allDeptIds.size > 0) {
+        orClauses.push({ course: { departmentId: { in: Array.from(delegated.allDeptIds) } } });
+      }
+      if (delegated.allOfferingIds.size > 0) {
+        orClauses.push({ id: { in: Array.from(delegated.allOfferingIds) } });
+      }
       if (orClauses.length === 0) {
         sendSuccess(res, {
           offerings: [],
           uploadableOfferingIds: [],
           isTechnicalSupportOnly: false,
-          isStudentOnly: hasRoleAssignment(auth, RoleCode.STUDENT),
+          isStudentOnly: hasRoleAssignment(workspaceAuth, RoleCode.STUDENT),
         });
         return;
       }
@@ -333,7 +408,13 @@ router.get('/contexts', authenticate, async (req: Request, res: Response, next) 
     });
 
     const isAcademicViewer =
-      isDean || hasInstituteHod(auth) || hodDepts.size > 0 || facultyIds.size > 0 || enrolledIds.size > 0;
+      isDean ||
+      hasInstituteHod(auth) ||
+      hodDepts.size > 0 ||
+      facultyIds.size > 0 ||
+      enrolledIds.size > 0 ||
+      delegated.allDeptIds.size > 0 ||
+      delegated.allOfferingIds.size > 0;
 
     sendSuccess(res, {
       offerings,
@@ -342,11 +423,13 @@ router.get('/contexts', authenticate, async (req: Request, res: Response, next) 
         .map((o) => o.id),
       isTechnicalSupportOnly: isAdmin && !isAcademicViewer,
       isStudentOnly:
-        hasRoleAssignment(auth, RoleCode.STUDENT) &&
+        hasRoleAssignment(workspaceAuth, RoleCode.STUDENT) &&
         !isDean &&
         !isAdmin &&
         hodDepts.size === 0 &&
-        facultyIds.size === 0,
+        facultyIds.size === 0 &&
+        delegated.authoringDeptIds.size === 0 &&
+        delegated.authoringOfferingIds.size === 0,
     });
   } catch (err) {
     next(err);
@@ -386,6 +469,7 @@ router.get('/', authenticate, async (req: Request, res: Response, next) => {
     const facultyIds = await getFacultyAssignedOfferingIds(auth);
     const enrolledIds = await getStudentEnrolledOfferingIds(auth);
     const hodDepts = getHodDepartmentIds(auth);
+    const delegated = getDelegatedMaterialScopes(auth);
     const isDean = isDeanAcademics(auth);
     const isAdmin = isAdminUser(auth);
 
@@ -419,7 +503,9 @@ router.get('/', authenticate, async (req: Request, res: Response, next) => {
       delegatedDeptIds.size > 0 ||
       delegatedOfferingIds.size > 0 ||
       facultyIds.size > 0 ||
-      enrolledIds.size > 0;
+      enrolledIds.size > 0 ||
+      delegated.allDeptIds.size > 0 ||
+      delegated.allOfferingIds.size > 0;
 
     const technicalSupportOnly = isAdmin && !hasAcademicRole && !hasAcademicScope;
 
@@ -441,6 +527,28 @@ router.get('/', authenticate, async (req: Request, res: Response, next) => {
       if (allOfferingIds.length > 0) {
         scopeOrClauses.push({
           courseOfferingId: { in: allOfferingIds },
+        });
+      }
+      if (delegated.authoringDeptIds.size > 0) {
+        scopeOrClauses.push({
+          courseOffering: { course: { departmentId: { in: Array.from(delegated.authoringDeptIds) } } },
+        });
+      }
+      if (delegated.authoringOfferingIds.size > 0) {
+        scopeOrClauses.push({
+          courseOfferingId: { in: Array.from(delegated.authoringOfferingIds) },
+        });
+      }
+      if (delegated.viewPublishedDeptIds.size > 0) {
+        scopeOrClauses.push({
+          courseOffering: { course: { departmentId: { in: Array.from(delegated.viewPublishedDeptIds) } } },
+          status: MaterialStatus.PUBLISHED,
+        });
+      }
+      if (delegated.viewPublishedOfferingIds.size > 0) {
+        scopeOrClauses.push({
+          courseOfferingId: { in: Array.from(delegated.viewPublishedOfferingIds) },
+          status: MaterialStatus.PUBLISHED,
         });
       }
       if (enrolledIds.size > 0 && auth.permissionSet.has('material:view_published')) {
@@ -677,9 +785,35 @@ router.post(
   '/',
   authenticate,
   uploadMaterialMiddleware(async req => {
+    if (!req.auth!.permissionSet.has('material:upload')) {
+      throw new AppError(403, 'FORBIDDEN', 'You do not have permission to upload learning materials.');
+    }
     const ids = await getFacultyAssignedOfferingIds(req.auth!);
-    if (!req.auth!.permissionSet.has('material:upload') || !ids.has(req.body.courseOfferingId)) {
-      throw new AppError(403, 'FORBIDDEN', 'Select an assigned course offering before attaching the file.');
+    if (ids.size === 0) {
+      throw new AppError(403, 'FORBIDDEN', 'Only faculty assigned to a course offering may upload materials.');
+    }
+
+    const queryOfferingId =
+      typeof req.query.courseOfferingId === 'string' && req.query.courseOfferingId.trim()
+        ? req.query.courseOfferingId.trim()
+        : undefined;
+    const bodyOfferingId =
+      typeof req.body?.courseOfferingId === 'string' && req.body.courseOfferingId.trim()
+        ? req.body.courseOfferingId.trim()
+        : undefined;
+
+    const preOfferingId = queryOfferingId ?? bodyOfferingId;
+    if (preOfferingId !== undefined) {
+      if (!z.string().uuid().safeParse(preOfferingId).success) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Invalid courseOfferingId.');
+      }
+      if (!ids.has(preOfferingId)) {
+        throw new AppError(
+          403,
+          'FORBIDDEN',
+          'Only faculty assigned to this specific course offering may upload materials.'
+        );
+      }
     }
   }),
   async (req: Request, res: Response, next) => {
@@ -690,7 +824,27 @@ router.post(
       }
 
       const fileMeta = validateUploadedFileMeta(req.file.originalname, req.file.mimetype);
-      const input = createMaterialSchema.parse(req.body);
+      const queryOfferingId =
+        typeof req.query.courseOfferingId === 'string' && req.query.courseOfferingId.trim()
+          ? req.query.courseOfferingId.trim()
+          : undefined;
+      const bodyOfferingId =
+        typeof req.body?.courseOfferingId === 'string' && req.body.courseOfferingId.trim()
+          ? req.body.courseOfferingId.trim()
+          : undefined;
+
+      if (queryOfferingId && bodyOfferingId && queryOfferingId !== bodyOfferingId) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          'Course offering mismatch between query parameter and form body.'
+        );
+      }
+
+      const input = createMaterialSchema.parse({
+        ...req.body,
+        courseOfferingId: bodyOfferingId ?? queryOfferingId,
+      });
 
       const offering = await prisma.courseOffering.findUnique({
         where: { id: input.courseOfferingId },

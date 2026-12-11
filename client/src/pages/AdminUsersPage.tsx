@@ -15,6 +15,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input, SelectInput } from '@/components/ui/input';
+import { QueryErrorState } from '@/components/ui/query-error-state';
 import { PaginationBar, TableSkeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/context/ToastContext';
 import { ApiClientError, apiRequest, fetchAllPages } from '@/lib/api';
@@ -30,7 +31,24 @@ import {
   ScopeType,
 } from '@/types/lms';
 
+const ALLOWED_UI_SCOPES: Record<RoleCode, ScopeType[]> = {
+  ADMIN: ['INSTITUTE'],
+  DEAN_ACADEMICS: ['INSTITUTE'],
+  HOD: ['DEPARTMENT'],
+  STUDENT: ['DEPARTMENT'],
+  FACULTY: ['DEPARTMENT', 'COURSE_OFFERING'],
+};
+
 type AdminTab = 'users' | 'delegations' | 'settings';
+type UserStatusFilter = 'all' | 'active' | 'inactive';
+
+const USER_ROLE_FILTERS: RoleCode[] = [
+  'ADMIN',
+  'DEAN_ACADEMICS',
+  'HOD',
+  'FACULTY',
+  'STUDENT',
+];
 
 export function AdminUsersPage() {
   const { toast } = useToast();
@@ -51,14 +69,22 @@ export function AdminUsersPage() {
   const { permissions } = useAuth();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState<RoleCode | ''>('');
+  const [statusFilter, setStatusFilter] = useState<UserStatusFilter>('all');
+
+  const userSearchParams = new URLSearchParams({
+    page: String(page),
+    limit: '20',
+    search,
+  });
+  if (roleFilter) userSearchParams.set('role', roleFilter);
+  if (statusFilter !== 'all') userSearchParams.set('isActive', String(statusFilter === 'active'));
 
   const usersQuery = useQuery({
-    queryKey: ['admin-users', page, search],
+    queryKey: ['admin-users', page, search, roleFilter, statusFilter],
     enabled: tab === 'users',
     queryFn: async () =>
-      apiRequest<ManagedUser[]>(
-        `/users?page=${page}&limit=20&search=${encodeURIComponent(search)}`
-      ),
+      apiRequest<ManagedUser[]>(`/users?${userSearchParams.toString()}`),
   });
 
   const delegationsQuery = useQuery({
@@ -76,26 +102,39 @@ export function AdminUsersPage() {
     queryFn: async () => (await apiRequest<LmsSetting[]>('/settings')).data,
   });
 
-  const { data: allDepts } = useQuery({
+  const departmentsLookupQuery = useQuery({
     queryKey: ['departments-lookup'],
     queryFn: () => fetchAllPages<Department>('/departments'),
   });
 
-  const { data: allProgrammes } = useQuery({
-    queryKey: ['programmes-lookup'],
-    queryFn: () => fetchAllPages<Programme>('/programmes'),
-  });
-
-  const { data: allOfferings } = useQuery({
+  const offeringsLookupQuery = useQuery({
     queryKey: ['offerings-lookup'],
     queryFn: () => fetchAllPages<CourseOffering>('/course-offerings'),
   });
 
-  const { data: allUsersLookup } = useQuery({
+  const programmesLookupQuery = useQuery({
+    queryKey: ['programmes-lookup'],
+    queryFn: () => fetchAllPages<Programme>('/programmes'),
+  });
+
+  const usersLookupQuery = useQuery({
     queryKey: ['users-lookup'],
     enabled: tab === 'delegations',
     queryFn: () => fetchAllPages<ManagedUser>('/users'),
   });
+  const allDepts = departmentsLookupQuery.data;
+  const allOfferings = offeringsLookupQuery.data;
+  const allProgrammes = programmesLookupQuery.data;
+  const allUsersLookup = usersLookupQuery.data;
+  const activeDelegatees = (allUsersLookup ?? []).filter((u) => u.isActive);
+  const lookupQueries =
+    tab === 'users'
+      ? [departmentsLookupQuery, programmesLookupQuery, offeringsLookupQuery]
+      : tab === 'delegations'
+        ? [departmentsLookupQuery, offeringsLookupQuery, usersLookupQuery]
+        : [];
+  const lookupErrorQuery = lookupQueries.find((query) => query.isError);
+  const lookupIsLoading = lookupQueries.some((query) => query.isLoading);
 
   // Create User Modal
   const [createUserOpen, setCreateUserOpen] = useState(false);
@@ -106,16 +145,15 @@ export function AdminUsersPage() {
   const [newScopeType, setNewScopeType] = useState<ScopeType>('DEPARTMENT');
   const [newScopeId, setNewScopeId] = useState('');
   const [newRollNumber, setNewRollNumber] = useState('');
-  const [newStuDeptId, setNewStuDeptId] = useState('');
-  const [newStuProgId, setNewStuProgId] = useState('');
-  const [newAdmissionYear, setNewAdmissionYear] = useState('2026');
-  const [newSemesterNum, setNewSemesterNum] = useState('1');
+  const [newStudentDeptId, setNewStudentDeptId] = useState('');
+  const [newProgrammeId, setNewProgrammeId] = useState('');
+  const [newAdmissionYear, setNewAdmissionYear] = useState(String(new Date().getFullYear()));
+  const [newCurrentSemester, setNewCurrentSemester] = useState('1');
   const [newSection, setNewSection] = useState('A');
-  const [newEmpCode, setNewEmpCode] = useState('');
+  const [newEmployeeCode, setNewEmployeeCode] = useState('');
+  const [newFacultyDeptId, setNewFacultyDeptId] = useState('');
   const [newDesignation, setNewDesignation] = useState('Assistant Professor');
-  const [newFacDeptId, setNewFacDeptId] = useState('');
-
-  // Bulk import users modal
+  const [createUserError, setCreateUserError] = useState('');
   const [bulkUsersOpen, setBulkUsersOpen] = useState(false);
   const [bulkUsersCsv, setBulkUsersCsv] = useState('');
 
@@ -173,22 +211,32 @@ export function AdminUsersPage() {
 
   const handleNewRoleChange = (nextRole: RoleCode) => {
     setNewRole(nextRole);
-    if (nextRole === 'ADMIN' || nextRole === 'DEAN_ACADEMICS') {
-      setNewScopeType('INSTITUTE');
+    const allowedScopes = ALLOWED_UI_SCOPES[nextRole];
+    const nextScope = allowedScopes.includes(newScopeType) ? newScopeType : allowedScopes[0];
+    setNewScopeType(nextScope);
+    if (nextScope === 'INSTITUTE') {
       setNewScopeId('');
-    } else if (nextRole === 'STUDENT') {
-      setNewScopeType('DEPARTMENT');
-      setNewScopeId(allDepts?.[0]?.id ?? '');
+    } else if (nextScope === 'DEPARTMENT') {
+      setNewScopeId(
+        nextRole === 'STUDENT' && newStudentDeptId
+          ? newStudentDeptId
+          : allDepts?.[0]?.id ?? ''
+      );
     } else {
-      setNewScopeType('DEPARTMENT');
-      setNewScopeId(allDepts?.[0]?.id ?? '');
+      setNewScopeId(allOfferings?.[0]?.id ?? '');
     }
   };
 
   const handleNewScopeTypeChange = (nextScope: ScopeType) => {
     setNewScopeType(nextScope);
     if (nextScope === 'INSTITUTE') setNewScopeId('');
-    else if (nextScope === 'DEPARTMENT') setNewScopeId(allDepts?.[0]?.id ?? '');
+    else if (nextScope === 'DEPARTMENT') {
+      setNewScopeId(
+        newRole === 'STUDENT' && newStudentDeptId
+          ? newStudentDeptId
+          : allDepts?.[0]?.id ?? ''
+      );
+    }
     else setNewScopeId(allOfferings?.[0]?.id ?? '');
   };
 
@@ -206,48 +254,73 @@ export function AdminUsersPage() {
     else setDelegScopeId(allOfferings?.[0]?.id ?? '');
   };
 
+  const filteredStudentProgrammes = (allProgrammes ?? []).filter(
+    (p) => !newStudentDeptId || p.departmentId === newStudentDeptId
+  );
+
   const createUser = useMutation({
-    mutationFn: async () =>
-      apiRequest('/users', {
+    mutationFn: async () => {
+      setCreateUserError('');
+      const payload: Record<string, unknown> = {
+        email: newEmail.trim(),
+        fullName: newName.trim(),
+        password: newPassword,
+        initialRole: {
+          roleCode: newRole,
+          scopeType: newScopeType,
+          scopeId: newScopeType === 'INSTITUTE' ? null : newScopeId || null,
+        },
+      };
+
+      if (newRole === 'STUDENT') {
+        if (!newRollNumber.trim() || !newStudentDeptId || !newProgrammeId) {
+          throw new Error('Roll number, department, and programme are required for a Student account.');
+        }
+        payload.studentProfile = {
+          rollNumber: newRollNumber.trim(),
+          departmentId: newStudentDeptId,
+          programmeId: newProgrammeId,
+          admissionYear: Number(newAdmissionYear),
+          currentSemester: Number(newCurrentSemester),
+          section: newSection.trim() || 'A',
+        };
+      } else if (newRole === 'FACULTY') {
+        if (!newEmployeeCode.trim() || !newDesignation.trim() || !newFacultyDeptId) {
+          throw new Error('Employee code, designation, and department are required for a Faculty account.');
+        }
+        payload.facultyProfile = {
+          employeeCode: newEmployeeCode.trim(),
+          designation: newDesignation.trim(),
+          departmentId: newFacultyDeptId,
+        };
+      } else if (
+        newRole === 'HOD' &&
+        newEmployeeCode.trim() &&
+        newDesignation.trim() &&
+        newFacultyDeptId
+      ) {
+        payload.facultyProfile = {
+          employeeCode: newEmployeeCode.trim(),
+          designation: newDesignation.trim(),
+          departmentId: newFacultyDeptId,
+        };
+      }
+
+      return apiRequest('/users', {
         method: 'POST',
-        body: JSON.stringify({
-          email: newEmail,
-          fullName: newName,
-          password: newPassword,
-          initialRole: {
-            roleCode: newRole,
-            scopeType: newScopeType,
-            scopeId: newScopeType === 'INSTITUTE' ? null : newScopeId || null,
-          },
-          ...(newRole === 'STUDENT' && newRollNumber.trim() && newStuDeptId && newStuProgId
-            ? {
-                studentProfile: {
-                  rollNumber: newRollNumber.trim(),
-                  departmentId: newStuDeptId,
-                  programmeId: newStuProgId,
-                  admissionYear: Number(newAdmissionYear),
-                  currentSemester: Number(newSemesterNum),
-                  section: newSection.trim() || 'A',
-                },
-              }
-            : {}),
-          ...((newRole === 'FACULTY' || newRole === 'HOD') && newEmpCode.trim() && newFacDeptId
-            ? {
-                facultyProfile: {
-                  employeeCode: newEmpCode.trim(),
-                  designation: newDesignation.trim() || 'Faculty',
-                  departmentId: newFacDeptId,
-                },
-              }
-            : {}),
-        }),
-      }),
+        body: JSON.stringify(payload),
+      });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin-users'] });
       setCreateUserOpen(false);
+      setCreateUserError('');
       toast('User account created', { variant: 'success' });
     },
-    onError,
+    onError: (err) => {
+      setCreateUserError(err instanceof Error ? err.message : 'Unable to create user account.');
+      onError(err);
+    },
   });
 
   const bulkCreateUsers = useMutation({
@@ -478,6 +551,20 @@ export function AdminUsersPage() {
         })}
       </div>
 
+      {lookupErrorQuery ? (
+        <QueryErrorState
+          title="Lookup data unavailable"
+          error={lookupErrorQuery.error}
+          onRetry={() => {
+            void Promise.all(lookupQueries.map((query) => query.refetch()));
+          }}
+        />
+      ) : lookupIsLoading ? (
+        <div role="status" className="rounded-md border border-border px-4 py-3 text-sm text-text-secondary">
+          Loading lookup data…
+        </div>
+      ) : null}
+
       {/* USERS TAB */}
       {tab === 'users' && (
         <Card>
@@ -486,6 +573,7 @@ export function AdminUsersPage() {
               <div className="relative w-full sm:w-72">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-text-muted" />
                 <Input
+                  aria-label="Search users"
                   value={search}
                   onChange={(e) => {
                     setSearch(e.target.value);
@@ -496,6 +584,33 @@ export function AdminUsersPage() {
                 />
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <SelectInput
+                  aria-label="Filter users by role"
+                  value={roleFilter}
+                  onChange={(event) => {
+                    setRoleFilter(event.target.value as RoleCode | '');
+                    setPage(1);
+                  }}
+                  className="w-full sm:w-48"
+                >
+                  <option value="">All roles</option>
+                  {USER_ROLE_FILTERS.map((role) => (
+                    <option key={role} value={role}>{formatRoleCode(role)}</option>
+                  ))}
+                </SelectInput>
+                <SelectInput
+                  aria-label="Filter users by active status"
+                  value={statusFilter}
+                  onChange={(event) => {
+                    setStatusFilter(event.target.value as UserStatusFilter);
+                    setPage(1);
+                  }}
+                  className="w-full sm:w-40"
+                >
+                  <option value="all">All statuses</option>
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                </SelectInput>
                 <Button
                   size="sm"
                   variant="outline"
@@ -508,20 +623,28 @@ export function AdminUsersPage() {
                 </Button>
                 <Button
                   size="sm"
+                  disabled={departmentsLookupQuery.isLoading || departmentsLookupQuery.isError}
                   onClick={() => {
+                    const defaultDeptId = allDepts?.[0]?.id ?? '';
+                    const firstProg = (allProgrammes ?? []).find(
+                      (programme) => programme.departmentId === defaultDeptId
+                    );
                     setNewEmail('');
                     setNewName('');
                     setNewPassword('');
                     setNewRole('FACULTY');
                     setNewScopeType('DEPARTMENT');
-                    const firstDeptId = allDepts?.[0]?.id ?? '';
-                    setNewScopeId(firstDeptId);
+                    setNewScopeId(defaultDeptId);
                     setNewRollNumber('');
-                    setNewStuDeptId(firstDeptId);
-                    setNewStuProgId(allProgrammes?.[0]?.id ?? '');
-                    setNewEmpCode('');
+                    setNewStudentDeptId(defaultDeptId);
+                    setNewProgrammeId(firstProg?.id ?? '');
+                    setNewAdmissionYear(String(new Date().getFullYear()));
+                    setNewCurrentSemester('1');
+                    setNewSection('A');
+                    setNewEmployeeCode('');
+                    setNewFacultyDeptId(defaultDeptId);
                     setNewDesignation('Assistant Professor');
-                    setNewFacDeptId(firstDeptId);
+                    setCreateUserError('');
                     setCreateUserOpen(true);
                   }}
                 >
@@ -534,10 +657,10 @@ export function AdminUsersPage() {
             {usersQuery.isLoading ? (
               <TableSkeleton rows={5} cols={4} />
             ) : usersQuery.isError ? (
-              <div className="p-6 flex items-center justify-between gap-3 text-sm">
-                <span className="text-[#BE123C]">Unable to load user accounts.</span>
-                <Button size="sm" variant="outline" onClick={() => usersQuery.refetch()}>Retry</Button>
-              </div>
+              <QueryErrorState
+                error={usersQuery.error}
+                onRetry={() => void usersQuery.refetch()}
+              />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
@@ -584,6 +707,13 @@ export function AdminUsersPage() {
                                 </button>
                               </span>
                             ))}
+                            {!usersQuery.data?.data.length && (
+                              <tr>
+                                <td colSpan={4} className="px-5 py-10 text-center text-sm text-text-muted">
+                                  No users match the selected filters.
+                                </td>
+                              </tr>
+                            )}
                           </div>
                         </td>
                         <td className="px-5 py-3">
@@ -686,10 +816,11 @@ export function AdminUsersPage() {
               <Button
                 size="sm"
                 onClick={() => {
-                  setDelegateeId(allUsersLookup?.[0]?.id ?? '');
+                  setDelegateeId(activeDelegatees[0]?.id ?? '');
                   setDelegScopeId(allDepts?.[0]?.id ?? '');
                   setDelegModalOpen(true);
                 }}
+                disabled={usersLookupQuery.isLoading || usersLookupQuery.isError || activeDelegatees.length === 0}
               >
                 <Plus className="h-3.5 w-3.5" />
                 Grant Delegation
@@ -700,10 +831,10 @@ export function AdminUsersPage() {
             {delegationsQuery.isLoading ? (
               <TableSkeleton rows={4} cols={5} />
             ) : delegationsQuery.isError ? (
-              <div className="p-6 flex items-center justify-between gap-3 text-sm">
-                <span className="text-[#BE123C]">Unable to load delegations.</span>
-                <Button size="sm" variant="outline" onClick={() => delegationsQuery.refetch()}>Retry</Button>
-              </div>
+              <QueryErrorState
+                error={delegationsQuery.error}
+                onRetry={() => void delegationsQuery.refetch()}
+              />
             ) : !delegationsQuery.data?.data.length ? (
               <div className="p-10 text-center text-sm text-text-muted">
                 No explicit authority delegations recorded.
@@ -800,10 +931,10 @@ export function AdminUsersPage() {
             {settingsQuery.isLoading ? (
               <TableSkeleton rows={4} cols={3} />
             ) : settingsQuery.isError ? (
-              <div className="p-6 flex items-center justify-between gap-3 text-sm">
-                <span className="text-[#BE123C]">Unable to load settings.</span>
-                <Button size="sm" variant="outline" onClick={() => settingsQuery.refetch()}>Retry</Button>
-              </div>
+              <QueryErrorState
+                error={settingsQuery.error}
+                onRetry={() => void settingsQuery.refetch()}
+              />
             ) : (
               settingsQuery.data?.map((setting) => {
                 const friendlyTitles: Record<string, { label: string; hint: string }> = {
@@ -905,13 +1036,27 @@ export function AdminUsersPage() {
             }}
             className="space-y-3.5"
           >
+            {createUserError && (
+              <div
+                role="alert"
+                className="rounded-md border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B] dark:border-[#7F1D1D] dark:bg-[#450A0A] dark:text-[#FCA5A5]"
+              >
+                {createUserError}
+              </div>
+            )}
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Full Name</label>
-              <Input required value={newName} onChange={(e) => setNewName(e.target.value)} />
+              <label htmlFor="new-user-name" className="text-xs font-semibold">Full Name</label>
+              <Input
+                id="new-user-name"
+                required
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+              />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Institutional Email</label>
+              <label htmlFor="new-user-email" className="text-xs font-semibold">Institutional Email</label>
               <Input
+                id="new-user-email"
                 type="email"
                 required
                 value={newEmail}
@@ -933,8 +1078,9 @@ export function AdminUsersPage() {
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Initial Role</label>
+                <label htmlFor="new-user-role" className="text-xs font-semibold">Initial Role</label>
                 <SelectInput
+                  id="new-user-role"
                   value={newRole}
                   onChange={(e) => handleNewRoleChange(e.target.value as RoleCode)}
                 >
@@ -946,21 +1092,32 @@ export function AdminUsersPage() {
                 </SelectInput>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Assignment Scope</label>
+                <label htmlFor="new-user-scope-type" className="text-xs font-semibold">Assignment Scope</label>
                 <SelectInput
+                  id="new-user-scope-type"
                   value={newScopeType}
                   onChange={(e) => handleNewScopeTypeChange(e.target.value as ScopeType)}
                 >
-                  <option value="INSTITUTE">Institute</option>
-                  <option value="DEPARTMENT">Department</option>
-                  <option value="COURSE_OFFERING">Course Instructor</option>
+                  {ALLOWED_UI_SCOPES[newRole].map((st) => (
+                    <option key={st} value={st}>
+                      {st === 'INSTITUTE'
+                        ? 'Institute'
+                        : st === 'DEPARTMENT'
+                          ? 'Department'
+                          : 'Course Instructor'}
+                    </option>
+                  ))}
                 </SelectInput>
               </div>
             </div>
             {newScopeType !== 'INSTITUTE' && (
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Target Scope</label>
-                <SelectInput value={newScopeId} onChange={(e) => setNewScopeId(e.target.value)}>
+                <label htmlFor="new-user-scope-id" className="text-xs font-semibold">Target Scope</label>
+                <SelectInput
+                  id="new-user-scope-id"
+                  value={newScopeId}
+                  onChange={(e) => setNewScopeId(e.target.value)}
+                >
                   {newScopeType === 'DEPARTMENT'
                     ? allDepts?.map((d) => (
                         <option key={d.id} value={d.id}>
@@ -972,59 +1129,159 @@ export function AdminUsersPage() {
                           {o.course.code} — {o.course.title} (Sec {o.section})
                         </option>
                       ))}
+                  {newScopeType === 'DEPARTMENT' && !allDepts?.length && !departmentsLookupQuery.isError && (
+                    <option value="">No departments available</option>
+                  )}
+                  {newScopeType === 'COURSE_OFFERING' && !allOfferings?.length && !offeringsLookupQuery.isError && (
+                    <option value="">No course offerings available</option>
+                  )}
                 </SelectInput>
               </div>
             )}
             {newRole === 'STUDENT' && (
-              <div className="rounded-md border border-border bg-canvas p-3 space-y-2.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                  Student Profile (Optional)
+              <div className="space-y-3 rounded-md border border-border bg-canvas-subtle/50 p-3">
+                <div className="text-xs font-semibold text-text-primary">Student Profile Details</div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label htmlFor="new-student-roll" className="text-xs font-semibold">Roll Number</label>
+                    <Input
+                      id="new-student-roll"
+                      required
+                      minLength={2}
+                      value={newRollNumber}
+                      onChange={(e) => setNewRollNumber(e.target.value)}
+                      placeholder="106124099"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="new-student-dept" className="text-xs font-semibold">Department</label>
+                    <SelectInput
+                      id="new-student-dept"
+                      required
+                      value={newStudentDeptId}
+                      onChange={(e) => {
+                        const deptId = e.target.value;
+                        setNewStudentDeptId(deptId);
+                        if (newScopeType === 'DEPARTMENT') setNewScopeId(deptId);
+                        const matching = (allProgrammes ?? []).find((p) => p.departmentId === deptId);
+                        setNewProgrammeId(matching?.id ?? '');
+                      }}
+                    >
+                      {allDepts?.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.code} — {d.name}
+                        </option>
+                      ))}
+                      {!allDepts?.length && !departmentsLookupQuery.isError && (
+                        <option value="">No departments available</option>
+                      )}
+                    </SelectInput>
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  <Input
-                    placeholder="Roll No (e.g., 106126001)"
-                    value={newRollNumber}
-                    onChange={(e) => setNewRollNumber(e.target.value)}
-                  />
-                  <SelectInput value={newStuDeptId} onChange={(e) => setNewStuDeptId(e.target.value)}>
-                    {allDepts?.map((d) => (
-                      <option key={d.id} value={d.id}>{d.code}</option>
-                    ))}
+                <div className="space-y-1">
+                  <label htmlFor="new-student-programme" className="text-xs font-semibold">Programme</label>
+                  <SelectInput
+                    id="new-student-programme"
+                    required
+                    value={newProgrammeId}
+                    onChange={(e) => setNewProgrammeId(e.target.value)}
+                  >
+                    {filteredStudentProgrammes.length === 0 ? (
+                      <option value="">No programmes in selected department</option>
+                    ) : (
+                      filteredStudentProgrammes.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.code} — {p.name}
+                        </option>
+                      ))
+                    )}
                   </SelectInput>
-                  <SelectInput value={newStuProgId} onChange={(e) => setNewStuProgId(e.target.value)}>
-                    {allProgrammes?.map((p) => (
-                      <option key={p.id} value={p.id}>{p.code}</option>
-                    ))}
-                  </SelectInput>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <Input type="number" title="Admission Year" value={newAdmissionYear} onChange={(e) => setNewAdmissionYear(e.target.value)} />
-                    <Input type="number" title="Semester" min={1} max={16} value={newSemesterNum} onChange={(e) => setNewSemesterNum(e.target.value)} />
-                    <Input title="Section" value={newSection} onChange={(e) => setNewSection(e.target.value)} />
+                </div>
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <label htmlFor="new-student-year" className="text-xs font-semibold">Admission Year</label>
+                    <Input
+                      id="new-student-year"
+                      type="number"
+                      required
+                      min={2000}
+                      max={2100}
+                      value={newAdmissionYear}
+                      onChange={(e) => setNewAdmissionYear(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="new-student-sem" className="text-xs font-semibold">Semester</label>
+                    <Input
+                      id="new-student-sem"
+                      type="number"
+                      required
+                      min={1}
+                      max={16}
+                      value={newCurrentSemester}
+                      onChange={(e) => setNewCurrentSemester(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="new-student-section" className="text-xs font-semibold">Section</label>
+                    <Input
+                      id="new-student-section"
+                      required
+                      maxLength={8}
+                      value={newSection}
+                      onChange={(e) => setNewSection(e.target.value)}
+                    />
                   </div>
                 </div>
               </div>
             )}
+
             {(newRole === 'FACULTY' || newRole === 'HOD') && (
-              <div className="rounded-md border border-border bg-canvas p-3 space-y-2.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                  Faculty Profile (Optional)
+              <div className="space-y-3 rounded-md border border-border bg-canvas-subtle/50 p-3">
+                <div className="text-xs font-semibold text-text-primary">
+                  Faculty Profile {newRole === 'HOD' ? '(Optional)' : 'Details'}
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label htmlFor="new-faculty-code" className="text-xs font-semibold">Employee Code</label>
+                    <Input
+                      id="new-faculty-code"
+                      required={newRole === 'FACULTY'}
+                      minLength={2}
+                      value={newEmployeeCode}
+                      onChange={(e) => setNewEmployeeCode(e.target.value)}
+                      placeholder="FAC-CSE-099"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="new-faculty-dept" className="text-xs font-semibold">Department</label>
+                    <SelectInput
+                      id="new-faculty-dept"
+                      required={newRole === 'FACULTY'}
+                      value={newFacultyDeptId}
+                      onChange={(e) => setNewFacultyDeptId(e.target.value)}
+                    >
+                      {allDepts?.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.code} — {d.name}
+                        </option>
+                      ))}
+                      {!allDepts?.length && !departmentsLookupQuery.isError && (
+                        <option value="">No departments available</option>
+                      )}
+                    </SelectInput>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="new-faculty-designation" className="text-xs font-semibold">Designation</label>
                   <Input
-                    placeholder="Employee Code"
-                    value={newEmpCode}
-                    onChange={(e) => setNewEmpCode(e.target.value)}
-                  />
-                  <Input
-                    placeholder="Designation"
+                    id="new-faculty-designation"
+                    required={newRole === 'FACULTY'}
+                    minLength={2}
                     value={newDesignation}
                     onChange={(e) => setNewDesignation(e.target.value)}
+                    placeholder="Assistant Professor"
                   />
-                  <SelectInput value={newFacDeptId} onChange={(e) => setNewFacDeptId(e.target.value)}>
-                    {allDepts?.map((d) => (
-                      <option key={d.id} value={d.id}>{d.code}</option>
-                    ))}
-                  </SelectInput>
                 </div>
               </div>
             )}
@@ -1032,7 +1289,22 @@ export function AdminUsersPage() {
               <Button type="button" variant="outline" onClick={() => setCreateUserOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={createUser.isPending}>
+              <Button
+                type="submit"
+                disabled={
+                  createUser.isPending ||
+                  departmentsLookupQuery.isLoading ||
+                  departmentsLookupQuery.isError ||
+                  (newRole === 'STUDENT' &&
+                    (programmesLookupQuery.isLoading ||
+                      programmesLookupQuery.isError ||
+                      !filteredStudentProgrammes.length)) ||
+                  (newScopeType === 'COURSE_OFFERING' &&
+                    (offeringsLookupQuery.isLoading ||
+                      offeringsLookupQuery.isError ||
+                      !allOfferings?.length))
+                }
+              >
                 {createUser.isPending ? 'Creating...' : 'Create User'}
               </Button>
             </div>
@@ -1177,10 +1449,20 @@ export function AdminUsersPage() {
           >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Role</label>
+                <label htmlFor="assign-role-code" className="text-xs font-semibold">Role</label>
                 <SelectInput
+                  id="assign-role-code"
                   value={roleCode}
-                  onChange={(e) => setRoleCode(e.target.value as RoleCode)}
+                  onChange={(e) => {
+                    const nextRole = e.target.value as RoleCode;
+                    const allowed = ALLOWED_UI_SCOPES[nextRole];
+                    const nextScope = allowed.includes(scopeType) ? scopeType : allowed[0];
+                    setRoleCode(nextRole);
+                    setScopeType(nextScope);
+                    if (nextScope === 'INSTITUTE') setScopeId('');
+                    else if (nextScope === 'DEPARTMENT') setScopeId(allDepts?.[0]?.id ?? '');
+                    else setScopeId(allOfferings?.[0]?.id ?? '');
+                  }}
                 >
                   <option value="STUDENT">Student</option>
                   <option value="FACULTY">Faculty</option>
@@ -1190,21 +1472,28 @@ export function AdminUsersPage() {
                 </SelectInput>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Assignment Scope</label>
+                <label htmlFor="assign-role-scope-type" className="text-xs font-semibold">Assignment Scope</label>
                 <SelectInput
+                  id="assign-role-scope-type"
                   value={scopeType}
                   onChange={(e) => handleAssignScopeTypeChange(e.target.value as ScopeType)}
                 >
-                  <option value="INSTITUTE">Institute</option>
-                  <option value="DEPARTMENT">Department</option>
-                  <option value="COURSE_OFFERING">Course Instructor</option>
+                  {ALLOWED_UI_SCOPES[roleCode].map((st) => (
+                    <option key={st} value={st}>
+                      {st === 'INSTITUTE'
+                        ? 'Institute'
+                        : st === 'DEPARTMENT'
+                          ? 'Department'
+                          : 'Course Instructor'}
+                    </option>
+                  ))}
                 </SelectInput>
               </div>
             </div>
             {scopeType !== 'INSTITUTE' && (
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Scope Target</label>
-                <SelectInput value={scopeId} onChange={(e) => setScopeId(e.target.value)}>
+                <label htmlFor="assign-role-scope-id" className="text-xs font-semibold">Scope Target</label>
+                <SelectInput id="assign-role-scope-id" value={scopeId} onChange={(e) => setScopeId(e.target.value)}>
                   {scopeType === 'DEPARTMENT'
                     ? allDepts?.map((d) => (
                         <option key={d.id} value={d.id}>
@@ -1216,6 +1505,12 @@ export function AdminUsersPage() {
                           {o.course.code} — {o.course.title} (Sec {o.section})
                         </option>
                       ))}
+                  {scopeType === 'DEPARTMENT' && !allDepts?.length && !departmentsLookupQuery.isError && (
+                    <option value="">No departments available</option>
+                  )}
+                  {scopeType === 'COURSE_OFFERING' && !allOfferings?.length && !offeringsLookupQuery.isError && (
+                    <option value="">No course offerings available</option>
+                  )}
                 </SelectInput>
               </div>
             )}
@@ -1248,32 +1543,40 @@ export function AdminUsersPage() {
             }}
             className="space-y-3.5"
           >
-            <label className="block space-y-1 text-xs font-semibold">
+            <label htmlFor="delegation-delegator" className="block space-y-1 text-xs font-semibold">
               Authorizing officer
-              <SelectInput value={delegatorId} onChange={e => setDelegatorId(e.target.value)} required>
+                <SelectInput id="delegation-delegator" value={delegatorId} onChange={e => setDelegatorId(e.target.value)} required>
                 <option value="">Select the officer granting authority</option>
-                {allUsersLookup?.filter(u => u.isActive).map(u =>
+                {activeDelegatees.map(u =>
                   <option key={u.id} value={u.id}>{u.fullName} ({u.email})</option>
                 )}
+                  {!usersLookupQuery.isLoading && !usersLookupQuery.isError && activeDelegatees.length === 0 && (
+                    <option value="">No active users available</option>
+                  )}
               </SelectInput>
             </label>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Delegatee</label>
+              <label htmlFor="delegation-delegatee" className="text-xs font-semibold">Delegatee</label>
               <SelectInput
+                id="delegation-delegatee"
                 value={delegateeId}
                 onChange={(e) => setDelegateeId(e.target.value)}
                 required
               >
-                {allUsersLookup?.map((u) => (
+                {activeDelegatees.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.fullName} ({u.email})
                   </option>
                 ))}
+                {!usersLookupQuery.isLoading && !usersLookupQuery.isError && activeDelegatees.length === 0 && (
+                  <option value="">No active users available</option>
+                )}
               </SelectInput>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Permission Code</label>
+              <label htmlFor="delegation-permission" className="text-xs font-semibold">Permission Code</label>
               <Input
+                id="delegation-permission"
                 required
                 value={delegPerm}
                 onChange={(e) => setDelegPerm(e.target.value)}
@@ -1282,8 +1585,9 @@ export function AdminUsersPage() {
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Assignment Scope</label>
+                <label htmlFor="delegation-scope-type" className="text-xs font-semibold">Assignment Scope</label>
                 <SelectInput
+                  id="delegation-scope-type"
                   value={delegScopeType}
                   onChange={(e) => handleDelegScopeTypeChange(e.target.value as ScopeType)}
                 >
@@ -1293,8 +1597,9 @@ export function AdminUsersPage() {
                 </SelectInput>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Valid Until (Optional)</label>
+                <label htmlFor="delegation-valid-until" className="text-xs font-semibold">Valid Until (Optional)</label>
                 <Input
+                  id="delegation-valid-until"
                   type="datetime-local"
                   value={delegUntil}
                   onChange={(e) => setDelegUntil(e.target.value)}
@@ -1303,8 +1608,9 @@ export function AdminUsersPage() {
             </div>
             {delegScopeType !== 'INSTITUTE' && (
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Target Scope</label>
+                <label htmlFor="delegation-scope-id" className="text-xs font-semibold">Target Scope</label>
                 <SelectInput
+                  id="delegation-scope-id"
                   value={delegScopeId}
                   onChange={(e) => setDelegScopeId(e.target.value)}
                 >
@@ -1319,12 +1625,19 @@ export function AdminUsersPage() {
                           {o.course.code} — {o.course.title} (Sec {o.section})
                         </option>
                       ))}
+                  {delegScopeType === 'DEPARTMENT' && !allDepts?.length && !departmentsLookupQuery.isError && (
+                    <option value="">No departments available</option>
+                  )}
+                  {delegScopeType === 'COURSE_OFFERING' && !allOfferings?.length && !offeringsLookupQuery.isError && (
+                    <option value="">No course offerings available</option>
+                  )}
                 </SelectInput>
               </div>
             )}
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Reason / Office Order Ref</label>
+              <label htmlFor="delegation-reason" className="text-xs font-semibold">Reason / Office Order Ref</label>
               <Input
+                id="delegation-reason"
                 value={delegReason}
                 onChange={(e) => setDelegReason(e.target.value)}
                 placeholder="Acting HoD during official leave"

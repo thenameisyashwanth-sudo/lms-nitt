@@ -12,7 +12,7 @@ import {
 import { Request, Response, Router } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { sendSuccess } from '../lib/response.js';
-import { authenticate } from '../middleware/auth.middleware.js';
+import { authenticate, getWorkspaceAuthContext } from '../middleware/auth.middleware.js';
 import { resolveCanonicalPermissionCode } from '../rbac/permissions.js';
 import { AuthContext } from '../types/express.d.js';
 
@@ -32,10 +32,9 @@ function getHodDepartmentIds(auth: AuthContext): Set<string> {
   return ids;
 }
 
-function hasInstituteHod(auth: AuthContext): boolean {
-  return auth.assignments.some(
-    (a) => a.roleCode === RoleCode.HOD && a.scopeType === ScopeType.INSTITUTE
-  );
+function hasInstituteHod(_auth: AuthContext): boolean {
+  // HOD is strictly department-scoped; institute-wide HOD elevation is disallowed.
+  return false;
 }
 
 async function getFacultyAssignedOfferingIds(auth: AuthContext): Promise<Set<string>> {
@@ -91,7 +90,7 @@ function getIstWeekdayNum(): { dayNum: number; isSunday: boolean } {
 
 router.get('/summary', authenticate, async (req: Request, res: Response, next) => {
   try {
-    const auth = req.auth!;
+    const auth = getWorkspaceAuthContext(req.auth!);
     const perms = auth.permissionSet;
 
     const isDean = auth.assignments.some(
@@ -102,16 +101,15 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
     );
     const instHod = hasInstituteHod(auth);
     const hodDepts = getHodDepartmentIds(auth);
-    const facultyProf = auth.user.facultyProfile;
-    const studentProf = auth.user.studentProfile;
+    const facultyProf = hasRole(auth, RoleCode.FACULTY) ? auth.user.facultyProfile : null;
+    const studentProf = hasRole(auth, RoleCode.STUDENT) ? auth.user.studentProfile : null;
 
     const isAcademicActor =
       isDean ||
       instHod ||
       hodDepts.size > 0 ||
       hasRole(auth, RoleCode.FACULTY) ||
-      hasRole(auth, RoleCode.STUDENT) ||
-      Boolean(studentProf);
+      hasRole(auth, RoleCode.STUDENT);
     const isAdminOnly = isAdmin && !isAcademicActor;
     const instituteWideAcademic = isDean || instHod;
 

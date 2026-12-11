@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input, SelectInput } from '@/components/ui/input';
+import { QueryErrorState } from '@/components/ui/query-error-state';
 import { PaginationBar, TableSkeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -74,18 +75,17 @@ const REQUEST_STATUS_BADGE: Record<
 };
 
 export function TimetablePage() {
-  const { activeAssignment, assignments, hasPermission } = useAuth();
+  const { activeAssignment, hasPermission } = useAuth();
   const { toast } = useToast();
   const qc = useQueryClient();
 
-  const activeRole = activeAssignment?.roleCode;
-  const isDean = activeRole ? activeRole === 'DEAN_ACADEMICS' : assignments.some((a) => a.roleCode === 'DEAN_ACADEMICS');
-  const isHod = activeRole ? activeRole === 'HOD' : assignments.some((a) => a.roleCode === 'HOD');
-  const isAdmin = activeRole ? activeRole === 'ADMIN' : assignments.some((a) => a.roleCode === 'ADMIN');
+  const isDean = activeAssignment?.roleCode === 'DEAN_ACADEMICS';
+  const isHod = activeAssignment?.roleCode === 'HOD';
+  const isAdmin = activeAssignment?.roleCode === 'ADMIN';
   const canSeeDrafts = isDean || isHod || isAdmin;
   const canRequestChange =
     hasPermission('timetable:request_change') &&
-    (activeRole ? activeRole !== 'ADMIN' : assignments.some((a) => a.roleCode !== 'ADMIN'));
+    activeAssignment?.roleCode !== 'ADMIN';
 
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
@@ -175,7 +175,11 @@ export function TimetablePage() {
   const shouldDefaultDepartment = isDean || isAdmin;
   const filterDeptId =
     selectedDeptId ??
-    (shouldDefaultDepartment ? metaQuery.data?.departments[0]?.id ?? '' : '');
+    (shouldDefaultDepartment
+      ? metaQuery.data?.departments[0]?.id ?? ''
+      : activeAssignment?.scopeType === 'DEPARTMENT'
+        ? activeAssignment.scopeId ?? ''
+        : '');
 
   const publishedQuery = useQuery({
     enabled: !!metaQuery.data,
@@ -501,6 +505,15 @@ export function TimetablePage() {
     );
   }, [draftDetail, meta]);
 
+  if (metaQuery.isError) {
+    return (
+      <QueryErrorState
+        error={metaQuery.error}
+        onRetry={() => void metaQuery.refetch()}
+      />
+    );
+  }
+
   return (
     <div className="module-layout space-y-6">
       {/* Official Print Letterhead (Visible when printing) */}
@@ -701,12 +714,10 @@ export function TimetablePage() {
               <TableSkeleton rows={6} cols={5} />
             </Card>
           ) : publishedQuery.isError ? (
-            <Card className="p-6 flex items-center justify-between gap-3">
-              <p className="text-sm text-[#BE123C]">Unable to load published timetable.</p>
-              <Button size="sm" variant="outline" onClick={() => publishedQuery.refetch()}>
-                Retry
-              </Button>
-            </Card>
+            <QueryErrorState
+              error={publishedQuery.error}
+              onRetry={() => void publishedQuery.refetch()}
+            />
           ) : !publishedQuery.data?.entries.length ? (
             <Card className="p-10 text-center">
               <CalendarDays className="mx-auto h-10 w-10 text-slate-400" />
@@ -770,10 +781,10 @@ export function TimetablePage() {
                 {draftsQuery.isLoading ? (
                   <TableSkeleton rows={4} cols={5} />
                 ) : draftsQuery.isError ? (
-                  <div className="p-6 flex items-center justify-between gap-3 text-sm">
-                    <span className="text-[#BE123C]">Unable to load timetable drafts.</span>
-                    <Button size="sm" variant="outline" onClick={() => draftsQuery.refetch()}>Retry</Button>
-                  </div>
+                  <QueryErrorState
+                    error={draftsQuery.error}
+                    onRetry={() => void draftsQuery.refetch()}
+                  />
                 ) : !draftsQuery.data?.data.length ? (
                   <div className="p-10 text-center text-sm text-text-muted">
                     No timetable drafts found for the current filters.
@@ -796,7 +807,17 @@ export function TimetablePage() {
                           return (
                             <tr
                               key={d.id}
+                              role="button"
+                              tabIndex={0}
+                              aria-label={`Open timetable draft ${d.title}`}
                               onClick={() => setSelectedDraftId(d.id)}
+                              onKeyDown={(event) => {
+                                if (event.target !== event.currentTarget) return;
+                                if (event.key === 'Enter' || event.key === ' ') {
+                                  event.preventDefault();
+                                  setSelectedDraftId(d.id);
+                                }
+                              }}
                               className="h-12 cursor-pointer hover:bg-canvas-subtle/60 transition-colors"
                             >
                               <td className="px-4 py-2.5">
@@ -974,10 +995,19 @@ export function TimetablePage() {
                 )}
               </div>
 
-              {draftDetailQuery.isLoading || !draftDetail ? (
+              {draftDetailQuery.isLoading ? (
                 <Card>
                   <TableSkeleton rows={5} cols={5} />
                 </Card>
+              ) : draftDetailQuery.isError ? (
+                <QueryErrorState
+                  error={draftDetailQuery.error}
+                  onRetry={() => void draftDetailQuery.refetch()}
+                />
+              ) : !draftDetail ? (
+                <div className="p-8 text-center text-sm text-text-muted">
+                  The selected timetable draft is unavailable.
+                </div>
               ) : (
                 <>
                   {/* Visual Approval Pipeline Stepper Card */}
@@ -1091,10 +1121,10 @@ export function TimetablePage() {
             {changeRequestsQuery.isLoading ? (
               <TableSkeleton rows={4} cols={5} />
             ) : changeRequestsQuery.isError ? (
-              <div className="p-6 flex items-center justify-between gap-3 text-sm">
-                <span className="text-[#BE123C]">Unable to load change requests.</span>
-                <Button size="sm" variant="outline" onClick={() => changeRequestsQuery.refetch()}>Retry</Button>
-              </div>
+              <QueryErrorState
+                error={changeRequestsQuery.error}
+                onRetry={() => void changeRequestsQuery.refetch()}
+              />
             ) : !changeRequestsQuery.data?.data.length ? (
               <div className="p-10 text-center text-sm text-text-muted">
                 No timetable change requests recorded yet.
@@ -1269,8 +1299,9 @@ export function TimetablePage() {
             className="space-y-4"
           >
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Title</label>
+              <label htmlFor="timetable-draft-title" className="text-xs font-semibold">Title</label>
               <Input
+                id="timetable-draft-title"
                 required
                 value={newDraftTitle}
                 onChange={(e) => setNewDraftTitle(e.target.value)}
@@ -1279,8 +1310,9 @@ export function TimetablePage() {
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Semester</label>
+                <label htmlFor="timetable-draft-semester" className="text-xs font-semibold">Semester</label>
                 <SelectInput
+                  id="timetable-draft-semester"
                   required
                   value={newDraftSemId}
                   onChange={(e) => setNewDraftSemId(e.target.value)}
@@ -1293,8 +1325,9 @@ export function TimetablePage() {
                 </SelectInput>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Department</label>
+                <label htmlFor="timetable-draft-department" className="text-xs font-semibold">Department</label>
                 <SelectInput
+                  id="timetable-draft-department"
                   required
                   value={newDraftDeptId}
                   onChange={(e) => setNewDraftDeptId(e.target.value)}
@@ -1337,8 +1370,9 @@ export function TimetablePage() {
             className="space-y-4"
           >
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Course Offering</label>
+              <label htmlFor="timetable-entry-offering" className="text-xs font-semibold">Course Offering</label>
               <SelectInput
+                id="timetable-entry-offering"
                 required
                 value={entOfferingId}
                 onChange={(e) => {
@@ -1361,8 +1395,9 @@ export function TimetablePage() {
 
             <div className="grid sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Instructor</label>
+                <label htmlFor="timetable-entry-instructor" className="text-xs font-semibold">Instructor</label>
                 <SelectInput
+                  id="timetable-entry-instructor"
                   required
                   value={entFacultyId}
                   onChange={(e) => setEntFacultyId(e.target.value)}
@@ -1375,8 +1410,9 @@ export function TimetablePage() {
                 </SelectInput>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Room / Hall</label>
+                <label htmlFor="timetable-entry-room" className="text-xs font-semibold">Room / Hall</label>
                 <SelectInput
+                  id="timetable-entry-room"
                   required
                   value={entRoomId}
                   onChange={(e) => setEntRoomId(e.target.value)}
@@ -1392,8 +1428,9 @@ export function TimetablePage() {
 
             <div className="grid sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Day</label>
+                <label htmlFor="timetable-entry-day" className="text-xs font-semibold">Day</label>
                 <SelectInput
+                  id="timetable-entry-day"
                   value={String(entDay)}
                   onChange={(e) => setEntDay(Number(e.target.value))}
                 >
@@ -1405,8 +1442,9 @@ export function TimetablePage() {
                 </SelectInput>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Standard Slot</label>
+                <label htmlFor="timetable-entry-slot" className="text-xs font-semibold">Standard Slot</label>
                 <SelectInput
+                  id="timetable-entry-slot"
                   value={entSlotKey}
                   onChange={(e) => {
                     const key = e.target.value;
@@ -1432,8 +1470,9 @@ export function TimetablePage() {
 
             <div className="grid grid-cols-3 gap-3">
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Start Time</label>
+                <label htmlFor="timetable-entry-start" className="text-xs font-semibold">Start Time</label>
                 <Input
+                  id="timetable-entry-start"
                   required
                   value={entStartTime}
                   onChange={(e) => setEntStartTime(e.target.value)}
@@ -1442,8 +1481,9 @@ export function TimetablePage() {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold">End Time</label>
+                <label htmlFor="timetable-entry-end" className="text-xs font-semibold">End Time</label>
                 <Input
+                  id="timetable-entry-end"
                   required
                   value={entEndTime}
                   onChange={(e) => setEntEndTime(e.target.value)}
@@ -1452,8 +1492,9 @@ export function TimetablePage() {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Slot Label</label>
+                <label htmlFor="timetable-entry-label" className="text-xs font-semibold">Slot Label</label>
                 <Input
+                  id="timetable-entry-label"
                   value={entSlotLabel}
                   onChange={(e) => setEntSlotLabel(e.target.value)}
                   placeholder="Slot A"
@@ -1522,7 +1563,7 @@ export function TimetablePage() {
               workflowModal?.type === 'withdraw' ||
               workflowModal?.type === 'approve') && (
               <div className="space-y-1">
-                <label className="text-xs font-semibold">
+                <label htmlFor="timetable-workflow-note" className="text-xs font-semibold">
                   {workflowModal.type === 'reject'
                     ? 'Revision Reason (Required)'
                     : workflowModal.type === 'withdraw'
@@ -1530,6 +1571,7 @@ export function TimetablePage() {
                     : 'Approval Note (Optional)'}
                 </label>
                 <textarea
+                  id="timetable-workflow-note"
                   rows={3}
                   required={workflowModal.type === 'reject' || workflowModal.type === 'withdraw'}
                   value={workflowNote}
@@ -1580,8 +1622,9 @@ export function TimetablePage() {
             className="space-y-4"
           >
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Published Timetable</label>
+              <label htmlFor="timetable-change-draft" className="text-xs font-semibold">Published Timetable</label>
               <SelectInput
+                id="timetable-change-draft"
                 required
                 value={reqDraftId}
                 onChange={(e) => setReqDraftId(e.target.value)}
@@ -1594,8 +1637,9 @@ export function TimetablePage() {
               </SelectInput>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Reason for Change</label>
+              <label htmlFor="timetable-change-reason" className="text-xs font-semibold">Reason for Change</label>
               <textarea
+                id="timetable-change-reason"
                 rows={3}
                 required
                 value={reqReason}
@@ -1605,10 +1649,11 @@ export function TimetablePage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">
+              <label htmlFor="timetable-change-details" className="text-xs font-semibold">
                 Proposed Adjustment <span className="font-normal text-text-muted">(Optional)</span>
               </label>
               <Input
+                id="timetable-change-details"
                 value={reqDetails}
                 onChange={(e) => setReqDetails(e.target.value)}
                 placeholder="e.g., Shift Friday 14:20 slot to Wednesday 11:20"
@@ -1648,8 +1693,9 @@ export function TimetablePage() {
               <div className="text-text-secondary">{reviewReqModal?.reason}</div>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Decision</label>
+              <label htmlFor="timetable-change-decision" className="text-xs font-semibold">Decision</label>
               <SelectInput
+                id="timetable-change-decision"
                 value={reviewReqStatus}
                 onChange={(e) => setReviewReqStatus(e.target.value as ChangeRequestStatus)}
               >
@@ -1659,8 +1705,9 @@ export function TimetablePage() {
               </SelectInput>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Review Note</label>
+              <label htmlFor="timetable-change-review-note" className="text-xs font-semibold">Review Note</label>
               <textarea
+                id="timetable-change-review-note"
                 rows={2}
                 value={reviewReqNote}
                 onChange={(e) => setReviewReqNote(e.target.value)}

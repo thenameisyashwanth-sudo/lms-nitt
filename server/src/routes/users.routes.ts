@@ -7,6 +7,7 @@ import { buildPaginationMeta, parsePagination, sendSuccess } from '../lib/respon
 import { authenticate, authorize, authorizeAny } from '../middleware/auth.middleware.js';
 import { AppError } from '../middleware/error.middleware.js';
 import { auditLog } from '../services/audit.service.js';
+import { validateRoleScopeTarget } from '../services/roleScope.js';
 
 const router = Router();
 
@@ -79,6 +80,80 @@ const revokeRoleSchema = z.object({
   scopeType: z.nativeEnum(ScopeType).optional(),
   scopeId: z.string().uuid().nullable().optional(),
 });
+
+type RoleProfileData = {
+  studentProfile?: { departmentId: string; programmeId: string } | null;
+  facultyProfile?: { departmentId: string } | null;
+};
+
+async function lockProgrammeRow(
+  db: Prisma.TransactionClient | typeof prisma,
+  programmeId: string
+): Promise<{ id: string; departmentId: string } | null> {
+  const rows = await db.$queryRaw<Array<{ id: string; departmentId: string }>>`
+    SELECT "id", "department_id" AS "departmentId"
+    FROM "programmes"
+    WHERE "id" = ${programmeId}
+    FOR UPDATE
+  `;
+  return rows[0] ?? null;
+}
+
+async function validateRoleProfileScope(
+  db: Prisma.TransactionClient | typeof prisma,
+  roleCode: RoleCode,
+  scopeType: ScopeType,
+  scopeId: string | null,
+  profiles: RoleProfileData
+): Promise<void> {
+  if (roleCode === RoleCode.STUDENT) {
+    const profile = profiles.studentProfile;
+    if (!profile) {
+      throw new AppError(
+        400,
+        'STUDENT_PROFILE_REQUIRED',
+        'Student profile details are required when assigning the STUDENT role.'
+      );
+    }
+
+    const programme = await lockProgrammeRow(db, profile.programmeId);
+    if (!programme) {
+      throw new AppError(404, 'PROGRAMME_NOT_FOUND', 'Student programme does not exist.');
+    }
+    if (programme.departmentId !== profile.departmentId) {
+      throw new AppError(
+        400,
+        'PROGRAMME_DEPARTMENT_MISMATCH',
+        'Student programme does not belong to the profile department.'
+      );
+    }
+    if (scopeType !== ScopeType.DEPARTMENT || scopeId !== profile.departmentId) {
+      throw new AppError(
+        400,
+        'ROLE_SCOPE_PROFILE_MISMATCH',
+        'Student role department must match the student profile department.'
+      );
+    }
+  }
+
+  if (roleCode === RoleCode.FACULTY) {
+    const profile = profiles.facultyProfile;
+    if (!profile) {
+      throw new AppError(
+        400,
+        'FACULTY_PROFILE_REQUIRED',
+        'Faculty profile details are required when assigning the FACULTY role.'
+      );
+    }
+    if (scopeType === ScopeType.DEPARTMENT && scopeId !== profile.departmentId) {
+      throw new AppError(
+        400,
+        'ROLE_SCOPE_PROFILE_MISMATCH',
+        'Faculty department role scope must match the faculty profile department.'
+      );
+    }
+  }
+}
 
 const userSelectSafe = {
   id: true,
@@ -188,64 +263,6 @@ router.get(
   }
 );
 
-const VALID_SCOPES_BY_ROLE: Record<RoleCode, ScopeType[]> = {
-  ADMIN: [ScopeType.INSTITUTE],
-  DEAN_ACADEMICS: [ScopeType.INSTITUTE],
-  HOD: [ScopeType.DEPARTMENT, ScopeType.INSTITUTE],
-  FACULTY: [
-    ScopeType.INSTITUTE,
-    ScopeType.DEPARTMENT,
-    ScopeType.COURSE_OFFERING,
-    ScopeType.PHD_COMMITTEE,
-    ScopeType.PROJECT_PANEL,
-  ],
-  STUDENT: [ScopeType.DEPARTMENT],
-};
-
-async function validateRoleScope(
-  tx: Prisma.TransactionClient,
-  roleCode: RoleCode,
-  scopeType: ScopeType,
-  rawScopeId?: string | null
-): Promise<string | null> {
-  const allowedScopes = VALID_SCOPES_BY_ROLE[roleCode];
-  if (!allowedScopes.includes(scopeType)) {
-    throw new AppError(
-      400,
-      'INVALID_ROLE_SCOPE',
-      `Role '${roleCode}' cannot be assigned with scope '${scopeType}'.`
-    );
-  }
-
-  if (scopeType === ScopeType.INSTITUTE) {
-    return null;
-  }
-
-  if (!rawScopeId) {
-    throw new AppError(
-      400,
-      'SCOPE_ID_REQUIRED',
-      `scopeId is required for scopeType '${scopeType}'.`
-    );
-  }
-
-  if (scopeType === ScopeType.DEPARTMENT) {
-    const dept = await tx.department.findUnique({ where: { id: rawScopeId }, select: { id: true } });
-    if (!dept) throw new AppError(404, 'SCOPE_NOT_FOUND', 'Target department does not exist.');
-  } else if (scopeType === ScopeType.COURSE_OFFERING) {
-    const off = await tx.courseOffering.findUnique({ where: { id: rawScopeId }, select: { id: true } });
-    if (!off) throw new AppError(404, 'SCOPE_NOT_FOUND', 'Target course offering does not exist.');
-  } else if (scopeType === ScopeType.PHD_COMMITTEE) {
-    const phd = await tx.studentProfile.findUnique({ where: { id: rawScopeId }, select: { id: true } });
-    if (!phd) throw new AppError(404, 'SCOPE_NOT_FOUND', 'Target Ph.D. scholar does not exist.');
-  } else if (scopeType === ScopeType.PROJECT_PANEL) {
-    const proj = await tx.project.findUnique({ where: { id: rawScopeId }, select: { id: true } });
-    if (!proj) throw new AppError(404, 'SCOPE_NOT_FOUND', 'Target project does not exist.');
-  }
-
-  return rawScopeId;
-}
-
 router.post(
   '/',
   authenticate,
@@ -256,8 +273,54 @@ router.post(
       const passwordHash = await bcrypt.hash(input.password, 12);
 
       const created = await prisma.$transaction(async (tx) => {
-        let initialRoleRecord = null;
-        let resolvedInitialScopeId: string | null = null;
+        if (input.initialRole?.roleCode === RoleCode.STUDENT && !input.studentProfile) {
+          throw new AppError(
+            400,
+            'STUDENT_PROFILE_REQUIRED',
+            'Student profile details are required when creating a STUDENT account.'
+          );
+        }
+        if (input.initialRole?.roleCode === RoleCode.FACULTY && !input.facultyProfile) {
+          throw new AppError(
+            400,
+            'FACULTY_PROFILE_REQUIRED',
+            'Faculty profile details are required when creating a FACULTY account.'
+          );
+        }
+
+        if (input.studentProfile) {
+          const programme = await lockProgrammeRow(tx, input.studentProfile.programmeId);
+          const dept = await tx.department.findUnique({
+            where: { id: input.studentProfile.departmentId },
+            select: { id: true },
+          });
+          if (!dept) {
+            throw new AppError(404, 'DEPARTMENT_NOT_FOUND', 'Student department does not exist.');
+          }
+          if (!programme) {
+            throw new AppError(404, 'PROGRAMME_NOT_FOUND', 'Selected programme does not exist.');
+          }
+          if (programme.departmentId !== input.studentProfile.departmentId) {
+            throw new AppError(
+              400,
+              'PROGRAMME_DEPARTMENT_MISMATCH',
+              'Selected programme does not belong to the selected department.'
+            );
+          }
+        }
+
+        if (input.facultyProfile) {
+          const dept = await tx.department.findUnique({
+            where: { id: input.facultyProfile.departmentId },
+            select: { id: true },
+          });
+          if (!dept) {
+            throw new AppError(404, 'DEPARTMENT_NOT_FOUND', 'Faculty department does not exist.');
+          }
+        }
+
+        let initialRoleRecord: { id: string } | null = null;
+        let normalizedInitialScopeId: string | null = null;
         if (input.initialRole) {
           initialRoleRecord = await tx.role.findUnique({
             where: { code: input.initialRole.roleCode },
@@ -265,11 +328,21 @@ router.post(
           if (!initialRoleRecord) {
             throw new AppError(404, 'ROLE_NOT_FOUND', 'Specified role does not exist.');
           }
-          resolvedInitialScopeId = await validateRoleScope(
+          normalizedInitialScopeId = await validateRoleScopeTarget(
+            input.initialRole.roleCode,
+            input.initialRole.scopeType,
+            input.initialRole.scopeId,
+            tx
+          );
+          await validateRoleProfileScope(
             tx,
             input.initialRole.roleCode,
             input.initialRole.scopeType,
-            input.initialRole.scopeId
+            normalizedInitialScopeId,
+            {
+              studentProfile: input.studentProfile,
+              facultyProfile: input.facultyProfile,
+            }
           );
         }
 
@@ -292,7 +365,7 @@ router.post(
                     create: {
                       roleId: initialRoleRecord.id,
                       scopeType: input.initialRole.scopeType,
-                      scopeId: resolvedInitialScopeId,
+                      scopeId: normalizedInitialScopeId,
                     },
                   },
                 }
@@ -457,11 +530,21 @@ router.post(
             if (!roleId) {
               throw new AppError(404, 'ROLE_NOT_FOUND', `Role '${item.initialRole.roleCode}' does not exist.`);
             }
-            const resolvedScopeId = await validateRoleScope(
+            const resolvedScopeId = await validateRoleScopeTarget(
+              item.initialRole.roleCode,
+              item.initialRole.scopeType,
+              item.initialRole.scopeId,
+              tx
+            );
+            await validateRoleProfileScope(
               tx,
               item.initialRole.roleCode,
               item.initialRole.scopeType,
-              item.initialRole.scopeId
+              resolvedScopeId,
+              {
+                studentProfile: item.studentProfile,
+                facultyProfile: item.facultyProfile,
+              }
             );
             roleAssignmentData = {
               roleId,
@@ -570,7 +653,10 @@ router.post(
       const input = assignRoleSchema.parse(req.body);
 
       const [targetUser, role] = await Promise.all([
-        prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true } }),
+        prisma.user.findUnique({
+          where: { id: userId },
+          select: { id: true, email: true },
+        }),
         prisma.role.findUnique({ where: { code: input.roleCode } }),
       ]);
       if (!targetUser) {
@@ -581,7 +667,29 @@ router.post(
       }
 
       const assignment = await prisma.$transaction(async (tx) => {
-        const scopeId = await validateRoleScope(tx, input.roleCode, input.scopeType, input.scopeId);
+        const scopeId = await validateRoleScopeTarget(
+          input.roleCode,
+          input.scopeType,
+          input.scopeId,
+          tx
+        );
+        const profileTarget = await tx.user.findUnique({
+          where: { id: userId },
+          select: {
+            studentProfile: { select: { departmentId: true, programmeId: true } },
+            facultyProfile: { select: { departmentId: true } },
+          },
+        });
+        if (!profileTarget) {
+          throw new AppError(404, 'USER_NOT_FOUND', 'Target user not found.');
+        }
+        await validateRoleProfileScope(
+          tx,
+          input.roleCode,
+          input.scopeType,
+          scopeId,
+          profileTarget
+        );
         const existing = await tx.userRoleAssignment.findFirst({
           where: {
             userId,

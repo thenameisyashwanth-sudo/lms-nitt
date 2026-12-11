@@ -73,6 +73,22 @@ docker compose exec -e BOOTSTRAP_ADMIN_EMAIL -e BOOTSTRAP_ADMIN_PASSWORD server 
 
 Export the administrator email and a unique initial password of at least 16 characters in the operator shell before bootstrap. Unset the password afterwards. Repeating bootstrap preserves the existing password and settings. Demo seeding is restricted to development and testing.
 
+### Open mark-correction uniqueness migration
+
+Both `20261210000100_security_and_constraints` and `20261210120000_open_mark_correction_unique` add equivalent partial unique indexes that allow at most one correction request per student mark while a request is `REQUESTED` or `HOD_REVIEWED`. Run this read-only preflight before applying either migration, because existing duplicates prevent unique-index creation:
+
+```sql
+SELECT student_mark_id, count(*) AS open_request_count
+FROM mark_correction_requests
+WHERE status IN ('REQUESTED', 'HOD_REVIEWED')
+GROUP BY student_mark_id
+HAVING count(*) > 1;
+```
+
+If rows are returned, do not delete, merge, or close them with ad-hoc SQL. Have the authorized academic reviewers identify the valid request and use the application's correction-review workflow to formally decide the others, preserving reviewer identity, notes, notifications, and audit history. Re-run the query and proceed only when it returns no rows. Neither migration silently remediates duplicates.
+
+Migration `20261210130000_cleanup_duplicate_mark_correction_index` drops only the redundant `mark_correction_requests_open_unique_idx`; the canonical `mark_correction_requests_single_pending_idx` remains. It changes no records. To remove the correction-request uniqueness guarantee during an approved rollback, first roll back application behavior, then drop the canonical index `mark_correction_requests_single_pending_idx`. This permits new duplicates and does not reverse correction decisions made during preflight.
+
 ---
 
 ## 4. Nginx Reverse Proxy with HTTPS / TLS

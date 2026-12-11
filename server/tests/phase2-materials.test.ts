@@ -370,6 +370,25 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
     expect(blockedArchiveRes.status).toBe(403);
   });
 
+  it('denies binary downloads to an Admin who also has an assigned Faculty role', async () => {
+    const assignmentRes = await request(app)
+      .post(`/api/v1/users/${facultyCse.userId}/roles`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ roleCode: 'ADMIN', scopeType: 'INSTITUTE' });
+    expect(assignmentRes.status).toBe(201);
+    const assignmentId = assignmentRes.body.data.id as string;
+
+    try {
+      const dualRoleDownload = await request(app)
+        .get(`/api/v1/materials/${seededPublishedCs301Id}/versions/${seededPublishedCs301VersionId}/download`)
+        .set('Authorization', `Bearer ${facultyCse.token}`);
+      expect(dualRoleDownload.status).toBe(403);
+      expect(dualRoleDownload.body.error.code).toBe('FORBIDDEN');
+    } finally {
+      await prisma.userRoleAssignment.delete({ where: { id: assignmentId } });
+    }
+  });
+
   it('5. Uploading a new version increments versionNumber (1 -> 2), records checksumSha256, writes audit_logs, and download writes material_access_logs', async () => {
     const v1Content = Buffer.from('Version 1 lecture notes', 'utf8');
     const v2Content = Buffer.from('Version 2 updated lecture notes with diagrams', 'utf8');
@@ -404,6 +423,11 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
     expect(v2Res.body.data.checksumSha256).toBe(expectedV2Sha);
     const v2Id = v2Res.body.data.id as string;
 
+    const facultyDlRes = await request(app)
+      .get(`/api/v1/materials/${materialId}/versions/${v2Id}/download`)
+      .set('Authorization', `Bearer ${facultyCse.token}`);
+    expect(facultyDlRes.status).toBe(200);
+
     // Verify audit_logs entry for version upload
     const auditEntry = await prisma.auditLog.findFirst({
       where: {
@@ -431,5 +455,281 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
       orderBy: { accessedAt: 'desc' },
     });
     expect(accessLog).not.toBeNull();
+  });
+
+  it('7. C2: Upload authorization is independent of multipart field ordering', async () => {
+    // 1. File attached BEFORE courseOfferingId (no query param)
+    const fileFirstRes = await request(app)
+      .post('/api/v1/materials')
+      .set('Authorization', `Bearer ${facultyCse.token}`)
+      .attach('file', Buffer.from('file-first content', 'utf8'), {
+        filename: 'file_first.txt',
+        contentType: 'text/plain',
+      })
+      .field('courseOfferingId', cs302OfferingId)
+      .field('title', 'File First Upload')
+      .field('category', 'LECTURE_NOTES');
+    expect(fileFirstRes.status).toBe(201);
+    createdMaterialIds.push(fileFirstRes.body.data.id as string);
+
+    // 2. courseOfferingId BEFORE file
+    const fieldFirstRes = await request(app)
+      .post('/api/v1/materials')
+      .set('Authorization', `Bearer ${facultyCse.token}`)
+      .field('courseOfferingId', cs302OfferingId)
+      .field('title', 'Field First Upload')
+      .field('category', 'LECTURE_NOTES')
+      .attach('file', Buffer.from('field-first content', 'utf8'), {
+        filename: 'field_first.txt',
+        contentType: 'text/plain',
+      });
+    expect(fieldFirstRes.status).toBe(201);
+    createdMaterialIds.push(fieldFirstRes.body.data.id as string);
+
+    // 3. Query param + file first
+    const queryParamRes = await request(app)
+      .post(`/api/v1/materials?courseOfferingId=${encodeURIComponent(cs302OfferingId)}`)
+      .set('Authorization', `Bearer ${facultyCse.token}`)
+      .attach('file', Buffer.from('query-param content', 'utf8'), {
+        filename: 'query_param.txt',
+        contentType: 'text/plain',
+      })
+      .field('title', 'Query Param Upload');
+    expect(queryParamRes.status).toBe(201);
+    createdMaterialIds.push(queryParamRes.body.data.id as string);
+
+    // 4. Unauthorized offering with file first -> 403 (caller has material:upload and another offering)
+    const unauthFileFirstRes = await request(app)
+      .post('/api/v1/materials')
+      .set('Authorization', `Bearer ${hodCse.token}`)
+      .attach('file', Buffer.from('unauth file-first', 'utf8'), {
+        filename: 'unauth_first.txt',
+        contentType: 'text/plain',
+      })
+      .field('courseOfferingId', cs302OfferingId)
+      .field('title', 'Unauthorized File First');
+    expect(unauthFileFirstRes.status).toBe(403);
+
+    // 4b. Pure FACULTY assigned to cs302 uploading file-first to unassigned ec301 -> 403
+    const facultyOtherOfferingRes = await request(app)
+      .post('/api/v1/materials')
+      .set('Authorization', `Bearer ${facultyCse.token}`)
+      .attach('file', Buffer.from('unauth faculty offering', 'utf8'), {
+        filename: 'unauth_ec301.txt',
+        contentType: 'text/plain',
+      })
+      .field('courseOfferingId', ec301OfferingId)
+      .field('title', 'Unauthorized EC301 File First');
+    expect(facultyOtherOfferingRes.status).toBe(403);
+
+    // 5. Missing courseOfferingId -> 400
+    const missingOfferingRes = await request(app)
+      .post('/api/v1/materials')
+      .set('Authorization', `Bearer ${facultyCse.token}`)
+      .attach('file', Buffer.from('missing offering', 'utf8'), {
+        filename: 'missing_offering.txt',
+        contentType: 'text/plain',
+      })
+      .field('title', 'Missing Offering');
+    expect(missingOfferingRes.status).toBe(400);
+
+    // 6. Query param and body mismatch -> 400
+    const mismatchRes = await request(app)
+      .post(`/api/v1/materials?courseOfferingId=${encodeURIComponent(cs302OfferingId)}`)
+      .set('Authorization', `Bearer ${facultyCse.token}`)
+      .field('courseOfferingId', cs301OfferingId)
+      .field('title', 'Mismatched Offering')
+      .attach('file', Buffer.from('mismatch', 'utf8'), {
+        filename: 'mismatch.txt',
+        contentType: 'text/plain',
+      });
+    expect(mismatchRes.status).toBe(400);
+  });
+
+  it('8. H1: A view_published-only delegation can download published material within its exact scope', async () => {
+    const deanUser = await prisma.user.findUniqueOrThrow({ where: { email: 'dean.acad@nitt.edu' } });
+    const cryptoMod = await import('crypto');
+    const ec301PubFile = Buffer.from('EC301 delegated published content', 'utf8');
+    const ec301PubKey = `test-ec301-pub-${Date.now()}.txt`;
+    const fs = await import('fs');
+    ensureMaterialsStorageDir();
+    fs.writeFileSync(resolveStoredMaterialPath(ec301PubKey), ec301PubFile);
+    createdStorageKeys.push(ec301PubKey);
+
+    const ec301Pub = await prisma.learningMaterial.create({
+      data: {
+        courseOfferingId: ec301OfferingId,
+        title: 'EC301 Delegated Published',
+        category: 'LECTURE_NOTES',
+        status: 'PUBLISHED',
+        publishedAt: new Date(),
+        createdById: deanUser.id,
+        versions: {
+          create: {
+            versionNumber: 1,
+            fileName: 'ec301_pub.txt',
+            mimeType: 'text/plain',
+            fileSizeBytes: ec301PubFile.length,
+            storageKey: ec301PubKey,
+            checksumSha256: cryptoMod.createHash('sha256').update(ec301PubFile).digest('hex'),
+            uploadedById: deanUser.id,
+          },
+        },
+      },
+      include: { versions: true },
+    });
+    createdMaterialIds.push(ec301Pub.id);
+
+    const ec301Draft = await prisma.learningMaterial.create({
+      data: {
+        courseOfferingId: ec301OfferingId,
+        title: 'EC301 Delegated Visibility Draft',
+        category: 'LECTURE_NOTES',
+        status: 'DRAFT',
+        createdById: deanUser.id,
+        versions: {
+          create: {
+            versionNumber: 1,
+            fileName: 'ec301_draft.txt',
+            mimeType: 'text/plain',
+            fileSizeBytes: 12,
+            storageKey: 'nonexistent-draft-key.txt',
+            checksumSha256: '0'.repeat(64),
+            uploadedById: deanUser.id,
+          },
+        },
+      },
+      include: { versions: true },
+    });
+    createdMaterialIds.push(ec301Draft.id);
+
+    const viewDeleg = await prisma.delegation.create({
+      data: {
+        delegatorId: deanUser.id,
+        delegateeId: hodCse.userId,
+        permissionCode: 'material:view_published',
+        scopeType: 'COURSE_OFFERING',
+        scopeId: ec301OfferingId,
+        reason: 'H1 offering-level view_published delegation',
+      },
+    });
+    createdDelegationIds.push(viewDeleg.id);
+
+    const hodCtx = await request(app)
+      .get('/api/v1/materials/contexts')
+      .set('Authorization', `Bearer ${hodCse.token}`);
+    expect(hodCtx.status).toBe(200);
+    expect(
+      (hodCtx.body.data.offerings as Array<{ id: string }>).some((o) => o.id === ec301OfferingId)
+    ).toBe(true);
+
+    const hodList = await request(app)
+      .get(`/api/v1/materials?courseOfferingId=${ec301OfferingId}&page=1&limit=50`)
+      .set('Authorization', `Bearer ${hodCse.token}`);
+    expect(hodList.status).toBe(200);
+    const listedIds = (hodList.body.data as Array<{ id: string }>).map((m) => m.id);
+    expect(listedIds).toContain(ec301Pub.id);
+    expect(listedIds).not.toContain(ec301Draft.id);
+
+    const ec301Detail = await request(app)
+      .get(`/api/v1/materials/${ec301Pub.id}`)
+      .set('Authorization', `Bearer ${hodCse.token}`);
+    expect(ec301Detail.status).toBe(200);
+    const pubVerId = ec301Detail.body.data.versions[0].id as string;
+
+    const ec301Dl = await request(app)
+      .get(`/api/v1/materials/${ec301Pub.id}/versions/${pubVerId}/download`)
+      .set('Authorization', `Bearer ${hodCse.token}`);
+    expect(ec301Dl.status).toBe(200);
+
+    const draftDetail = await request(app)
+      .get(`/api/v1/materials/${ec301Draft.id}`)
+      .set('Authorization', `Bearer ${hodCse.token}`);
+    expect(draftDetail.status).toBe(403);
+
+    // Department-scoped edit/publish/delete delegation for ECE to facultyCse
+    const ec301Offering = await prisma.courseOffering.findUniqueOrThrow({
+      where: { id: ec301OfferingId },
+      include: { course: true },
+    });
+    const eceDeptId = ec301Offering.course.departmentId;
+    const eceMat = await prisma.learningMaterial.create({
+      data: {
+        courseOfferingId: ec301OfferingId,
+        title: 'EC301 Delegated Dept Material',
+        category: 'LECTURE_NOTES',
+        status: 'DRAFT',
+        createdById: deanUser.id,
+      },
+    });
+    createdMaterialIds.push(eceMat.id);
+
+    const eceDelegs = await Promise.all([
+      prisma.delegation.create({
+        data: {
+          delegatorId: deanUser.id,
+          delegateeId: facultyCse.userId,
+          permissionCode: 'material:edit',
+          scopeType: 'DEPARTMENT',
+          scopeId: eceDeptId,
+        },
+      }),
+      prisma.delegation.create({
+        data: {
+          delegatorId: deanUser.id,
+          delegateeId: facultyCse.userId,
+          permissionCode: 'material:publish',
+          scopeType: 'DEPARTMENT',
+          scopeId: eceDeptId,
+        },
+      }),
+      prisma.delegation.create({
+        data: {
+          delegatorId: deanUser.id,
+          delegateeId: facultyCse.userId,
+          permissionCode: 'material:delete',
+          scopeType: 'DEPARTMENT',
+          scopeId: eceDeptId,
+        },
+      }),
+    ]);
+    createdDelegationIds.push(...eceDelegs.map((d) => d.id));
+
+    const facCtx = await request(app)
+      .get('/api/v1/materials/contexts')
+      .set('Authorization', `Bearer ${facultyCse.token}`);
+    expect(facCtx.status).toBe(200);
+    expect(
+      (facCtx.body.data.offerings as Array<{ id: string }>).some((o) => o.id === ec301OfferingId)
+    ).toBe(true);
+
+    const delegatedAuthoringDownload = await request(app)
+      .get(`/api/v1/materials/${ec301Pub.id}/versions/${ec301Pub.versions[0].id}/download`)
+      .set('Authorization', `Bearer ${facultyCse.token}`);
+    expect(delegatedAuthoringDownload.status).toBe(200);
+
+    const facEdit = await request(app)
+      .patch(`/api/v1/materials/${eceMat.id}`)
+      .set('Authorization', `Bearer ${facultyCse.token}`)
+      .send({ title: 'EC301 Delegated Dept Material Updated' });
+    expect(facEdit.status).toBe(200);
+
+    const facPub = await request(app)
+      .patch(`/api/v1/materials/${eceMat.id}/publish`)
+      .set('Authorization', `Bearer ${facultyCse.token}`)
+      .send({ publish: true });
+    expect(facPub.status).toBe(200);
+
+    const facArch = await request(app)
+      .post(`/api/v1/materials/${eceMat.id}/archive`)
+      .set('Authorization', `Bearer ${facultyCse.token}`)
+      .send({});
+    expect(facArch.status).toBe(200);
+
+    // Unrelated offering (cs301OfferingId) remains forbidden for facultyCse
+    const cs301Detail = await request(app)
+      .get(`/api/v1/materials/${seededPublishedCs301Id}`)
+      .set('Authorization', `Bearer ${facultyCse.token}`);
+    expect(cs301Detail.status).toBe(403);
   });
 });
