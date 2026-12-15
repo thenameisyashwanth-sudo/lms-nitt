@@ -11,10 +11,11 @@ import { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { sendSuccess } from '../lib/response.js';
-import { authenticate } from '../middleware/auth.middleware.js';
+import { authenticate, getWorkspaceAuthContext } from '../middleware/auth.middleware.js';
 import { AppError } from '../middleware/error.middleware.js';
 import { resolveCanonicalPermissionCode } from '../rbac/permissions.js';
 import { auditLog } from '../services/audit.service.js';
+import { lockCourseOfferingCohort } from '../services/enrolmentCohortLock.js';
 import { AuthContext } from '../types/express.d.js';
 
 const router = Router();
@@ -122,10 +123,9 @@ function getHodDepartmentIds(auth: AuthContext): Set<string> {
   return ids;
 }
 
-function hasInstituteHod(auth: AuthContext): boolean {
-  return auth.assignments.some(
-    (a) => a.roleCode === RoleCode.HOD && a.scopeType === ScopeType.INSTITUTE
-  );
+function hasInstituteHod(_auth: AuthContext): boolean {
+  // HOD is strictly department-scoped; institute-wide HOD elevation is disallowed.
+  return false;
 }
 
 function isDeptHodFor(auth: AuthContext, departmentId: string): boolean {
@@ -262,15 +262,18 @@ async function resolveOfferingCapabilities(
 router.get('/courses-context', authenticate, async (req: Request, res: Response, next) => {
   try {
     const auth = req.auth!;
-    const facultyIds = await getFacultyAssignedOfferingIds(auth);
-    const hodDepts = getHodDepartmentIds(auth);
-    const dean = isDean(auth);
-    const instHod = hasInstituteHod(auth);
-    const admin = isAdmin(auth);
-    const studentProfile = auth.user.studentProfile;
+    const workspaceAuth = getWorkspaceAuthContext(auth);
+    const workspaceFacultyIds = await getFacultyAssignedOfferingIds(workspaceAuth);
+    const hodDepts = getHodDepartmentIds(workspaceAuth);
+    const dean = isDean(workspaceAuth);
+    const instHod = hasInstituteHod(workspaceAuth);
+    const admin = isAdmin(workspaceAuth);
+    const studentProfile = hasRole(workspaceAuth, RoleCode.STUDENT)
+      ? auth.user.studentProfile
+      : null;
 
     const isAcademicNonAdmin =
-      dean || instHod || hodDepts.size > 0 || facultyIds.size > 0;
+      dean || instHod || hodDepts.size > 0 || workspaceFacultyIds.size > 0;
     const isTechnicalOnly = admin && !isAcademicNonAdmin && !studentProfile;
 
     if (isTechnicalOnly) {
@@ -290,8 +293,8 @@ router.get('/courses-context', authenticate, async (req: Request, res: Response,
       if (hodDepts.size > 0) {
         orClauses.push({ course: { departmentId: { in: Array.from(hodDepts) } } });
       }
-      if (facultyIds.size > 0) {
-        orClauses.push({ id: { in: Array.from(facultyIds) } });
+      if (workspaceFacultyIds.size > 0) {
+        orClauses.push({ id: { in: Array.from(workspaceFacultyIds) } });
       }
       if (orClauses.length > 0) {
         where = { OR: orClauses };
@@ -317,10 +320,10 @@ router.get('/courses-context', authenticate, async (req: Request, res: Response,
       offerings.map(async (o) => ({
         ...o,
         capabilities: await resolveOfferingCapabilities(
-          auth,
+          workspaceAuth,
           o.id,
           o.course.departmentId,
-          facultyIds
+          workspaceFacultyIds
         ),
       }))
     );
@@ -755,6 +758,41 @@ router.patch('/components/:id', authenticate, async (req: Request, res: Response
   }
 });
 
+async function assertCompleteCohortMarks(
+  tx: Prisma.TransactionClient,
+  componentId: string,
+  courseOfferingId: string
+): Promise<void> {
+  const [activeEnrolments, marks] = await Promise.all([
+    tx.enrolment.findMany({
+      where: { courseOfferingId, isActive: true },
+      select: { studentId: true },
+    }),
+    tx.studentMark.findMany({
+      where: { componentId },
+      select: { studentId: true, marksObtained: true, isAbsent: true },
+    }),
+  ]);
+
+  const markByStudentId = new Map(marks.map((m) => [m.studentId, m]));
+  let missingCount = 0;
+  for (const enrolment of activeEnrolments) {
+    const mark = markByStudentId.get(enrolment.studentId);
+    if (!mark || (mark.marksObtained === null && !mark.isAbsent)) {
+      missingCount += 1;
+    }
+  }
+
+  if (missingCount > 0) {
+    throw new AppError(
+      409,
+      'INCOMPLETE_COHORT_MARKS',
+      `Cannot complete action: ${missingCount} active enrolled student(s) are missing a numeric mark or explicit absent flag.`,
+      { missingCount }
+    );
+  }
+}
+
 /**
  * POST /api/v1/assessments/components/:id/lock
  */
@@ -785,6 +823,15 @@ router.post('/components/:id/lock', authenticate, async (req: Request, res: Resp
     }
 
     const locked = await prisma.$transaction(async (tx) => {
+      await lockCourseOfferingCohort(tx, existing.courseOfferingId);
+      await tx.$queryRaw`SELECT id FROM "assessment_components" WHERE id = ${existing.id} FOR UPDATE`;
+      const lockedComp = await tx.assessmentComponent.findUniqueOrThrow({ where: { id: existing.id } });
+      if (lockedComp.isLocked) {
+        throw new AppError(409, 'ALREADY_LOCKED', 'Component is already locked.');
+      }
+
+      await assertCompleteCohortMarks(tx, existing.id, existing.courseOfferingId);
+
       const comp = await tx.assessmentComponent.update({
         where: { id: existing.id },
         data: { isLocked: true, lockedAt: new Date() },
@@ -1256,7 +1303,9 @@ router.post(
       }
 
       const approved = await prisma.$transaction(async (tx) => {
+        await lockCourseOfferingCohort(tx, component.courseOfferingId);
         await tx.$queryRaw`SELECT id FROM assessment_components WHERE id = ${component.id} FOR UPDATE`;
+        await assertCompleteCohortMarks(tx, component.id, component.courseOfferingId);
         const now = new Date();
         const marks = await tx.studentMark.findMany({
           where: { componentId: component.id },
@@ -1349,7 +1398,9 @@ router.post(
       }
 
       const published = await prisma.$transaction(async (tx) => {
+        await lockCourseOfferingCohort(tx, component.courseOfferingId);
         await tx.$queryRaw`SELECT id FROM assessment_components WHERE id = ${component.id} FOR UPDATE`;
+        await assertCompleteCohortMarks(tx, component.id, component.courseOfferingId);
         const now = new Date();
         const approvedMarks = await tx.studentMark.findMany({
           where: { componentId: component.id, status: MarkStatus.APPROVED },
@@ -1567,52 +1618,65 @@ router.post('/corrections', authenticate, async (req: Request, res: Response, ne
       );
     }
 
-    const created = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM student_marks WHERE id = ${mark.id} FOR UPDATE`;
-      const existingPending = await tx.markCorrectionRequest.findFirst({
-        where: {
-          studentMarkId: mark.id,
-          status: { in: [CorrectionStatus.REQUESTED, CorrectionStatus.HOD_REVIEWED] },
-        },
+    let created;
+    try {
+      created = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "student_marks" WHERE id = ${mark.id} FOR UPDATE`;
+        const openExisting = await tx.markCorrectionRequest.findFirst({
+          where: {
+            studentMarkId: mark.id,
+            status: { in: [CorrectionStatus.REQUESTED, CorrectionStatus.HOD_REVIEWED] },
+          },
+          select: { id: true, status: true },
+        });
+        if (openExisting) {
+          throw new AppError(
+            409,
+            'PENDING_CORRECTION_EXISTS',
+            `An open mark correction request (${openExisting.status}) already exists for this student mark.`
+          );
+        }
+
+        const reqRec = await tx.markCorrectionRequest.create({
+          data: {
+            studentMarkId: mark.id,
+            requestedById: auth.user.id,
+            previousMarks: mark.marksObtained,
+            requestedMarks: input.requestedMarks,
+            reason: input.reason,
+            status: CorrectionStatus.REQUESTED,
+          },
+        });
+
+        await auditLog({
+          action: 'REQUEST_MARK_CORRECTION',
+          module: 'ASSESSMENT',
+          auditScope: AuditScope.DEPARTMENT,
+          departmentId: mark.component.courseOffering.course.departmentId,
+          entityType: 'MarkCorrectionRequest',
+          entityId: reqRec.id,
+          newValue: {
+            studentMarkId: mark.id,
+            previousMarks: mark.marksObtained !== null ? Number(mark.marksObtained) : null,
+            requestedMarks: input.requestedMarks,
+            reason: input.reason,
+          },
+          req,
+          tx,
+        });
+
+        return reqRec;
       });
-      if (existingPending) {
+    } catch (txErr) {
+      if (txErr instanceof Prisma.PrismaClientKnownRequestError && txErr.code === 'P2002') {
         throw new AppError(
           409,
           'PENDING_CORRECTION_EXISTS',
-          'A pending correction request already exists for this mark.'
+          'An open mark correction request already exists for this student mark.'
         );
       }
-
-      const reqRec = await tx.markCorrectionRequest.create({
-        data: {
-          studentMarkId: mark.id,
-          requestedById: auth.user.id,
-          previousMarks: mark.marksObtained,
-          requestedMarks: input.requestedMarks,
-          reason: input.reason,
-          status: CorrectionStatus.REQUESTED,
-        },
-      });
-
-      await auditLog({
-        action: 'REQUEST_MARK_CORRECTION',
-        module: 'ASSESSMENT',
-        auditScope: AuditScope.DEPARTMENT,
-        departmentId: mark.component.courseOffering.course.departmentId,
-        entityType: 'MarkCorrectionRequest',
-        entityId: reqRec.id,
-        newValue: {
-          studentMarkId: mark.id,
-          previousMarks: mark.marksObtained !== null ? Number(mark.marksObtained) : null,
-          requestedMarks: input.requestedMarks,
-          reason: input.reason,
-        },
-        req,
-        tx,
-      });
-
-      return reqRec;
-    });
+      throw txErr;
+    }
 
     sendSuccess(
       res,

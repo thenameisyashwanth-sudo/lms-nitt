@@ -11,7 +11,10 @@ import {
   FileText,
   Globe,
   GlobeLock,
+  Eye,
   Info,
+  LayoutGrid,
+  List,
   Plus,
   Search,
   Upload,
@@ -19,10 +22,11 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input, SelectInput } from '@/components/ui/input';
-import { PaginationBar, Skeleton, TableSkeleton } from '@/components/ui/skeleton';
+import { QueryErrorState } from '@/components/ui/query-error-state';
+import { PaginationBar, TableSkeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/context/ToastContext';
 import { ApiClientError, apiRequest, downloadAuthorizedFile } from '@/lib/api';
 import {
@@ -101,6 +105,7 @@ export function LearningMaterialsPage() {
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [viewMode, setViewMode] = useState<'table' | 'cards'>('cards');
 
   // Upload modal state
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -232,7 +237,10 @@ export function LearningMaterialsPage() {
       if (upRetentionUntil) fd.append('retentionUntil', new Date(upRetentionUntil).toISOString());
       fd.append('publish', String(upPublish));
       fd.append('file', uploadFile);
-      return apiRequest<LearningMaterial>('/materials', { method: 'POST', body: fd });
+      return apiRequest<LearningMaterial>(
+        `/materials?courseOfferingId=${encodeURIComponent(upCourseOfferingId)}`,
+        { method: 'POST', body: fd }
+      );
     },
     onSuccess: () => {
       invalidateAll();
@@ -456,40 +464,124 @@ export function LearningMaterialsPage() {
               )}
           </div>
         )}
-        <div className="grid items-end gap-4 text-xs font-medium text-text-secondary sm:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1fr)_auto]">
-          <label className="grid gap-1.5">Search
-            <span className="relative"><Search aria-hidden="true" className="absolute left-3 top-3 h-4 w-4 text-text-muted" />
-              <Input type="search" className="pl-9" placeholder="Search by title" value={search}
-                onChange={e => { setSearch(e.target.value); setPage(1); }} />
-            </span>
-          </label>
+        <div className="grid items-end gap-4 text-xs font-medium text-text-secondary sm:grid-cols-2">
           <label className="grid min-w-0 gap-1.5">Course
             <SelectInput value={courseOfferingId} onChange={e => { setCourseOfferingId(e.target.value); setPage(1); }}>
               <option value="">All courses</option>
               {offerings.map(o => <option key={o.id} value={o.id}>{o.course.code} — {o.course.title} (Sec {o.section})</option>)}
             </SelectInput>
           </label>
-          <label className="grid gap-1.5">Material type
-            <SelectInput value={category} onChange={e => { setCategory(e.target.value); setPage(1); }}>
-              {CATEGORY_OPTIONS.map(c => <option key={c.key} value={c.key}>{c.key ? c.label : 'All types'}</option>)}
-            </SelectInput>
-          </label>
-          {!isStudentOnly && <label className="grid gap-1.5">Status
-            <SelectInput value={status} onChange={e => { setStatus(e.target.value); setPage(1); }}>
-              <option value="">All statuses</option>
-              {Object.keys(STATUS_BADGE).map(key => <option key={key} value={key}>{formatMaterialStatus(key as LearningMaterial['status'])}</option>)}
-            </SelectInput>
-          </label>}
         </div>
       </section>
 
-      {materialsQuery.isLoading ? (
-        <div aria-label="Loading materials" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {[0, 1, 2].map(i => <Skeleton key={i} className="h-48" />)}
-        </div>
-      ) : materialsQuery.isError ? (
-        <Card className="flex items-center justify-between gap-3 p-5">
-          <p>Learning materials could not be loaded.</p><Button variant="outline" onClick={() => materialsQuery.refetch()}>Retry</Button>
+      {/* Filter Bar */}
+      <Card>
+        <CardContent className="p-4 space-y-3.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            {/* Category Filter Pills */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {CATEGORY_OPTIONS.map((cat) => {
+                const active = category === cat.key;
+                return (
+                  <button
+                    key={cat.key || 'all'}
+                    type="button"
+                    onClick={() => {
+                      setCategory(cat.key);
+                      setPage(1);
+                    }}
+                    className={cn(
+                      'rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors',
+                      active
+                        ? 'bg-[#0F294A] text-white dark:bg-[#38BDF8] dark:text-[#0B1120]'
+                        : 'bg-canvas text-text-secondary border border-border hover:bg-canvas-subtle hover:text-text-primary'
+                    )}
+                  >
+                    {cat.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Search, Status & Table/Cards Toggle */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-full sm:w-56">
+                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-text-muted" />
+                <Input
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search materials..."
+                  className="pl-8"
+                />
+              </div>
+
+              {!isStudentOnly && (
+                <SelectInput
+                  value={status}
+                  onChange={(e) => {
+                    setStatus(e.target.value);
+                    setPage(1);
+                  }}
+                  className="w-36"
+                >
+                  <option value="">All Statuses</option>
+                  <option value="PUBLISHED">Published</option>
+                  <option value="DRAFT">Draft</option>
+                  <option value="UNPUBLISHED">Unpublished</option>
+                  <option value="ARCHIVED">Archived</option>
+                </SelectInput>
+              )}
+
+              <div className="inline-flex rounded-lg border border-border bg-canvas p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                    viewMode === 'table'
+                      ? 'bg-white dark:bg-canvas-surface text-text-primary'
+                      : 'text-text-muted hover:text-text-primary'
+                  )}
+                >
+                  <List className="h-3.5 w-3.5" />
+                  Table
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('cards')}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                    viewMode === 'cards'
+                      ? 'bg-white dark:bg-canvas-surface text-text-primary'
+                      : 'text-text-muted hover:text-text-primary'
+                  )}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                  Cards
+                </button>
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Main Content Area: Loading / Error / Empty / Table / Cards */}
+      {materialsQuery.isLoading || contextsQuery.isLoading ? (
+        <Card>
+          <TableSkeleton rows={5} cols={6} />
+        </Card>
+      ) : materialsQuery.isError || contextsQuery.isError ? (
+        <Card>
+          <QueryErrorState
+            error={materialsQuery.error ?? contextsQuery.error}
+            onRetry={() => {
+              void contextsQuery.refetch();
+              void materialsQuery.refetch();
+            }}
+          />
         </Card>
       ) : materials.length === 0 ? (
         <Card className="p-10 text-center">
@@ -517,6 +609,142 @@ export function LearningMaterialsPage() {
             </Button>
           )}
         </Card>
+      ) : viewMode === 'table' ? (
+        <Card>
+          <CardContent className="p-0">
+            <div className="w-full overflow-x-auto">
+              <table className="w-full min-w-[680px] text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-border bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                    <th className="px-4 py-3">Material</th>
+                    <th className="px-4 py-3 whitespace-nowrap">Course</th>
+                    <th className="px-4 py-3 whitespace-nowrap">Version</th>
+                    <th className="px-4 py-3 whitespace-nowrap">Status</th>
+                    <th className="px-4 py-3 whitespace-nowrap">
+                      {isTechnicalSupportOnly ? 'Retention / Updated' : 'Updated'}
+                    </th>
+                    <th className="px-4 py-3 text-right whitespace-nowrap">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border text-[13px]">
+                  {materials.map((m) => {
+                    const fileName = m.latestVersion?.fileName ?? m.latestFileName;
+                    const versionNum = m.latestVersion?.versionNumber ?? m.latestVersionNumber ?? 1;
+                    const isExpired = Boolean(
+                      m.retentionUntil && new Date(m.retentionUntil) <= new Date()
+                    );
+
+                    return (
+                      <tr
+                        key={m.id}
+                        onClick={() => openDrawer(m)}
+                        className="h-12 cursor-pointer hover:bg-canvas-subtle/60 transition-colors"
+                      >
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <FileTypeBadge fileName={fileName} />
+                            <div className="min-w-0">
+                              <div
+                                className="font-semibold text-text-primary leading-snug max-w-sm"
+                                title={m.title}
+                              >
+                                {m.title}
+                              </div>
+                              <div className="mt-0.5 flex items-center gap-2 text-[11px] text-text-muted whitespace-nowrap">
+                                <span>{formatMaterialCategory(m.category)}</span>
+                                <span>·</span>
+                                <span className="tabular-nums">
+                                  {formatBytes(m.latestVersion?.fileSizeBytes ?? m.totalFileSizeBytes)}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <span className="tabular-nums text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                            {m.courseOffering.course.code}
+                          </span>
+                          <span className="text-xs text-text-muted">
+                            {' '}
+                            · Sec {m.courseOffering.section}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <span className="inline-flex items-center rounded-md border border-border bg-canvas px-2 py-0.5 tabular-nums text-xs font-medium text-text-primary">
+                            v{versionNum}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <Badge variant={STATUS_BADGE[m.status]}>
+                            {formatMaterialStatus(m.status)}
+                          </Badge>
+                        </td>
+                        <td
+                          className="px-4 py-3 text-xs text-text-secondary whitespace-nowrap"
+                          title={formatTimestamp(m.updatedAt)}
+                        >
+                          {isTechnicalSupportOnly && m.retentionUntil ? (
+                            <div className="space-y-0.5">
+                              <div
+                                className={cn(
+                                  'tabular-nums text-[11px]',
+                                  isExpired ? 'text-rose-600 font-semibold' : 'text-text-secondary'
+                                )}
+                              >
+                                {isExpired ? 'Retention Expired' : 'Retain until'}:{' '}
+                                {formatShortDate(m.retentionUntil)}
+                              </div>
+                              <div className="tabular-nums text-[10px] text-text-muted">
+                                {formatShortDate(m.updatedAt)}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="tabular-nums">
+                              {formatShortDate(m.updatedAt)}
+                            </span>
+                          )}
+                        </td>
+                        <td
+                          className="px-4 py-3 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center justify-end gap-1">
+                            {m.capabilities.canDownload && m.latestVersion && !isTechnicalSupportOnly && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                title="Download latest version"
+                                onClick={() =>
+                                  handleDownload(
+                                    m.id,
+                                    m.latestVersion!.id,
+                                    m.latestVersion!.fileName
+                                  )
+                                }
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => openDrawer(m)}
+                              title="Inspect versions & details"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              Inspect
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <PaginationBar meta={materialsQuery.data?.meta ?? null} onPageChange={setPage} />
+          </CardContent>
+        </Card>
       ) : (
         <section aria-label="Learning material results" className="space-y-4">
           <p className="text-sm text-text-secondary">{materialsQuery.data?.meta?.total ?? materials.length} {(materialsQuery.data?.meta?.total ?? materials.length) === 1 ? 'material' : 'materials'}</p>
@@ -535,7 +763,13 @@ export function LearningMaterialsPage() {
                       <FileTypeBadge fileName={fileName} />
                       <div className="min-w-0">
                         <h2 className="break-words font-sans text-base font-semibold leading-snug text-text-primary">
-                          <button className="text-left hover:underline" onClick={() => openDrawer(m)}>{m.title}</button>
+                          <button
+                            type="button"
+                            className="text-left hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0F294A]"
+                            onClick={() => openDrawer(m)}
+                          >
+                            {m.title}
+                          </button>
                         </h2>
                         <p className="mt-1 text-xs text-text-secondary">{formatMaterialCategory(m.category)} · {formatBytes(m.latestVersion?.fileSizeBytes ?? m.totalFileSizeBytes)}</p>
                       </div>
@@ -658,8 +892,9 @@ export function LearningMaterialsPage() {
 
             <div className="grid sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-text-secondary">Course Offering</label>
+                <label htmlFor="material-upload-offering" className="text-xs font-semibold text-text-secondary">Course Offering</label>
                 <SelectInput
+                  id="material-upload-offering"
                   required
                   value={upCourseOfferingId}
                   onChange={(e) => setUpCourseOfferingId(e.target.value)}
@@ -672,8 +907,8 @@ export function LearningMaterialsPage() {
                 </SelectInput>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-text-secondary">Category</label>
-                <SelectInput value={upCategory} onChange={(e) => setUpCategory(e.target.value)}>
+                <label htmlFor="material-upload-category" className="text-xs font-semibold text-text-secondary">Category</label>
+                <SelectInput id="material-upload-category" value={upCategory} onChange={(e) => setUpCategory(e.target.value)}>
                   {CATEGORY_OPTIONS.filter((c) => c.key !== '').map((c) => (
                     <option key={c.key} value={c.key}>
                       {c.label}
@@ -684,8 +919,9 @@ export function LearningMaterialsPage() {
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-text-secondary">Material Title</label>
+              <label htmlFor="material-upload-title" className="text-xs font-semibold text-text-secondary">Material Title</label>
               <Input
+                id="material-upload-title"
                 required
                 value={upTitle}
                 onChange={(e) => setUpTitle(e.target.value)}
@@ -694,10 +930,11 @@ export function LearningMaterialsPage() {
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-text-secondary">
+              <label htmlFor="material-upload-description" className="text-xs font-semibold text-text-secondary">
                 Description <span className="font-normal text-text-muted">(Optional)</span>
               </label>
               <textarea
+                id="material-upload-description"
                 rows={2}
                 value={upDescription}
                 onChange={(e) => setUpDescription(e.target.value)}
@@ -708,10 +945,11 @@ export function LearningMaterialsPage() {
 
             <div className="grid sm:grid-cols-2 gap-3 items-end">
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-text-secondary">
+                <label htmlFor="material-upload-retention" className="text-xs font-semibold text-text-secondary">
                   Retention Until <span className="font-normal text-text-muted">(Optional)</span>
                 </label>
                 <Input
+                  id="material-upload-retention"
                   type="date"
                   value={upRetentionUntil}
                   onChange={(e) => setUpRetentionUntil(e.target.value)}
@@ -853,6 +1091,11 @@ export function LearningMaterialsPage() {
             <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
               {detailQuery.isLoading ? (
                 <TableSkeleton rows={4} cols={2} />
+              ) : detailQuery.isError ? (
+                <QueryErrorState
+                  error={detailQuery.error}
+                  onRetry={() => void detailQuery.refetch()}
+                />
               ) : !detail ? (
                 <div className="text-sm text-[#BE123C]">Unable to load material details.</div>
               ) : (

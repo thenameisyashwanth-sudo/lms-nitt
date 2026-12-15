@@ -193,8 +193,44 @@ router.patch(
       }
 
       const updated = await prisma.$transaction(async (tx) => {
+        const lockedProgramme = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id"
+          FROM "programmes"
+          WHERE "id" = ${id}
+          FOR UPDATE
+        `;
+        if (lockedProgramme.length === 0) {
+          throw new AppError(404, 'PROGRAMME_NOT_FOUND', 'Programme not found.');
+        }
+
+        const current = await tx.programme.findUniqueOrThrow({ where: { id } });
+        if (current.departmentId !== existing.departmentId) {
+          throw new AppError(
+            409,
+            'PROGRAMME_CHANGED',
+            'The programme department changed while this update was being prepared. Reload and retry.'
+          );
+        }
+
+        const nextDepartmentId = input.departmentId ?? current.departmentId;
+        if (nextDepartmentId !== current.departmentId) {
+          const incompatibleProfileCount = await tx.studentProfile.count({
+            where: {
+              programmeId: id,
+              departmentId: { not: nextDepartmentId },
+            },
+          });
+          if (incompatibleProfileCount > 0) {
+            throw new AppError(
+              409,
+              'PROGRAMME_HAS_STUDENT_PROFILES',
+              'The programme department cannot be changed while assigned student profiles would become inconsistent.'
+            );
+          }
+        }
+
         const updated = await tx.programme.update({
-          where: { id, departmentId: existing.departmentId },
+          where: { id, departmentId: current.departmentId },
           data: input,
           include: {
             department: { select: { id: true, code: true, name: true } },
@@ -209,7 +245,7 @@ router.patch(
           departmentId: updated.departmentId,
           entityType: 'Programme',
           entityId: updated.id,
-          oldValue: existing,
+          oldValue: current,
           newValue: updated,
           req,
         });

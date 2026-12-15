@@ -10,7 +10,9 @@ import { AppError } from '../middleware/error.middleware.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const MATERIALS_STORAGE_DIR = path.resolve(__dirname, '../../storage/materials');
+export const MATERIALS_STORAGE_DIR = path.resolve(
+  process.env.LMS_MATERIALS_STORAGE_DIR || path.resolve(__dirname, '../../storage/materials')
+);
 
 const ALLOWED_EXTENSION_MIMES: Record<string, string[]> = {
   '.pdf': ['application/pdf'],

@@ -135,6 +135,29 @@ router.post(
         throw new AppError(404, 'SEMESTER_NOT_FOUND', 'Semester not found.');
       }
 
+      if (input.facultyIds?.length) {
+        const faculty = await prisma.facultyProfile.findMany({
+          where: { id: { in: input.facultyIds } },
+          select: {
+            id: true,
+            user: { select: { isActive: true } },
+            department: { select: { isActive: true } },
+          },
+        });
+        const facultyById = new Map(faculty.map((profile) => [profile.id, profile]));
+        const invalidFacultyIds = input.facultyIds.filter((facultyId) => {
+          const profile = facultyById.get(facultyId);
+          return !profile || !profile.user.isActive || !profile.department.isActive;
+        });
+        if (invalidFacultyIds.length) {
+          throw new AppError(
+            409,
+            'FACULTY_NOT_ACTIVE',
+            'Course offerings can only be assigned to active faculty profiles.'
+          );
+        }
+      }
+
       const created = await prisma.$transaction(async (tx) => {
         const offering = await tx.courseOffering.create({
           data: {

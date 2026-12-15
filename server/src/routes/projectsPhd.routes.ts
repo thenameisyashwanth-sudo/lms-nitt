@@ -81,10 +81,9 @@ function getHodDepartmentIds(auth: AuthContext): Set<string> {
   return ids;
 }
 
-function hasInstituteHod(auth: AuthContext): boolean {
-  return auth.assignments.some(
-    (a) => a.roleCode === RoleCode.HOD && a.scopeType === ScopeType.INSTITUTE
-  );
+function hasInstituteHod(_auth: AuthContext): boolean {
+  // HOD is strictly department-scoped; institute-wide HOD elevation is disallowed.
+  return false;
 }
 
 function isDeptHodFor(auth: AuthContext, departmentId: string): boolean {
@@ -1049,9 +1048,43 @@ phdRouter.put(
         throw new AppError(400, 'OUTCOME_REQUIRED', 'Select a result before publishing.');
       }
 
-      const dean = isDean(auth);
       const saved = await prisma.$transaction(async (tx) => {
         const scholar = await authorizedScholar(tx, req, 'review');
+        const dean = isDean(auth);
+        const facultyProf = auth.user.facultyProfile;
+        const isCommitteeMember = Boolean(
+          facultyProf &&
+          auth.assignments.some(a => a.roleCode === RoleCode.FACULTY || a.roleCode === RoleCode.HOD) &&
+          scholar.phdCommittees.some((c) => c.facultyId === facultyProf.id)
+        );
+        const evalPerm =
+          evaluationType === PhdEvaluationType.FIRST_SEMESTER
+            ? 'phd:record_first_semester'
+            : 'phd:record_comprehensive_viva';
+        const hasEvalDelegation = hasDelegation(
+          auth,
+          [evalPerm],
+          scholar.id,
+          scholar.departmentId,
+          ScopeType.PHD_COMMITTEE
+        );
+
+        if (!dean && !isCommitteeMember && !hasEvalDelegation) {
+          throw new AppError(
+            403,
+            'FORBIDDEN',
+            'Only assigned Ph.D. doctoral committee members or Dean (Academics) may record Ph.D. evaluation outcomes.'
+          );
+        }
+
+        if (input.isPublished && input.outcome === 'PENDING') {
+          throw new AppError(
+            400,
+            'INVALID_EVALUATION_PUBLICATION',
+            'Cannot publish a Ph.D. evaluation while the outcome is PENDING.'
+          );
+        }
+
         const existing = await tx.phdEvaluation.findUnique({
           where: {
             studentId_evaluationType: {
@@ -1213,7 +1246,8 @@ async function authorizedScholar(tx: Prisma.TransactionClient, req: Request, ope
     where: { id, programme: { level: 'PHD' },
       ...(departmentOnly && { departmentId: { in: departmentIds(grants) } }) },
     select: { id: true, userId: true, departmentId: true, phdMode: true,
-      provisionalRegDate: true, researchArea: true, researchStage: true },
+      provisionalRegDate: true, researchArea: true, researchStage: true,
+      phdCommittees: { select: { facultyId: true } } },
   });
   if (!scholar) {
     if (departmentOnly) throw denied();

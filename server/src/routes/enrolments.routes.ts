@@ -10,6 +10,10 @@ import {
 } from '../middleware/auth.middleware.js';
 import { AppError } from '../middleware/error.middleware.js';
 import { auditLog } from '../services/audit.service.js';
+import {
+  assertCourseOfferingCohortMutable,
+  lockCourseOfferingCohort,
+} from '../services/enrolmentCohortLock.js';
 
 import { enrolmentVisibility } from '../services/enrolmentVisibility.js';
 
@@ -32,6 +36,73 @@ const bulkEnrolmentSchema = z.object({
     .min(1, 'Provide at least one roll number.')
     .max(500),
 });
+
+async function getEnrolmentOffering(tx: Prisma.TransactionClient, courseOfferingId: string) {
+  const offering = await tx.courseOffering.findUnique({
+    where: { id: courseOfferingId },
+    include: {
+      course: {
+        select: {
+          code: true,
+          departmentId: true,
+          isActive: true,
+          department: { select: { isActive: true } },
+        },
+      },
+      semester: { select: { isActive: true } },
+    },
+  });
+  if (!offering) {
+    throw new AppError(404, 'COURSE_OFFERING_NOT_FOUND', 'Course offering not found.');
+  }
+  if (!offering.course.isActive || !offering.course.department.isActive || !offering.semester.isActive) {
+    throw new AppError(
+      409,
+      'OFFERING_NOT_AVAILABLE',
+      'The course, department, and semester must be active for enrolment.'
+    );
+  }
+  return offering;
+}
+
+type EnrolmentStudent = {
+  id: string;
+  rollNumber: string;
+  departmentId: string;
+  user: { isActive: boolean };
+  department: { isActive: boolean };
+  programme: { isActive: boolean; departmentId: string };
+};
+
+function assertStudentEligible(student: EnrolmentStudent): void {
+  if (
+    !student.user.isActive ||
+    !student.department.isActive ||
+    !student.programme.isActive
+  ) {
+    throw new AppError(
+      409,
+      'STUDENT_NOT_ELIGIBLE',
+      `Student ${student.rollNumber} and their academic records must be active.`
+    );
+  }
+  if (student.programme.departmentId !== student.departmentId) {
+    throw new AppError(
+      409,
+      'INVALID_STUDENT_PROFILE',
+      `Student ${student.rollNumber} has a programme that does not belong to their department.`
+    );
+  }
+}
+
+const enrolmentStudentSelect = {
+  id: true,
+  rollNumber: true,
+  departmentId: true,
+  user: { select: { isActive: true } },
+  department: { select: { isActive: true } },
+  programme: { select: { isActive: true, departmentId: true } },
+} satisfies Prisma.StudentProfileSelect;
 
 router.get(
   '/',
@@ -128,27 +199,21 @@ router.post(
     try {
       const input = createEnrolmentSchema.parse(req.body);
 
-      const [student, offering] = await Promise.all([
-        prisma.studentProfile.findUnique({
-          where: { id: input.studentId },
-          include: { user: { select: { isActive: true } } },
-        }),
-        prisma.courseOffering.findUnique({
-          where: { id: input.courseOfferingId },
-          include: { course: { select: { departmentId: true } } },
-        }),
-      ]);
-      if (!student) {
-        throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student profile not found.');
-      }
-      if (!student.user.isActive) {
-        throw new AppError(400, 'STUDENT_INACTIVE', 'Cannot enrol an inactive student account.');
-      }
-      if (!offering) {
-        throw new AppError(404, 'COURSE_OFFERING_NOT_FOUND', 'Course offering not found.');
-      }
-
       const created = await prisma.$transaction(async (tx) => {
+        await lockCourseOfferingCohort(tx, input.courseOfferingId);
+        const offering = await getEnrolmentOffering(tx, input.courseOfferingId);
+        const student = await tx.studentProfile.findUnique({
+          where: { id: input.studentId },
+          select: enrolmentStudentSelect,
+        });
+        if (!student) {
+          throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student profile not found.');
+        }
+        assertStudentEligible(student);
+        if (input.isActive) {
+          await assertCourseOfferingCohortMutable(tx, offering.id);
+        }
+
         const created = await tx.enrolment.create({
           data: input,
           include: {
@@ -209,15 +274,37 @@ router.patch(
       const id = String(req.params.id);
       const input = updateEnrolmentSchema.parse(req.body);
 
-      const existing = await prisma.enrolment.findUnique({
-        where: { id },
-        include: { courseOffering: { select: { course: { select: { departmentId: true } } } } },
-      });
+      const existing = await prisma.enrolment.findUnique({ where: { id } });
       if (!existing) {
         throw new AppError(404, 'ENROLMENT_NOT_FOUND', 'Enrolment not found.');
       }
 
       const updated = await prisma.$transaction(async (tx) => {
+        await lockCourseOfferingCohort(tx, existing.courseOfferingId);
+        const current = await tx.enrolment.findUnique({
+          where: { id },
+          include: { courseOffering: { select: { course: { select: { departmentId: true } } } } },
+        });
+        if (!current) {
+          throw new AppError(404, 'ENROLMENT_NOT_FOUND', 'Enrolment not found.');
+        }
+        if (input.isActive !== current.isActive) {
+          await assertCourseOfferingCohortMutable(tx, current.courseOfferingId);
+          if (input.isActive) {
+            const offering = await getEnrolmentOffering(tx, current.courseOfferingId);
+            const student = await tx.studentProfile.findUnique({
+              where: { id: current.studentId },
+              select: enrolmentStudentSelect,
+            });
+            if (!student) {
+              throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student profile not found.');
+            }
+            assertStudentEligible(student);
+            if (!offering.course.isActive) {
+              throw new AppError(409, 'OFFERING_NOT_AVAILABLE', 'Course offering is not available for enrolment.');
+            }
+          }
+        }
         const updated = await tx.enrolment.update({
           where: { id },
           data: input,
@@ -228,10 +315,10 @@ router.patch(
           action: 'UPDATE_ENROLMENT',
           module: 'ACADEMIC_DATA',
           auditScope: AuditScope.DEPARTMENT,
-          departmentId: existing.courseOffering.course.departmentId,
+          departmentId: current.courseOffering.course.departmentId,
           entityType: 'Enrolment',
           entityId: updated.id,
-          oldValue: existing,
+          oldValue: current,
           newValue: updated,
           req,
         });
@@ -268,44 +355,55 @@ router.post(
       const input = bulkEnrolmentSchema.parse(req.body);
       const uniqueRolls = Array.from(new Set(input.rollNumbers.map((r) => r.trim().toUpperCase())));
 
-      const offering = await prisma.courseOffering.findUnique({
-        where: { id: input.courseOfferingId },
-        include: { course: { select: { code: true, departmentId: true } } },
-      });
-      if (!offering) {
-        throw new AppError(404, 'COURSE_OFFERING_NOT_FOUND', 'Course offering not found.');
-      }
-
-      const students = await prisma.studentProfile.findMany({
-        where: {
-          rollNumber: { in: uniqueRolls, mode: 'insensitive' },
-          user: { isActive: true },
-        },
-        select: { id: true, rollNumber: true },
-      });
-
-      const foundByRoll = new Map(students.map((s) => [s.rollNumber.toUpperCase(), s]));
-      const notFoundRolls = uniqueRolls.filter((r) => !foundByRoll.has(r));
-
-      const existingEnrolments = await prisma.enrolment.findMany({
-        where: {
-          courseOfferingId: offering.id,
-          studentId: { in: students.map((s) => s.id) },
-        },
-        select: { id: true, studentId: true, isActive: true },
-      });
-      const existingMap = new Map(existingEnrolments.map((e) => [e.studentId, e]));
-
       const result = await prisma.$transaction(async (tx) => {
+        await lockCourseOfferingCohort(tx, input.courseOfferingId);
+        const offering = await getEnrolmentOffering(tx, input.courseOfferingId);
+        const students = await tx.studentProfile.findMany({
+          where: { rollNumber: { in: uniqueRolls, mode: 'insensitive' } },
+          select: enrolmentStudentSelect,
+        });
+        const foundByRoll = new Map(students.map((student) => [student.rollNumber.toUpperCase(), student]));
+        const notFoundRolls = uniqueRolls.filter((roll) => !foundByRoll.has(roll));
+        for (const student of students) {
+          assertStudentEligible(student);
+        }
+
+        const existingEnrolments = await tx.enrolment.findMany({
+          where: {
+            courseOfferingId: offering.id,
+            studentId: { in: students.map((s) => s.id) },
+          },
+          select: { id: true, studentId: true, isActive: true },
+        });
+        const existingMap = new Map(existingEnrolments.map((e) => [e.studentId, e]));
+        const cohortChanges = students.some((student) => {
+          const previous = existingMap.get(student.id);
+          return !previous || !previous.isActive;
+        });
+        if (cohortChanges) {
+          await assertCourseOfferingCohortMutable(tx, offering.id);
+        }
+
+        let createdCount = 0;
+        let reactivatedCount = 0;
+        let skippedCount = 0;
+
         const toCreate = students
-          .filter((s) => !existingMap.has(s.id))
-          .map((s) => ({ studentId: s.id, courseOfferingId: offering.id, isActive: true }));
+          .filter((student) => !existingMap.has(student.id))
+          .map((student) => ({
+            studentId: student.id,
+            courseOfferingId: offering.id,
+            isActive: true,
+          }));
         const toReactivateIds = students
-          .map((s) => existingMap.get(s.id))
-          .filter((prev): prev is { id: string; studentId: string; isActive: boolean } =>
-            Boolean(prev && !prev.isActive)
+          .map((student) => existingMap.get(student.id))
+          .filter((previous): previous is { id: string; studentId: string; isActive: boolean } =>
+            Boolean(previous && !previous.isActive)
           )
-          .map((prev) => prev.id);
+          .map((previous) => previous.id);
+        createdCount = toCreate.length;
+        reactivatedCount = toReactivateIds.length;
+        skippedCount = students.length - createdCount - reactivatedCount;
 
         if (toCreate.length > 0) {
           await tx.enrolment.createMany({ data: toCreate });
@@ -316,10 +414,6 @@ router.post(
             data: { isActive: true },
           });
         }
-
-        const createdCount = toCreate.length;
-        const reactivatedCount = toReactivateIds.length;
-        const skippedCount = students.length - createdCount - reactivatedCount;
 
         await auditLog({
           tx,

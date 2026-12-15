@@ -28,9 +28,11 @@ describe('LMS-NITT Phase 6 — Module 6: Notifications, Administrative Reports &
   let eceDeptId: string;
   let studentNotifId: string;
   let hodNotifId: string;
+  let cleanupAdminToken: string | null = null;
 
   beforeAll(async () => {
     admin = await loginAs('admin@nitt.edu');
+    cleanupAdminToken = admin.token;
     dean = await loginAs('dean.acad@nitt.edu');
     hodCse = await loginAs('hod.cse@nitt.edu');
     facultyCse = await loginAs('faculty.cse@nitt.edu');
@@ -67,15 +69,24 @@ describe('LMS-NITT Phase 6 — Module 6: Notifications, Administrative Reports &
   });
 
   afterAll(async () => {
-    await prisma.notification.deleteMany({
-      where: { id: { in: [studentNotifId, hodNotifId] } },
-    });
-    // Restore academic_notice_banner to empty string
-    await request(app)
-      .patch('/api/v1/settings/academic_notice_banner')
-      .set('Authorization', `Bearer ${admin.token}`)
-      .send({ value: '' });
-    await prisma.$disconnect();
+    try {
+      const notificationIds = [studentNotifId, hodNotifId].filter(
+        (id): id is string => Boolean(id)
+      );
+      if (notificationIds.length > 0) {
+        await prisma.notification.deleteMany({
+          where: { id: { in: notificationIds } },
+        });
+      }
+      if (cleanupAdminToken) {
+        await request(app)
+          .patch('/api/v1/settings/academic_notice_banner')
+          .set('Authorization', `Bearer ${cleanupAdminToken}`)
+          .send({ value: '' });
+      }
+    } finally {
+      await prisma.$disconnect();
+    }
   });
 
   it('1. Users can fetch and mark only their own notifications read (403 on another user notification)', async () => {

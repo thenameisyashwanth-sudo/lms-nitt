@@ -17,6 +17,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input, SelectInput } from '@/components/ui/input';
+import { QueryErrorState } from '@/components/ui/query-error-state';
 import { PaginationBar, TableSkeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -71,21 +72,25 @@ export function AcademicDataPage() {
   const canEditEnrolments = hasPermission('enrolment:edit');
 
   // Shared lookup lists (paginated to fetch complete authorized sets)
-  const { data: allDepts } = useQuery({
+  const departmentsLookupQuery = useQuery({
     queryKey: ['departments-lookup'],
     queryFn: () => fetchAllPages<Department>('/departments'),
   });
 
-  const { data: allYears } = useQuery({
+  const yearsLookupQuery = useQuery({
     queryKey: ['years-lookup'],
     queryFn: () => fetchAllPages<AcademicYear>('/academic-years'),
   });
 
-  const { data: allSemesters } = useQuery({
+  const semestersLookupQuery = useQuery({
     queryKey: ['semesters-lookup'],
     queryFn: () => fetchAllPages<Semester>('/semesters'),
   });
 
+  const coursesLookupQuery = useQuery({
+    queryKey: ['courses-lookup'],
+    queryFn: () => fetchAllPages<Course>('/courses'),
+  });
   const [catalogueFilters, setCatalogueFilters] = useState({ departmentId: '', programmeId: '', curriculumYear: '', category: '', semester: '' });
   const catalogueParams = new URLSearchParams({ page: String(page), limit: '20', search });
   for (const [key,value] of Object.entries(catalogueFilters)) {
@@ -101,13 +106,13 @@ export function AcademicDataPage() {
     queryFn: () => fetchAllPages<Programme>('/programmes'),
   });
 
-  const { data: allOfferings } = useQuery({
+  const offeringsLookupQuery = useQuery({
     queryKey: ['offerings-lookup'],
     enabled: tab === 'enrolments' && canCreateEnrolments,
     queryFn: () => fetchAllPages<CourseOffering>('/course-offerings'),
   });
 
-  const { data: allStudents } = useQuery({
+  const studentsLookupQuery = useQuery({
     queryKey: ['students-lookup'],
     enabled: tab === 'enrolments' && canCreateEnrolments,
     queryFn: () =>
@@ -115,6 +120,24 @@ export function AcademicDataPage() {
         '/directory/students'
       ),
   });
+  const allDepts = departmentsLookupQuery.data;
+  const allYears = yearsLookupQuery.data;
+  const allSemesters = semestersLookupQuery.data;
+  const allCoursesLookup = coursesLookupQuery.data;
+  const allOfferings = offeringsLookupQuery.data;
+  const allStudents = studentsLookupQuery.data;
+  const lookupQueries =
+    tab === 'programmes'
+      ? [departmentsLookupQuery]
+      : tab === 'terms'
+        ? [yearsLookupQuery]
+        : tab === 'courses'
+          ? [departmentsLookupQuery, coursesLookupQuery, semestersLookupQuery]
+          : tab === 'enrolments' && canCreateEnrolments
+            ? [offeringsLookupQuery, studentsLookupQuery]
+            : [];
+  const lookupErrorQuery = lookupQueries.find((query) => query.isError);
+  const lookupIsLoading = lookupQueries.some((query) => query.isLoading);
 
   const { data: allFaculty } = useQuery({
     queryKey: ['faculty-lookup-academic'],
@@ -222,7 +245,7 @@ export function AcademicDataPage() {
   const [offCourseId, setOffCourseId] = useState('');
   const [offCourseSearch, setOffCourseSearch] = useState('');
   const [offDepartment, setOffDepartment] = useState('');
-  const {data: allCourses, isLoading: findingCourses, isError: lookupFailed, refetch: retryLookup} = useQuery({
+  const {data: courseOptions, isLoading: findingCourses, isError: lookupFailed, refetch: retryLookup} = useQuery({
     queryKey: ['courses-lookup', offDepartment, offCourseSearch],
     enabled: offeringModal.open && !offeringModal.editing,
     queryFn: async () => (await apiRequest<Course[]>('/courses?' + new URLSearchParams({
@@ -570,6 +593,20 @@ export function AcademicDataPage() {
         })}
       </div>
 
+      {lookupErrorQuery ? (
+        <QueryErrorState
+          title="Lookup data unavailable"
+          error={lookupErrorQuery.error}
+          onRetry={() => {
+            void Promise.all(lookupQueries.map((query) => query.refetch()));
+          }}
+        />
+      ) : lookupIsLoading ? (
+        <div role="status" className="rounded-md border border-border px-4 py-3 text-sm text-text-secondary">
+          Loading lookup data…
+        </div>
+      ) : null}
+
       <Card>
         <CardHeader>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -605,6 +642,7 @@ export function AcademicDataPage() {
               {tab === 'programmes' && canCreateProg && (
                 <Button
                   size="sm"
+                  disabled={departmentsLookupQuery.isLoading || departmentsLookupQuery.isError || !allDepts?.length}
                   onClick={() => {
                     setProgCode('');
                     setProgName('');
@@ -661,6 +699,7 @@ export function AcademicDataPage() {
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={departmentsLookupQuery.isLoading || departmentsLookupQuery.isError || !allDepts?.length}
                   onClick={() => {
                     setCourseCode('');
                     setCourseTitle('');
@@ -677,6 +716,14 @@ export function AcademicDataPage() {
               {tab === 'courses' && canCreateOfferings && (
                 <Button
                   size="sm"
+                  disabled={
+                    coursesLookupQuery.isLoading ||
+                    coursesLookupQuery.isError ||
+                    semestersLookupQuery.isLoading ||
+                    semestersLookupQuery.isError ||
+                    !allCoursesLookup?.length ||
+                    !allSemesters?.length
+                  }
                   onClick={() => {
                     setOffCourseId('');
                     setOffCourseSearch('');
@@ -698,6 +745,7 @@ export function AcademicDataPage() {
                   <Button
                     size="sm"
                     variant="outline"
+                    disabled={offeringsLookupQuery.isLoading || offeringsLookupQuery.isError || !allOfferings?.length}
                     onClick={() => {
                       setBulkOfferingId(allOfferings?.[0]?.id ?? '');
                       setBulkRollText('');
@@ -708,6 +756,14 @@ export function AcademicDataPage() {
                   </Button>
                   <Button
                     size="sm"
+                    disabled={
+                      offeringsLookupQuery.isLoading ||
+                      offeringsLookupQuery.isError ||
+                      studentsLookupQuery.isLoading ||
+                      studentsLookupQuery.isError ||
+                      !allOfferings?.length ||
+                      !allStudents?.length
+                    }
                     onClick={() => {
                       setEnrolStudentId(allStudents?.[0]?.id ?? '');
                       setEnrolOfferingId(allOfferings?.[0]?.id ?? '');
@@ -730,10 +786,10 @@ export function AcademicDataPage() {
               {deptQuery.isLoading ? (
                 <TableSkeleton rows={4} cols={4} />
               ) : deptQuery.isError ? (
-                <div className="p-6 flex items-center justify-between gap-3 text-sm">
-                  <span className="text-[#BE123C]">Failed to load departments.</span>
-                  <Button size="sm" variant="outline" onClick={() => deptQuery.refetch()}>Retry</Button>
-                </div>
+                <QueryErrorState
+                  error={deptQuery.error}
+                  onRetry={() => void deptQuery.refetch()}
+                />
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
@@ -802,6 +858,9 @@ export function AcademicDataPage() {
                           )}
                         </tr>
                       ))}
+                      {!deptQuery.data?.data.length && (
+                        <tr><td colSpan={canEditDept || canDeleteDept ? 5 : 4} className="px-5 py-10 text-center text-sm text-text-muted">No departments match this search.</td></tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -816,10 +875,10 @@ export function AcademicDataPage() {
               {progQuery.isLoading ? (
                 <TableSkeleton rows={4} cols={5} />
               ) : progQuery.isError ? (
-                <div className="p-6 flex items-center justify-between gap-3 text-sm">
-                  <span className="text-[#BE123C]">Failed to load programmes.</span>
-                  <Button size="sm" variant="outline" onClick={() => progQuery.refetch()}>Retry</Button>
-                </div>
+                <QueryErrorState
+                  error={progQuery.error}
+                  onRetry={() => void progQuery.refetch()}
+                />
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
@@ -886,6 +945,9 @@ export function AcademicDataPage() {
                           )}
                         </tr>
                       ))}
+                      {!progQuery.data?.data.length && (
+                        <tr><td colSpan={canEditProg || canDeleteProg ? 6 : 5} className="px-5 py-10 text-center text-sm text-text-muted">No programmes match this search.</td></tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -929,10 +991,10 @@ export function AcademicDataPage() {
               {semQuery.isLoading ? (
                 <TableSkeleton rows={4} cols={4} />
               ) : semQuery.isError ? (
-                <div className="p-6 flex items-center justify-between gap-3 text-sm">
-                  <span className="text-[#BE123C]">Failed to load semesters.</span>
-                  <Button size="sm" variant="outline" onClick={() => semQuery.refetch()}>Retry</Button>
-                </div>
+                <QueryErrorState
+                  error={semQuery.error}
+                  onRetry={() => void semQuery.refetch()}
+                />
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
@@ -991,6 +1053,9 @@ export function AcademicDataPage() {
                           )}
                         </tr>
                       ))}
+                      {!semQuery.data?.data.length && (
+                        <tr><td colSpan={5} className="px-5 py-10 text-center text-sm text-text-muted">No semesters match this search.</td></tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1082,10 +1147,10 @@ export function AcademicDataPage() {
               {offeringsQuery.isLoading ? (
                 <TableSkeleton rows={5} cols={5} />
               ) : offeringsQuery.isError ? (
-                <div className="p-6 flex items-center justify-between gap-3 text-sm">
-                  <span className="text-[#BE123C]">Failed to load course offerings.</span>
-                  <Button size="sm" variant="outline" onClick={() => offeringsQuery.refetch()}>Retry</Button>
-                </div>
+                <QueryErrorState
+                  error={offeringsQuery.error}
+                  onRetry={() => void offeringsQuery.refetch()}
+                />
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
@@ -1159,6 +1224,9 @@ export function AcademicDataPage() {
                           )}
                         </tr>
                       ))}
+                      {!offeringsQuery.data?.data.length && (
+                        <tr><td colSpan={5} className="px-5 py-10 text-center text-sm text-text-muted">No course offerings match this search.</td></tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1173,10 +1241,10 @@ export function AcademicDataPage() {
               {enrolmentsQuery.isLoading ? (
                 <TableSkeleton rows={5} cols={4} />
               ) : enrolmentsQuery.isError ? (
-                <div className="p-6 flex items-center justify-between gap-3 text-sm">
-                  <span className="text-[#BE123C]">Failed to load enrolments.</span>
-                  <Button size="sm" variant="outline" onClick={() => enrolmentsQuery.refetch()}>Retry</Button>
-                </div>
+                <QueryErrorState
+                  error={enrolmentsQuery.error}
+                  onRetry={() => void enrolmentsQuery.refetch()}
+                />
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
@@ -1231,6 +1299,9 @@ export function AcademicDataPage() {
                           )}
                         </tr>
                       ))}
+                      {!enrolmentsQuery.data?.data.length && (
+                        <tr><td colSpan={5} className="px-5 py-10 text-center text-sm text-text-muted">No enrolments match this search.</td></tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1260,8 +1331,9 @@ export function AcademicDataPage() {
             className="space-y-4"
           >
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold">Department Code</label>
+              <label htmlFor="department-code" className="text-xs font-semibold">Department Code</label>
               <Input
+                id="department-code"
                 required
                 value={deptCode}
                 onChange={(e) => setDeptCode(e.target.value)}
@@ -1269,8 +1341,9 @@ export function AcademicDataPage() {
               />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold">Department Name</label>
+              <label htmlFor="department-name" className="text-xs font-semibold">Department Name</label>
               <Input
+                id="department-name"
                 required
                 value={deptName}
                 onChange={(e) => setDeptName(e.target.value)}
@@ -1313,8 +1386,9 @@ export function AcademicDataPage() {
           >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Code</label>
+                <label htmlFor="programme-code" className="text-xs font-semibold">Code</label>
                 <Input
+                  id="programme-code"
                   required
                   value={progCode}
                   onChange={(e) => setProgCode(e.target.value)}
@@ -1322,8 +1396,9 @@ export function AcademicDataPage() {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Level</label>
+                <label htmlFor="programme-level" className="text-xs font-semibold">Level</label>
                 <SelectInput
+                  id="programme-level"
                   value={progLevel}
                   onChange={(e) => setProgLevel(e.target.value as ProgrammeLevel)}
                 >
@@ -1334,8 +1409,9 @@ export function AcademicDataPage() {
               </div>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Programme Name</label>
+              <label htmlFor="programme-name" className="text-xs font-semibold">Programme Name</label>
               <Input
+                id="programme-name"
                 required
                 value={progName}
                 onChange={(e) => setProgName(e.target.value)}
@@ -1344,8 +1420,9 @@ export function AcademicDataPage() {
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Duration (Years)</label>
+                <label htmlFor="programme-duration" className="text-xs font-semibold">Duration (Years)</label>
                 <Input
+                  id="programme-duration"
                   type="number"
                   min={1}
                   max={10}
@@ -1355,8 +1432,9 @@ export function AcademicDataPage() {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Department</label>
+                <label htmlFor="programme-department" className="text-xs font-semibold">Department</label>
                 <SelectInput
+                  id="programme-department"
                   value={progDeptId}
                   onChange={(e) => setProgDeptId(e.target.value)}
                   required
@@ -1366,6 +1444,7 @@ export function AcademicDataPage() {
                       {d.code} — {d.name}
                     </option>
                   ))}
+                  {!allDepts?.length && !departmentsLookupQuery.isError && <option value="">No departments available</option>}
                 </SelectInput>
               </div>
             </div>
@@ -1478,8 +1557,9 @@ export function AcademicDataPage() {
             )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Semester Name</label>
+                <label htmlFor="semester-name" className="text-xs font-semibold">Semester Name</label>
                 <Input
+                  id="semester-name"
                   required
                   value={semName}
                   onChange={(e) => setSemName(e.target.value)}
@@ -1487,8 +1567,9 @@ export function AcademicDataPage() {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Term Number</label>
+                <label htmlFor="semester-term-number" className="text-xs font-semibold">Term Number</label>
                 <Input
+                  id="semester-term-number"
                   type="number"
                   min={1}
                   max={12}
@@ -1500,8 +1581,9 @@ export function AcademicDataPage() {
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Start Date</label>
+                <label htmlFor="semester-start-date" className="text-xs font-semibold">Start Date</label>
                 <Input
+                  id="semester-start-date"
                   type="date"
                   required
                   value={semStart}
@@ -1509,8 +1591,9 @@ export function AcademicDataPage() {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold">End Date</label>
+                <label htmlFor="semester-end-date" className="text-xs font-semibold">End Date</label>
                 <Input
+                  id="semester-end-date"
                   type="date"
                   required
                   value={semEnd}
@@ -1557,8 +1640,9 @@ export function AcademicDataPage() {
           >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Course Code</label>
+                <label htmlFor="course-code" className="text-xs font-semibold">Course Code</label>
                 <Input
+                  id="course-code"
                   required
                   value={courseCode}
                   onChange={(e) => setCourseCode(e.target.value)}
@@ -1566,8 +1650,9 @@ export function AcademicDataPage() {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Credits</label>
+                <label htmlFor="course-credits" className="text-xs font-semibold">Credits</label>
                 <Input
+                  id="course-credits"
                   type="number"
                   min={0}
                   max={24}
@@ -1578,8 +1663,9 @@ export function AcademicDataPage() {
               </div>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Title</label>
+              <label htmlFor="course-title" className="text-xs font-semibold">Title</label>
               <Input
+                id="course-title"
                 required
                 value={courseTitle}
                 onChange={(e) => setCourseTitle(e.target.value)}
@@ -1587,13 +1673,14 @@ export function AcademicDataPage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Department</label>
-              <SelectInput value={courseDeptId} onChange={(e) => setCourseDeptId(e.target.value)}>
+              <label htmlFor="course-department" className="text-xs font-semibold">Department</label>
+              <SelectInput id="course-department" value={courseDeptId} onChange={(e) => setCourseDeptId(e.target.value)}>
                 {allDepts?.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.code} — {d.name}
                   </option>
                 ))}
+                {!allDepts?.length && !departmentsLookupQuery.isError && <option value="">No departments available</option>}
               </SelectInput>
             </div>
             <div className="flex justify-end gap-2 pt-2">
@@ -1645,16 +1732,19 @@ export function AcademicDataPage() {
                   <Button type="button" size="sm" variant="outline" onClick={() => retryLookup()}>Retry</Button>
                 </div>}
                 <SelectInput aria-label="Select course" required value={offCourseId} onChange={(e) => setOffCourseId(e.target.value)}>
-                  <option value="">{findingCourses ? 'Searching…' : allCourses?.length === 0 ? 'No matches — change the search' : 'Select a course'}</option>
-                  {allCourses?.map((c) => (
+                  <option value="">{findingCourses ? 'Searching…' : courseOptions?.length === 0 ? 'No matches — change the search' : 'Select a course'}</option>
+                  {courseOptions?.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.code} — {c.title}
                     </option>
                   ))}
+                  {!courseOptions?.length && !lookupFailed && (
+                    <option value="">No courses available</option>
+                  )}
                 </SelectInput>
                 {offCourseId ? (
-                  <p className="break-words text-sm text-text-secondary">{allCourses?.find(c => c.id === offCourseId)?.title}</p>
-                ) : allCourses?.length === 40 && (
+                  <p className="break-words text-sm text-text-secondary">{courseOptions?.find(c => c.id === offCourseId)?.title}</p>
+                ) : courseOptions?.length === 40 && (
                   <p className="text-xs text-text-secondary">Showing the first 40 matches. Refine your search to find another course.</p>
                 )}
               </div>
@@ -1662,19 +1752,27 @@ export function AcademicDataPage() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {!offeringModal.editing && (
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold">Semester</label>
-                  <SelectInput value={offSemId} onChange={(e) => setOffSemId(e.target.value)}>
+                  <label htmlFor="offering-semester" className="text-xs font-semibold">Semester</label>
+                  <SelectInput
+                    id="offering-semester"
+                    value={offSemId}
+                    onChange={(e) => setOffSemId(e.target.value)}
+                  >
                     {allSemesters?.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name}
                       </option>
                     ))}
+                    {!allSemesters?.length && !semestersLookupQuery.isError && (
+                      <option value="">No semesters available</option>
+                    )}
                   </SelectInput>
                 </div>
               )}
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Section</label>
+                <label htmlFor="offering-section" className="text-xs font-semibold">Section</label>
                 <Input
+                  id="offering-section"
                   required
                   value={offSection}
                   onChange={(e) => setOffSection(e.target.value)}
@@ -1690,13 +1788,16 @@ export function AcademicDataPage() {
               </div>
             </div>
             <div className="space-y-1">
-              <span className="text-xs font-semibold block">Assigned Faculty</span>
+              <span id="assigned-faculty-label" className="text-xs font-semibold block">
+                Assigned Faculty
+              </span>
               <div className="max-h-36 overflow-y-auto rounded-md border border-border p-2 space-y-1">
                 {(allFaculty ?? []).map((f) => {
                   const checked = offFacultyIds.includes(f.id);
                   return (
                     <label key={f.id} className="flex items-center gap-2 text-xs cursor-pointer">
                       <input
+                        aria-labelledby="assigned-faculty-label"
                         type="checkbox"
                         checked={checked}
                         onChange={(e) =>
@@ -1745,8 +1846,9 @@ export function AcademicDataPage() {
             className="space-y-3.5"
           >
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Student</label>
+              <label htmlFor="enrolment-student" className="text-xs font-semibold">Student</label>
               <SelectInput
+                id="enrolment-student"
                 value={enrolStudentId}
                 onChange={(e) => setEnrolStudentId(e.target.value)}
               >
@@ -1755,11 +1857,13 @@ export function AcademicDataPage() {
                     {st.rollNumber} — {st.user.fullName}
                   </option>
                 ))}
+                {!allStudents?.length && !studentsLookupQuery.isError && <option value="">No students available</option>}
               </SelectInput>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Course Offering</label>
+              <label htmlFor="enrolment-offering" className="text-xs font-semibold">Course Offering</label>
               <SelectInput
+                id="enrolment-offering"
                 value={enrolOfferingId}
                 onChange={(e) => setEnrolOfferingId(e.target.value)}
               >
@@ -1768,6 +1872,7 @@ export function AcademicDataPage() {
                     {off.course.code} — {off.course.title} (Sec {off.section})
                   </option>
                 ))}
+                {!allOfferings?.length && !offeringsLookupQuery.isError && <option value="">No course offerings available</option>}
               </SelectInput>
             </div>
             <div className="flex justify-end gap-2 pt-2">
@@ -1810,6 +1915,7 @@ export function AcademicDataPage() {
                     {off.course.code} — {off.course.title} (Sec {off.section})
                   </option>
                 ))}
+                {!allOfferings?.length && !offeringsLookupQuery.isError && <option value="">No course offerings available</option>}
               </SelectInput>
             </div>
             <div className="space-y-1">
