@@ -62,7 +62,24 @@
   background: #334155;
 }
 
+.published-week > .overflow-x-auto { border: 0; border-radius: 0; }
+.published-week td { overflow-wrap: anywhere; }
+
 @media print {
+  .published-week + .published-week { break-before: page; }
+  .published-week, .published-week > .overflow-x-auto { overflow: visible; }
+  .published-week > header { background: white; padding: 4pt 8pt; break-after: avoid; }
+  .published-week > header * { color: #0b1f3a; }
+  .published-week tr { break-inside: avoid; }
+  .published-week th, .published-week td { padding: 3pt; min-width: 0; }
+  .published-week th:first-child { width: 72pt; }
+  .published-week table * { font-size: 8pt; line-height: 1.2; }
+  .published-week td .border-l-2 { padding: 1pt 3pt; }
+  .published-week td .border-l-2 > span { margin-top: 0; }
+  .published-week td .border-l-2 > span:first-child { display: flex; }
+  .published-week td .border-l-2 > span:not(:first-child) { display: inline; }
+  .published-week td .border-l-2 > span:nth-child(3)::before { content: ' · '; }
+  .published-week tbody tr:not(:has(td .border-l-2)) { display: none; }
   @page {
     size: landscape;
     margin: 12mm;

@@ -157,6 +157,7 @@ export interface Course {
 }
 
 export interface CourseOffering {
+  programmeIds?: string[];
   id: string;
   courseId: string;
   semesterId: string;
@@ -332,6 +333,8 @@ export interface MaterialContextsResponse {
 export type TimetableStatus =
   | 'DRAFT'
   | 'SUBMITTED'
+  | 'DEAN_APPROVED'
+  | 'DEAN_REJECTED'
   | 'HOD_APPROVED'
   | 'HOD_REJECTED'
   | 'PUBLISHED'
@@ -439,6 +442,10 @@ export interface TimetableChangeRequest {
 }
 
 export interface TimetableDraftSummary {
+  programmeId: string | null;
+  programme: {code:string;name:string} | null;
+  section: string | null;
+  batchLabel: string | null;
   id: string;
   semesterId: string;
   departmentId: string;
@@ -486,6 +493,7 @@ export interface TimetableDraftDetail extends TimetableDraftSummary {
 }
 
 export interface TimetableMetaResponse {
+  programmes: {id:string;departmentId:string;code:string;name:string}[];
   semesters: Semester[];
   departments: Department[];
   courseOfferings: CourseOffering[];
@@ -505,6 +513,9 @@ export interface TimetableMetaResponse {
 export interface PublishedTimetableResponse {
   entries: TimetableEntry[];
   drafts: Array<{
+    programme: {code:string;name:string} | null;
+    batchLabel: string | null;
+    section: string | null;
     id: string;
     title: string;
     versionNumber: number;

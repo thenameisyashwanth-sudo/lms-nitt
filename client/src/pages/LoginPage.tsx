@@ -17,18 +17,40 @@ import { ApiClientError, apiRequest } from '@/lib/api';
 
 const SHOW_DEV_ACCOUNTS = import.meta.env.DEV && import.meta.env.VITE_SHOW_DEV_ACCOUNTS === 'true';
 
-const DEMO_ACCOUNTS = [
+const officeAccounts = [
   { email: 'director.demo@nitt.edu', role: 'Director' },
   { email: 'registrar.demo@nitt.edu', role: 'Registrar' },
   { email: 'admin@nitt.edu', role: 'System Administrator' },
   { email: 'dean.acad@nitt.edu', role: 'Dean (Academics)' },
-  { email: 'hod.cse@nitt.edu', role: 'HoD CSE · Faculty · Ph.D. Committee' },
-  { email: 'faculty.cse@nitt.edu', role: 'Faculty (CS302)' },
-  { email: 'student.cse@nitt.edu', role: 'B.Tech CSE Student' },
-  { email: 'phd.cse@nitt.edu', role: 'Ph.D. CSE Scholar' },
 ];
 
+const demoDepartments = ['ARCH', 'CE', 'CL', 'CSE', 'ECE', 'EE', 'ICE', 'MECH', 'MME', 'PROD'];
+function accounts(code: string, prefix: string, count: number, role: string) {
+  return Array.from({ length: count }, (_, i) => ({
+    email: `${prefix}${i ? i + 1 : ''}.${code.toLowerCase()}@nitt.edu`,
+    role,
+  }));
+}
+
+const demoGroups = SHOW_DEV_ACCOUNTS ? [
+  { label: 'Institute offices', members: officeAccounts },
+  {
+    label: 'Ph.D. scholars',
+    members: demoDepartments.flatMap(code => accounts(code, 'phd', code === 'CSE' ? 2 : 1, code)),
+  },
+  ...demoDepartments.map(code => ({
+    label: code,
+    members: [
+      ...accounts(code, 'hod', 1, code === 'CSE' ? 'HoD · Faculty · Committee' : 'HoD'),
+      ...accounts(code, 'faculty', code === 'CSE' ? 4 : 3, 'Faculty'),
+      ...accounts(code, 'student', code === 'CSE' ? 6 : 5, code === 'ARCH' ? 'B.Arch.' : 'B.Tech.'),
+    ],
+  })),
+] : [];
+
 export function LoginPage() {
+  const demoPanel = React.useRef<HTMLDetailsElement>(null);
+  const signInButton = React.useRef<HTMLButtonElement>(null);
   const { login } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -238,6 +260,7 @@ export function LoginPage() {
           </div>
 
           <Button
+            ref={signInButton}
             type="submit"
             className="w-full h-12 rounded-lg bg-[#174650] hover:bg-[#103841] text-white font-medium"
             disabled={submitting}
@@ -254,24 +277,36 @@ export function LoginPage() {
 
         {/* Dev Quick-Fill (Collapsed by default, gated by env) */}
         {SHOW_DEV_ACCOUNTS && (
-          <details className="group mt-4 border-t border-slate-100 pt-3">
-            <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-medium text-slate-500 hover:text-slate-800">
-              <span>Development accounts</span>
-              <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+          <details ref={demoPanel} className="group/demo mt-4 border-t border-slate-200 pt-3">
+            <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium text-slate-600 hover:text-[#0B1F3A]">
+              Development accounts
+              <ChevronDown aria-hidden="true" className="h-4 w-4 transition-transform group-open/demo:rotate-180" />
             </summary>
-            <div className="mt-2.5 grid grid-cols-1 gap-1.5">
-              {DEMO_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.email}
-                  type="button"
-                  onClick={() => fillDemo(acc.email)}
-                  className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left hover:border-[#0B1F3A] hover:bg-white transition-colors"
-                >
-                  <span className="font-mono text-[11px] font-medium text-[#0B1F3A] truncate">
-                    {acc.email}
-                  </span>
-                  <span className="text-[10px] text-slate-500 ml-2 max-w-[45%] text-right">{acc.role}</span>
-                </button>
+            <div className="mt-3 max-h-[45vh] divide-y divide-slate-200 overflow-y-auto rounded-md border border-slate-200 bg-white text-[#0B1F3A]">
+              {demoGroups.map(({ label, members }) => (
+                <details key={label} className="group/accounts">
+                  <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-3 text-sm font-semibold hover:bg-slate-50 group-open/accounts:bg-slate-100 focus-visible:outline-offset-[-2px]">
+                    {label}
+                    <span className="ml-auto text-xs font-normal tabular-nums text-slate-600">{members.length}</span>
+                    <ChevronDown aria-hidden="true" className="h-4 w-4 transition-transform group-open/accounts:rotate-180" />
+                  </summary>
+                  {members.map(account => (
+                    <button
+                      key={account.email}
+                      type="button"
+                      onClick={() => {
+                        fillDemo(account.email);
+                        setShowPassword(false);
+                        if (demoPanel.current) demoPanel.current.open = false;
+                        signInButton.current?.focus();
+                      }}
+                      className="flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-slate-100 px-3 py-3 text-left text-xs hover:bg-slate-50 focus-visible:outline-offset-[-2px]"
+                    >
+                      <span className="font-medium [overflow-wrap:anywhere]">{account.email}</span>
+                      <span className="text-slate-600">{account.role}</span>
+                    </button>
+                  ))}
+                </details>
               ))}
             </div>
           </details>

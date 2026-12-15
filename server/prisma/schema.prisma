@@ -50,6 +50,8 @@ enum TimetableStatus {
   SUBMITTED
   HOD_APPROVED
   HOD_REJECTED
+  DEAN_APPROVED
+  DEAN_REJECTED
   PUBLISHED
   WITHDRAWN
 }
@@ -278,6 +280,7 @@ model Department {
 }
 
 model Programme {
+  timetableDrafts TimetableDraft[]
   id            String         @id @default(uuid())
   code          String         @unique
   name          String
@@ -546,6 +549,11 @@ model Room {
 }
 
 model TimetableDraft {
+  programmeId String? @map("programme_id")
+  programme Programme? @relation(fields: [programmeId], references: [id], onDelete: Restrict)
+  batchLabel String? @map("batch_label")
+  section String?
+  submittedById String? @map("submitted_by_id")
   id                   String          @id @default(uuid())
   semesterId           String          @map("semester_id")
   departmentId         String          @map("department_id")

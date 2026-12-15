@@ -57,16 +57,25 @@ const search = z.object({
 // Keep personal search terms out of URLs, browser history and audit payloads.
 router.post('/search', async (req, res, next) => {
   try {
-    const { query, page } = search.parse(req.body);
+    const live = env.NODE_ENV !== 'production';
+    const { query, page } = (live ? search.extend({query:z.string().trim().min(1).max(100)}) : search).parse(req.body);
     // Prisma contains uses LIKE patterns. Keep punctuation literal in names and roll numbers.
     const match = { contains: query.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const };
     const subject = { OR: [{ code: match }, { title: match }] };
+    const short = live && query.length < 3;
+    const prefix = {startsWith:match.contains,mode:match.mode};
     const where: Prisma.StudentProfileWhereInput = { OR: [
+      ...(live && /^p(?:h\.?d?\.?)?$/i.test(query) ? [{programme:{level:'PHD' as const}}] : []),
+      ...(short ? [
+        {rollNumber:prefix},{user:{fullName:prefix}},{user:{email:prefix}},
+        {department:{OR:[{code:prefix},{name:prefix}]}},{programme:{code:prefix}},
+      ] : [
       { rollNumber: match }, { user: { fullName: match } }, { user: { email: match } },
       { programme: { OR: [{ code: match }, { name: match }] } },
       { department: { OR: [{ code: match }, { name: match }] } },
       { enrolments: { some: { courseOffering: { course: subject } } } },
       { prescribedCourses: { some: { course: subject } } },
+      ]),
     ] };
     const limit = 15;
     const [total, rows] = await prisma.$transaction([
@@ -78,6 +87,84 @@ router.post('/search', async (req, res, next) => {
       entityType: 'StudentProfile', auditScope: 'SYSTEM', newValue: { office: res.locals.office, page } });
     sendSuccess(res, rows, 200, buildPaginationMeta(page, limit, total));
   } catch (err) { next(err); }
+});
+
+// Local demonstration only. A production student-records grant never enables this directory.
+const directoryRequest = z.object({
+  query: z.string().trim().max(100).default(''),
+  group: z.enum(['All', 'Faculty', 'HoDs', 'Offices', 'Departments']).default('All'),
+  page: search.shape.page,
+}).strict();
+
+router.post('/directory', async (req, res, next) => {
+  try {
+    if (env.NODE_ENV === 'production' || !req.auth!.assignments.some(a =>
+      a.roleCode === 'DIRECTOR' && a.scopeType === 'INSTITUTE' && a.permissions.includes('student_records:read'))) {
+      throw new AppError(403, 'FORBIDDEN', 'Directory access is restricted.');
+    }
+    const {query, group, page} = directoryRequest.parse(req.body);
+    const match = { contains: query.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const };
+    const active = { isActive: true, revokedAt: null };
+    const faculty = { ...active, role: {code:'FACULTY' as const} };
+    const hod = { ...active, role: {code:'HOD' as const} };
+    const offices: Prisma.UserRoleAssignmentWhereInput = {
+      ...active, scopeType:'INSTITUTE', role:{code:{in:['DEAN_ACADEMICS','REGISTRAR']}},
+    };
+    const appointment = group === 'Faculty' ? faculty : group === 'HoDs' ? hod :
+      group === 'Offices' ? offices : {OR:[faculty, hod, offices]};
+    const units = await prisma.department.findMany({
+      where:{isActive:true}, orderBy:{code:'asc'},
+      select:{id:true,code:true,name:true,_count:{select:{
+        students:{where:{user:{isActive:true}}},
+        faculty:{where:{user:{isActive:true,roleAssignments:{some:{OR:[faculty,hod]}}}}},
+        programmes:{where:{isActive:true}},courses:{where:{isActive:true}},
+      }}},
+    });
+    const term = query.toLowerCase();
+    const matching = units.filter(d => (d.code+' '+d.name).toLowerCase().includes(term));
+    const where: Prisma.UserWhereInput = {
+      isActive:true, roleAssignments:{some:appointment},
+      ...(query ? {OR:[
+        {fullName:match},{email:match},
+        {facultyProfile:{OR:[{designation:match},{employeeCode:match},
+          {departmentId:{in:matching.map(d=>d.id)}}]}},
+        {roleAssignments:{some:{...active,role:{code:{in:['HOD','FACULTY','DEAN_ACADEMICS','REGISTRAR']},name:match}}}},
+        {roleAssignments:{some:{...hod,scopeType:'DEPARTMENT',scopeId:{in:matching.map(d=>d.id)}}}},
+      ]} : {}),
+    };
+    const limit = 12;
+    const [total, people] = await prisma.$transaction([
+      prisma.user.count({where}),
+      prisma.user.findMany({
+        where, take:group==='Departments'?0:limit, skip:(page-1)*limit, orderBy:[{fullName:'asc'},{id:'asc'}],
+        select:{
+          fullName:true,email:true,avatarUrl:true,
+          roleAssignments:{where:{OR:[faculty,hod,offices]},select:{
+            role:{select:{code:true,name:true}},scopeType:true,scopeId:true,grantedAt:true,
+          },orderBy:{grantedAt:'asc'}},
+          facultyProfile:{select:{
+            employeeCode:true,designation:true,department:codeName,
+            courseAssignments:{where:{courseOffering:{semester:{isActive:true}}},select:{
+              courseOffering:{select:{course,section:true}},
+            }},
+            _count:{select:{supervisedProjects:true,phdCommittees:{where:{committeeRole:{in:['GUIDE','CO_GUIDE']}}}}},
+          }},
+        },
+      }),
+    ]);
+    const staff = people.map(({roleAssignments,...person}) => ({
+      ...person,
+      appointments:roleAssignments.map(a=>({
+        title:a.role.name, since:a.grantedAt,
+        department:a.scopeType==='DEPARTMENT'?units.find(d=>d.id===a.scopeId)?.code:null,
+      })).filter((a,i,all)=>all.findIndex(b=>b.title===a.title && b.department===a.department)===i),
+    }));
+    await auditLog({req,action:'SEARCH_INSTITUTE_DIRECTORY',module:'STUDENT_RECORDS',
+      entityType:'Directory',auditScope:'SYSTEM',newValue:{group,page}});
+    sendSuccess(res,{staff,departments:group==='Departments'||group==='All'
+      ? matching.map(({code,name,_count})=>({code,name,counts:_count})) : []},
+      200,buildPaginationMeta(page,limit,group==='Departments'?0:total));
+  } catch(err) { next(err); }
 });
 
 router.get('/:id', async (req, res, next) => {

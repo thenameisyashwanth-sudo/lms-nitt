@@ -353,6 +353,8 @@ export function formatDayName(dayOfWeek: number, short = false): string {
 const TIMETABLE_STATUS_LABELS: Record<TimetableStatus, string> = {
   DRAFT: 'Draft',
   SUBMITTED: 'Submitted',
+  DEAN_APPROVED: 'Dean approved',
+  DEAN_REJECTED: 'Returned by Dean',
   HOD_APPROVED: 'HoD Approved',
   HOD_REJECTED: 'Returned',
   PUBLISHED: 'Published',

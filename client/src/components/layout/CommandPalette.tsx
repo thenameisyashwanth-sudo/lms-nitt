@@ -62,7 +62,7 @@ export function CommandPalette({
     const list: CommandItem[] = [
       {
         id: 'nav-dashboard',
-        label: hasPermission('student_records:read') ? 'Student records' : 'Dashboard',
+        label: hasPermission('student_records:read') ? (import.meta.env.DEV && activeAssignment?.roleCode === 'DIRECTOR' ? 'Institute directory' : 'Student records') : 'Dashboard',
         section: 'Navigation',
         keywords: 'home overview dashboard',
         icon: <LayoutDashboard className="h-4 w-4" />,

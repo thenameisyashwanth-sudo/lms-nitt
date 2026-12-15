@@ -6,6 +6,7 @@ import {
   Calendar,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Download,
   Edit3,
@@ -45,6 +46,7 @@ import {
   PublishedTimetableResponse,
   TimetableChangeRequest,
   TimetableConflict,
+  CourseOffering,
   TimetableDraftDetail,
   TimetableDraftSummary,
   TimetableEntry,
@@ -57,6 +59,8 @@ type PageTab = 'published' | 'drafts' | 'requests';
 const STATUS_BADGE: Record<TimetableStatus, 'default' | 'warning' | 'info' | 'success' | 'danger'> = {
   DRAFT: 'default',
   SUBMITTED: 'warning',
+  DEAN_APPROVED: 'info',
+  DEAN_REJECTED: 'danger',
   HOD_APPROVED: 'info',
   HOD_REJECTED: 'danger',
   PUBLISHED: 'success',
@@ -74,7 +78,7 @@ const REQUEST_STATUS_BADGE: Record<
 };
 
 export function TimetablePage() {
-  const { activeAssignment, assignments, hasPermission } = useAuth();
+  const { user, activeAssignment, assignments, hasPermission } = useAuth();
   const { toast } = useToast();
   const qc = useQueryClient();
 
@@ -83,9 +87,9 @@ export function TimetablePage() {
   const isHod = activeRole ? activeRole === 'HOD' : assignments.some((a) => a.roleCode === 'HOD');
   const isAdmin = activeRole ? activeRole === 'ADMIN' : assignments.some((a) => a.roleCode === 'ADMIN');
   const canSeeDrafts = isDean || isHod || isAdmin;
-  const canRequestChange =
-    hasPermission('timetable:request_change') &&
-    (activeRole ? activeRole !== 'ADMIN' : assignments.some((a) => a.roleCode !== 'ADMIN'));
+  const canSubmitChange = !isAdmin && !assignments.some(a => a.roleCode === 'DEAN_ACADEMICS') &&
+    hasPermission('timetable:request_change');
+  const canRequestChange = isDean || canSubmitChange;
 
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
@@ -126,6 +130,8 @@ export function TimetablePage() {
 
   // Create draft modal
   const [createDraftOpen, setCreateDraftOpen] = useState(false);
+  const [programmeId, setProgrammeId] = useState('');
+  const [cohortKey, setCohortKey] = useState('');
   const [newDraftTitle, setNewDraftTitle] = useState('');
   const [newDraftSemId, setNewDraftSemId] = useState('');
   const [newDraftDeptId, setNewDraftDeptId] = useState('');
@@ -167,7 +173,7 @@ export function TimetablePage() {
   const [reviewReqNote, setReviewReqNote] = useState('');
 
   const metaQuery = useQuery({
-    queryKey: ['timetable-meta'],
+    queryKey: ['timetable-meta', activeAssignment?.id],
     queryFn: async () => (await apiRequest<TimetableMetaResponse>('/timetables/meta')).data,
   });
 
@@ -243,6 +249,7 @@ export function TimetablePage() {
           semesterId: newDraftSemId,
           departmentId: newDraftDeptId,
           title: newDraftTitle.trim(),
+          ...(cohort && {programmeId,section:cohort.section,batchLabel:cohort.batchLabel ?? undefined}),
         }),
       }),
     onSuccess: (res) => {
@@ -308,7 +315,7 @@ export function TimetablePage() {
       apiRequest(`/timetables/drafts/${draftId}/submit`, { method: 'POST' }),
     onSuccess: () => {
       invalidateTimetables();
-      toast('Timetable submitted for HoD approval', { variant: 'success' });
+      toast(draftDetail?.isDepartmentProposal ? 'Submitted to the Dean for approval' : 'Submitted to the HoD for approval', { variant: 'success' });
     },
     onError,
   });
@@ -432,6 +439,8 @@ export function TimetablePage() {
   };
 
   const openCreateDraftModal = () => {
+    setProgrammeId('');
+    setCohortKey('');
     setNewDraftSemId(filterSemesterId || activeSemester?.id || meta?.semesters[0]?.id || '');
     setNewDraftDeptId(filterDeptId || (meta?.departments.length === 1 ? meta.departments[0].id : ''));
     setNewDraftTitle('');
@@ -443,7 +452,7 @@ export function TimetablePage() {
     preset?: { dayOfWeek: number; startTime: string; endTime: string; slotLabel: string }
   ) => {
     const deptOfferings = (meta?.courseOfferings ?? []).filter(
-      (o) => o.semester.id === draft.semesterId && o.course.departmentId === draft.departmentId
+      (o) => matchesDraft(o,draft)
     );
     const firstOff = deptOfferings[0];
     const defaultFacId =
@@ -490,13 +499,34 @@ export function TimetablePage() {
   const canCreateDraft = isDean || (isHod && Boolean(meta?.hodProposalEnabled));
   const draftDetail = draftDetailQuery.data;
 
+  const schedules = useMemo(() => {
+    const data = publishedQuery.data;
+    if (!data) return [];
+    // The timetable owner can differ from the department offering a shared course.
+    const grouped = new Map<string, TimetableEntry[]>();
+    for (const entry of data.entries) {
+      const rows = grouped.get(entry.draftId) ?? [];
+      rows.push(entry);
+      grouped.set(entry.draftId, rows);
+    }
+    const priority = ['CSE', 'ECE', 'EE'];
+    const rank = (code: string) => priority.includes(code) ? priority.indexOf(code) : priority.length;
+    return data.drafts.map(draft => ({ ...draft, entries: grouped.get(draft.id) ?? [] }))
+      .sort((a,b) => rank(a.department.code) - rank(b.department.code)
+        || a.department.code.localeCompare(b.department.code)
+        || b.semester.academicYear.label.localeCompare(a.semester.academicYear.label)
+        || a.semester.name.localeCompare(b.semester.name));
+  }, [publishedQuery.data]);
+
+  const cohorts = new Map((meta?.courseOfferings ?? []).filter(o =>
+    o.semester.id === newDraftSemId && o.course.departmentId === newDraftDeptId &&
+    (!o.programmeIds || o.programmeIds.includes(programmeId))
+  ).map(o => [JSON.stringify([o.batchLabel,o.section]),o]));
+  const cohort = cohorts.get(cohortKey);
+
   const draftOfferings = useMemo(() => {
     if (!draftDetail || !meta) return [];
-    return meta.courseOfferings.filter(
-      (o) =>
-        o.semester.id === draftDetail.semesterId &&
-        o.course.departmentId === draftDetail.departmentId
-    );
+    return meta.courseOfferings.filter(o => matchesDraft(o, draftDetail));
   }, [draftDetail, meta]);
 
   return (
@@ -624,7 +654,7 @@ export function TimetablePage() {
               }}
               className="w-full sm:max-w-60 font-normal"
             >
-              <option value="">All Departments</option>
+              <option value="">{isDean || isAdmin ? 'All Departments' : 'All my departments'}</option>
               {(meta?.departments ?? []).map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.code} — {d.name}
@@ -651,16 +681,16 @@ export function TimetablePage() {
       {/* TAB 1: PUBLISHED SCHEDULE */}
       {tab === 'published' && (
         <div className="space-y-4">
-          <div className="no-print flex flex-wrap items-center justify-between gap-3">
+          <div id="schedule-index" className="no-print flex scroll-mt-20 flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-sans text-lg font-semibold text-text-primary">Weekly schedule</h2>
               <p className="mt-1 text-xs text-text-secondary">
-                {publishedQuery.data?.technicalSupportOnly && !filterDeptId ? 'Institute-wide schedule' :
-                  publishedQuery.data && `${publishedQuery.data.entries.length} scheduled ${publishedQuery.data.entries.length === 1 ? 'session' : 'sessions'}`}
+                {schedules.length > 1 && `${schedules.length} timetables · `}
+                {publishedQuery.data && `${publishedQuery.data.entries.length} scheduled ${publishedQuery.data.entries.length === 1 ? 'session' : 'sessions'}`}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <details className="relative" onBlur={e => {
+              <details className="group/export relative" onBlur={e => {
                 if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
               }} onKeyDown={e => {
                 if (e.key === 'Escape') {
@@ -668,14 +698,19 @@ export function TimetablePage() {
                   e.currentTarget.querySelector('summary')?.focus();
                 }
               }}>
-                <summary className="cursor-pointer rounded px-2 py-2 text-sm font-medium text-text-secondary hover:bg-canvas-subtle">
-                  {hasPermission('timetable:export') ? 'Print and export' : 'Print options'}
+                <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md border border-border bg-canvas-surface px-3.5 py-2 text-sm font-semibold text-text-primary hover:bg-canvas-subtle focus-visible:outline-2 group-open/export:border-[#b29559] [&::-webkit-details-marker]:hidden">
+                  <Printer size={16} aria-hidden="true"/>
+                  {hasPermission('timetable:export') ? 'Print & export' : 'Print options'}
+                  <ChevronDown size={15} aria-hidden="true" className="ml-1 text-text-secondary group-open/export:rotate-180"/>
                 </summary>
                 <div className="absolute left-0 z-20 mt-2 grid w-52 rounded-md border border-border bg-canvas-surface p-1.5 shadow-lg sm:left-auto sm:right-0"
                   onClick={e => {
                     const disclosure = e.currentTarget.closest('details');
                     if (disclosure) { disclosure.open = false; disclosure.querySelector('summary')?.focus(); }
                   }}>
+                  <p className="border-b border-border px-3 py-2 text-xs font-medium text-text-secondary">
+                    {schedules.length > 1 ? `All ${schedules.length} timetables` : 'Current selection'}
+                  </p>
                   {hasPermission('timetable:export') && <>
                     <Button variant="ghost" className="justify-start" onClick={() => handleExport('csv')}><FileSpreadsheet />Download CSV</Button>
                     <Button variant="ghost" className="justify-start" onClick={() => handleExport('ics')}><Download />Calendar file (.ics)</Button>
@@ -683,7 +718,7 @@ export function TimetablePage() {
                   <Button variant="ghost" className="justify-start" onClick={() => window.print()}><Printer />Print timetable</Button>
                 </div>
               </details>
-              {canRequestChange && (publishedQuery.data?.drafts.length ?? 0) > 0 && (
+              {canSubmitChange && (publishedQuery.data?.drafts.length ?? 0) > 0 && (
                 <Button
                   size="sm"
                   onClick={openRequestChangeModal}
@@ -712,15 +747,45 @@ export function TimetablePage() {
               <CalendarDays className="mx-auto h-10 w-10 text-slate-400" />
               <h3 className="mt-3 text-base font-semibold">No published schedule entries found</h3>
               <p className="mt-1 text-xs text-text-muted">
-                Published timetables for your courses or department will appear here once approved.
+                {activeRole === 'FACULTY'
+                  ? meta?.courseOfferings.length === 0
+                    ? 'No courses are assigned to your teaching profile. Contact your department if a class is missing.'
+                    : 'No teaching sessions have been published for this selection.'
+                  : 'Published timetables for your courses or department will appear here once approved.'}
               </p>
             </Card>
           ) : (
-            <WeeklyScheduleGrid
-              entries={publishedQuery.data.entries}
-              slots={meta?.slots ?? []}
-              showSaturday={showSaturday}
-            />
+            <div className="space-y-6 print:space-y-0">
+              {schedules.length > 1 && (
+                <nav aria-label="Jump to timetable" className="no-print flex flex-wrap items-center gap-2">
+                  <span className="mr-1 text-sm text-text-secondary">Jump to</span>
+                  {schedules.map(s => <a key={s.id} href={'#schedule-'+s.id}
+                    className="rounded-md border border-border bg-canvas-surface px-3 py-2 text-xs font-semibold text-text-primary hover:border-[#b29559]">
+                    {s.department.code}{s.programme && ' · '+cohortLabel(s)}{!filterSemesterId && ' · '+s.semester.name}
+                  </a>)}
+                </nav>
+              )}
+              {schedules.map(s => (
+                <section key={s.id} id={'schedule-'+s.id} aria-labelledby={'heading-'+s.id}
+                  className="published-week scroll-mt-20 overflow-hidden rounded-lg border border-border bg-canvas-surface">
+                  <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-[#aa7816] bg-[#d1a849] text-[#101e32] px-4 py-3.5 sm:px-6 dark:border-[#966c18] dark:bg-[#c19a42]">
+                    <div className="min-w-0 flex-1 basis-80">
+                      <h3 id={'heading-'+s.id} className="flex flex-col gap-1 font-sans text-base font-semibold leading-snug text-[#101e32] sm:flex-row sm:items-center sm:gap-4">
+                        <span className="shrink-0 text-sm font-bold tracking-wide text-[#101e32] sm:border-r sm:border-[#101e32]/40 sm:pr-4">{s.department.code}</span>
+                        {s.department.name}
+                      </h3>
+                      {s.programme && <p className="mt-1 break-words text-sm text-[#202838]">{cohortLabel(s)}</p>}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] font-medium tabular-nums text-[#202838]">
+                      <span>{s.semester.name} · {s.semester.academicYear.label}</span>
+                      <span className="border-l border-[#101e32]/40 pl-4 font-semibold text-[#101e32]">{s.entries.length} {s.entries.length === 1 ? 'session' : 'sessions'}</span>
+                      {schedules.length > 1 && <a href="#schedule-index" className="no-print font-semibold underline underline-offset-4 hover:decoration-2">Back to top ↑</a>}
+                    </div>
+                  </header>
+                  <WeeklyScheduleGrid entries={s.entries} slots={meta?.slots ?? []} showSaturday={showSaturday}/>
+                </section>
+              ))}
+            </div>
           )}
         </div>
       )}
@@ -800,7 +865,7 @@ export function TimetablePage() {
                               className="h-12 cursor-pointer hover:bg-canvas-subtle/60 transition-colors"
                             >
                               <td className="px-4 py-2.5">
-                                <div className="font-medium text-text-primary">{d.title}</div>
+                                <div className="font-medium text-text-primary">{d.title}</div><div className="text-xs text-text-secondary">{cohortLabel(d)}</div>
                                 <div className="text-[11px] text-text-muted flex items-center gap-2">
                                   <span className="font-mono">v{d.versionNumber}</span>
                                   <span>·</span>
@@ -881,7 +946,7 @@ export function TimetablePage() {
                               ? 'Add at least one class slot before submitting'
                               : draftDetail.conflicts.length > 0
                               ? 'Resolve all conflicts before submitting for approval'
-                              : 'Submit timetable for HoD approval'
+                              : draftDetail.isDepartmentProposal ? 'Submit to Dean' : 'Submit to HoD'
                           }
                         >
                           <Button
@@ -893,7 +958,7 @@ export function TimetablePage() {
                             className="bg-[#174650] hover:bg-[#103841] text-white"
                           >
                             <Send className="h-3.5 w-3.5" />
-                            Submit for Approval
+                            Submit to {draftDetail.isDepartmentProposal ? 'Dean' : 'HoD'}
                           </Button>
                         </span>
                       </>
@@ -997,14 +1062,14 @@ export function TimetablePage() {
                             </span>
                           </div>
                           <h2 className="mt-1.5 text-lg font-semibold text-text-primary">
-                            {draftDetail.title}
+                            {draftDetail.title} · {cohortLabel(draftDetail)}
                           </h2>
                         </div>
                       </div>
 
                       <ApprovalStepper draft={draftDetail} />
 
-                      {draftDetail.status === 'HOD_REJECTED' && draftDetail.approvalNote && (
+                      {(draftDetail.status === 'HOD_REJECTED' || draftDetail.status === 'DEAN_REJECTED') && draftDetail.approvalNote && (
                         <div className="rounded-md border border-rose-200 bg-rose-50/70 dark:border-rose-900 dark:bg-rose-950/30 px-4 py-3 text-xs text-rose-800 dark:text-rose-200">
                           <span className="font-semibold">Returned with note:</span>{' '}
                           {draftDetail.approvalNote}
@@ -1073,10 +1138,10 @@ export function TimetablePage() {
             <div>
               <CardTitle>Timetable Change Requests</CardTitle>
               <CardDescription>
-                Track proposed changes and decisions from the Dean (Academics).
+                {isDean ? 'Review proposed changes to published timetables.' : 'Track proposed changes and decisions from the Dean (Academics).'}
               </CardDescription>
             </div>
-            {(publishedQuery.data?.drafts.length ?? 0) > 0 && (
+            {canSubmitChange && (publishedQuery.data?.drafts.length ?? 0) > 0 && (
               <Button
                 size="sm"
                 onClick={openRequestChangeModal}
@@ -1118,7 +1183,7 @@ export function TimetablePage() {
                     <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-text-secondary">
                       <div>Requested by <strong className="font-semibold text-text-primary">{req.requestedBy.fullName}</strong><span className="block break-all">{req.requestedBy.email}</span></div>
                       <div className="flex flex-wrap items-center gap-3"><time dateTime={req.createdAt} className="tabular-nums">Submitted {formatTimestamp(req.createdAt)}</time>
-                        {isDean && (<Button
+                        {isDean && req.requestedById !== user?.id && (req.status === 'PENDING' || req.status === 'UNDER_REVIEW') && (<Button
                               size="sm"
                               variant="outline"
                               onClick={() => {
@@ -1258,7 +1323,7 @@ export function TimetablePage() {
 
       {/* CREATE DRAFT MODAL */}
       <Dialog open={createDraftOpen} onOpenChange={setCreateDraftOpen}>
-        <DialogContent className="max-w-md rounded-md">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto max-w-xl rounded-md">
           <DialogHeader>
             <DialogTitle>Create Timetable Draft</DialogTitle>
           </DialogHeader>
@@ -1284,7 +1349,7 @@ export function TimetablePage() {
                 <SelectInput
                   required
                   value={newDraftSemId}
-                  onChange={(e) => setNewDraftSemId(e.target.value)}
+                  onChange={e => {setNewDraftSemId(e.target.value); setCohortKey('');}}
                 >
                   {(meta?.semesters ?? []).map((s) => (
                     <option key={s.id} value={s.id}>
@@ -1298,7 +1363,7 @@ export function TimetablePage() {
                 <SelectInput
                   required
                   value={newDraftDeptId}
-                  onChange={(e) => setNewDraftDeptId(e.target.value)}
+                  onChange={e => {setNewDraftDeptId(e.target.value); setProgrammeId(''); setCohortKey('');}}
                 >
                   <option value="" disabled>Select a department</option>
                   {(meta?.departments ?? []).map((d) => (
@@ -1309,13 +1374,32 @@ export function TimetablePage() {
                 </SelectInput>
               </div>
             </div>
+            <label className="grid gap-1.5 text-sm font-medium">Programme
+              <SelectInput required value={programmeId} disabled={!newDraftDeptId}
+                onChange={e=>{setProgrammeId(e.target.value);setCohortKey('');}}>
+                <option value="" disabled>Select a programme</option>
+                {meta?.programmes?.filter(p=>p.departmentId===newDraftDeptId).map(p=>
+                  <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
+                <option value="all">Department-wide schedule</option>
+              </SelectInput>
+            </label>
+            {programmeId && programmeId!=='all' && <label className="grid gap-1.5 text-sm font-medium">Batch and section
+              <SelectInput required value={cohortKey} onChange={e=>setCohortKey(e.target.value)}>
+                <option value="" disabled>Select a batch and section</option>
+                {Array.from(cohorts,([key,o])=><option key={key} value={key}>
+                  {o.batchLabel || 'Unlabelled batch'} · Section {o.section}
+                </option>)}
+              </SelectInput>
+              {!cohorts.size && <span className="text-xs text-text-secondary">No matching classes. Check course offerings and enrolments in Academics.</span>}
+            </label>}
+            <p className="text-sm text-text-secondary">Review by {isDean?'the department HoD':'the Dean (Academics)'}. Publication replaces only the same timetable for this semester.</p>
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => setCreateDraftOpen(false)}>
                 Cancel
               </Button>
               <Button
                 type="submit"
-                disabled={createDraftMutation.isPending}
+                disabled={createDraftMutation.isPending || (programmeId!=='all' && !cohort)}
                 className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
               >
                 Create Draft
@@ -1510,14 +1594,16 @@ export function TimetablePage() {
           >
             {workflowModal?.type === 'publish' && (
               <div className="rounded-md border border-blue-200 bg-blue-50/70 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200 p-3 text-xs text-blue-900">
+                <strong className="block mb-2">{draftDetail?.programme ? 'Publishing replaces only the schedule for ' + cohortLabel(draftDetail) + ' in this semester.' : 'This replaces the department-wide timetable for this semester. Individual programme schedules stay published.'}</strong>
                 Publishing will lock this schedule and send notifications to enrolled students,
                 assigned faculty, and the department Head.
               </div>
             )}
             {workflowModal?.type === 'approve' && (
               <p className="text-xs text-text-secondary">
-                Confirm departmental approval to forward this schedule to the Dean (Academics) for
-                final publication.
+                {draftDetail?.isDepartmentProposal
+                  ? 'Approve this departmental proposal. You can publish it after approval.'
+                  : 'Approve this timetable and return it to the Dean (Academics) for publication.'}
               </p>
             )}
             {(workflowModal?.type === 'reject' ||
@@ -1569,7 +1655,7 @@ export function TimetablePage() {
       </Dialog>
 
       {/* SUBMIT CHANGE REQUEST MODAL */}
-      <Dialog open={changeReqOpen} onOpenChange={setChangeReqOpen}>
+      <Dialog open={canSubmitChange && changeReqOpen} onOpenChange={setChangeReqOpen}>
         <DialogContent className="max-w-md rounded-md">
           <DialogHeader>
             <DialogTitle>Request Timetable Change</DialogTitle>
@@ -1633,7 +1719,7 @@ export function TimetablePage() {
       </Dialog>
 
       {/* DEAN REVIEW CHANGE REQUEST MODAL */}
-      <Dialog open={Boolean(reviewReqModal)} onOpenChange={(o) => !o && setReviewReqModal(null)}>
+      <Dialog open={isDean && Boolean(reviewReqModal)} onOpenChange={(o) => !o && setReviewReqModal(null)}>
         <DialogContent className="max-w-md rounded-md">
           <DialogHeader>
             <DialogTitle>Review Change Request</DialogTitle>
@@ -1784,29 +1870,39 @@ export function TimetablePage() {
   );
 }
 
+function matchesDraft(o: CourseOffering, draft: TimetableDraftDetail) {
+  return o.semester.id === draft.semesterId && o.course.departmentId === draft.departmentId &&
+    (!draft.programmeId || (o.section === draft.section && o.batchLabel === draft.batchLabel &&
+      (!o.programmeIds || o.programmeIds.includes(draft.programmeId))));
+}
+
+function cohortLabel(d: Pick<TimetableDraftSummary,'programme'|'batchLabel'|'section'>) {
+  return d.programme ? [d.programme.code,d.batchLabel,'Section '+d.section].filter(Boolean).join(' · ') : 'Department-wide';
+}
+
 function ApprovalStepper({ draft }: { draft: TimetableDraftDetail }) {
   const steps = [
     {
       key: 'draft',
       label: 'Draft',
       done: true,
-      current: draft.status === 'DRAFT' || draft.status === 'HOD_REJECTED',
+      current: draft.status === 'DRAFT' || draft.status === 'HOD_REJECTED' || draft.status === 'DEAN_REJECTED',
       meta: draft.createdBy.fullName,
       time: formatTimestamp(draft.createdAt),
     },
     {
       key: 'submitted',
       label: 'Submitted',
-      done: ['SUBMITTED', 'HOD_APPROVED', 'PUBLISHED', 'WITHDRAWN'].includes(draft.status),
+      done: ['SUBMITTED', 'HOD_APPROVED', 'DEAN_APPROVED', 'PUBLISHED', 'WITHDRAWN'].includes(draft.status),
       current: draft.status === 'SUBMITTED',
       meta: draft.submittedAt ? 'Submitted for review' : 'Pending',
       time: draft.submittedAt ? formatTimestamp(draft.submittedAt) : '',
     },
     {
       key: 'approved',
-      label: 'HoD Approved',
-      done: ['HOD_APPROVED', 'PUBLISHED', 'WITHDRAWN'].includes(draft.status),
-      current: draft.status === 'HOD_APPROVED',
+      label: draft.status === 'PUBLISHED' || draft.status === 'WITHDRAWN' ? 'Approval' : draft.isDepartmentProposal ? 'Dean approval' : 'HoD approval',
+      done: ['HOD_APPROVED', 'DEAN_APPROVED', 'PUBLISHED', 'WITHDRAWN'].includes(draft.status),
+      current: draft.status === 'HOD_APPROVED' || draft.status === 'DEAN_APPROVED',
       meta: draft.approvedBy?.fullName ?? 'Awaiting approval',
       time: draft.approvedAt ? formatTimestamp(draft.approvedAt) : '',
     },

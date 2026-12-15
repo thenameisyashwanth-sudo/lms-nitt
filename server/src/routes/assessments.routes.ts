@@ -303,6 +303,10 @@ router.get('/courses-context', authenticate, async (req: Request, res: Response,
         });
         return;
       } else {
+        if (hasRole(auth, RoleCode.FACULTY) && auth.user.facultyProfile) {
+          sendSuccess(res, { offerings: [], roleMode: 'FACULTY', technicalSupportOnly: false });
+          return;
+        }
         throw new AppError(403, 'FORBIDDEN', 'No assessment access.');
       }
     }

@@ -211,3 +211,4 @@ Please fix/improve every one of these role-scoping and UX issues discovered whil
 
 ### Deferred Scope (v2 Roadmap — Intentionally Out of Scope for v1)
 - Campus LDAP/SAML SSO, Attendance Register, Online Quizzes/Assignments, Relative Grading/SGPA-CGPA transcripts, Student Add/Drop, Multi-student Capstone/External Ph.D. Examiners, and S3/MinIO + ClamAV + Prometheus infrastructure remain scheduled for v2.
+- [ ] Confirm the timetable change-request exception to SPEC.md Table C with the academic office. The Dean now reviews only. Students, faculty and HoDs submit requests for published schedules within their scope. Nobody may review their own request.

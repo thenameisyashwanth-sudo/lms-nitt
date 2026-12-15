@@ -201,6 +201,13 @@ const VALID_SCOPES_BY_ROLE: Record<RoleCode, ScopeType[]> = {
   STUDENT: [ScopeType.DEPARTMENT],
 };
 
+function requireTeachingProfile(role: RoleCode, profile: unknown) {
+  if ((role === 'FACULTY' || role === 'HOD') && !profile) {
+    throw new AppError(400, 'FACULTY_PROFILE_REQUIRED',
+      'Add an employee code, designation and department before assigning a faculty or HoD role.');
+  }
+}
+
 async function validateRoleScope(
   tx: Prisma.TransactionClient,
   roleCode: RoleCode,
@@ -258,6 +265,7 @@ router.post(
         let initialRoleRecord = null;
         let resolvedInitialScopeId: string | null = null;
         if (input.initialRole) {
+          requireTeachingProfile(input.initialRole.roleCode, input.facultyProfile);
           initialRoleRecord = await tx.role.findUnique({
             where: { code: input.initialRole.roleCode },
           });
@@ -452,6 +460,7 @@ router.post(
             | undefined;
 
           if (item.initialRole) {
+            requireTeachingProfile(item.initialRole.roleCode, item.facultyProfile);
             const roleId = roleByCode.get(item.initialRole.roleCode);
             if (!roleId) {
               throw new AppError(404, 'ROLE_NOT_FOUND', `Role '${item.initialRole.roleCode}' does not exist.`);
@@ -581,6 +590,11 @@ router.post(
 
       const assignment = await prisma.$transaction(async (tx) => {
         const scopeId = await validateRoleScope(tx, input.roleCode, input.scopeType, input.scopeId);
+        if (input.roleCode === 'FACULTY' || input.roleCode === 'HOD') {
+          requireTeachingProfile(input.roleCode, await tx.facultyProfile.findUnique({
+            where: { userId }, select: { id: true },
+          }));
+        }
         const existing = await tx.userRoleAssignment.findFirst({
           where: {
             userId,

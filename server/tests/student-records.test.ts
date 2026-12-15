@@ -24,7 +24,29 @@ it.each(['DIRECTOR','REGISTRAR'] as const)('%s can search and read published his
   try {
     await prisma.userRoleAssignment.create({data:{userId:office.id, roleId:role.id, scopeType:'INSTITUTE'}});
     const original = { NODE_ENV: env.NODE_ENV, STUDENT_RECORDS_ENABLED: env.STUDENT_RECORDS_ENABLED };
+    const directory = (query:string) => request(app).post(root+'/directory').set('Authorization',auth).send({query});
+    for (const term of ['p', 'ph', 'PhD', 'Ph.D.']) {
+      const matches = await lookup(term).expect(200);
+      expect(matches.body.data.some((s:{rollNumber:string})=>s.rollNumber==='406125003')).toBe(true);
+    }
+    if (code === 'DIRECTOR') {
+      const result = await directory('CSE').expect(200);
+      expect(result.body.data.departments[0].counts.students).toBeGreaterThan(0);
+      const instructor = result.body.data.staff.find((s:{email:string})=>s.email==='faculty.cse@nitt.edu');
+      expect(instructor.facultyProfile.department.code).toBe('CSE');
+      expect(instructor).not.toHaveProperty('phone');
+      expect(instructor).not.toHaveProperty('passwordHash');
+      expect((await directory(instructor.facultyProfile.employeeCode)).body.data.staff).toContainEqual(instructor);
+      expect((await directory('dean.acad@nitt.edu')).body.data.staff).toHaveLength(1);
+      expect((await directory('student.cse@nitt.edu')).body.data.staff).toHaveLength(0);
+      expect((await directory('%%%')).body.data.staff).toHaveLength(0);
+    } else {
+      await directory('CSE').expect(403);
+    }
     try {
+      Object.assign(env, { NODE_ENV: 'production', STUDENT_RECORDS_ENABLED: true });
+      await lookup('p').expect(400);
+      await directory('CSE').expect(403);
       Object.assign(env, { NODE_ENV: 'production', STUDENT_RECORDS_ENABLED: false });
       await lookup('106124001').expect(403);
     } finally { Object.assign(env, original); }
@@ -118,6 +140,7 @@ it.each(['DIRECTOR','REGISTRAR'] as const)('%s can search and read published his
     await prisma.userRoleAssignment.updateMany({where:{userId:office.id},data:{isActive:false,revokedAt:new Date()}});
     await get(student.id).expect(403);
     await lookup('CS301').expect(403);
+    await directory('CSE').expect(403);
   } finally {
     await prisma.auditLog.deleteMany({where:{actorId:office.id}});
     await prisma.user.delete({where:{id:office.id}});
@@ -129,6 +152,7 @@ it('requires a direct office appointment for both lookup and individual access',
   for (const email of ['student.cse','phd.cse','faculty.cse','hod.cse','admin','dean.acad']) {
     const user = await prisma.user.findUniqueOrThrow({where:{email:email+'@nitt.edu'}});
     await request(app).post(root+'/search').set('Authorization',bearer(user)).send({query:'CSE'}).expect(403);
+    await request(app).post(root+'/directory').set('Authorization',bearer(user)).send({query:'CSE'}).expect(403);
     await request(app).get(root+'/'+randomUUID()).set('Authorization',bearer(user)).expect(403);
   }
 });

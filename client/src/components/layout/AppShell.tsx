@@ -120,7 +120,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const items = [
       {
         to: '/',
-        label: activePerms.has('student_records:read') ? 'Student records' : 'Dashboard',
+        label: activePerms.has('student_records:read') ? (import.meta.env.DEV && activeAssignment?.roleCode === 'DIRECTOR' ? 'Institute directory' : 'Student records') : 'Dashboard',
         icon: LayoutDashboard,
         visible: true,
       },
@@ -195,7 +195,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return items.filter((i) => i.visible);
   }, [activePerms, activeAssignment?.roleCode]);
 
-  const currentBreadcrumb = location.pathname === '/' && activePerms.has('student_records:read') ? 'Student records' : ROUTE_LABELS[location.pathname] ?? 'Overview';
+  const currentBreadcrumb = location.pathname === '/' && activePerms.has('student_records:read') ? navItems[0].label : ROUTE_LABELS[location.pathname] ?? 'Overview';
 
   const handleLogout = async () => {
     await logout();
@@ -519,7 +519,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     n.module === 'LEARNING_MATERIALS'
                       ? '/materials'
                       : n.module === 'TIMETABLE'
-                      ? '/timetable'
+                      ? (n.entityType === 'TimetableChangeRequest' ? '/timetable?tab=requests' :
+                          n.entityType === 'TimetableDraftReview' ? '/timetable?tab=drafts' : '/timetable')
                       : n.entityType === 'ProjectReview' || n.entityType === 'PhdEvaluation' || n.entityType === 'PhdProgressReview'
                       ? '/projects-phd'
                       : n.module === 'ASSESSMENT'

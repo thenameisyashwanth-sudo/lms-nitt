@@ -74,6 +74,42 @@ describe('LMS-NITT Phase 1 — Zero-Trust Scoped RBAC, Dual-Hatting & Audit Trai
     await prisma.$disconnect();
   });
 
+  it('requires staff details for individual, bulk and later teaching appointments', async () => {
+    const initialRole = { roleCode: 'FACULTY', scopeType: 'DEPARTMENT', scopeId: cseDeptId };
+    const user = { email: 'missing-profile@nitt.edu', fullName: 'Missing Profile', password: 'TestOnly123!', initialRole };
+    for (const [path, payload] of [
+      ['', user], ['/bulk', { users: [user] }],
+      ['/' + studentCse.userId + '/roles', { ...initialRole, roleCode: 'HOD' }],
+    ] as const) {
+      const result = await request(app).post('/api/v1/users' + path)
+        .set('Authorization', 'Bearer ' + admin.token).send(payload);
+      expect(result.status).toBe(400);
+      expect(result.text).toContain('FACULTY_PROFILE_REQUIRED');
+    }
+    expect(await prisma.user.findUnique({where:{email:user.email}})).toBeNull();
+  });
+
+  it('limits timetable choices to teaching, enrolment and oversight departments', async () => {
+    async function options(token: string) {
+      const res = await request(app).get('/api/v1/timetables/meta').set('Authorization', 'Bearer ' + token);
+      expect(res.status).toBe(200);
+      return res.body.data.departments.map((d: {id:string}) => d.id);
+    }
+    for (const account of [hodCse, facultyCse, studentCse]) {
+      expect(await options(account.token)).toEqual([cseDeptId]);
+    }
+    expect(await options(dean.token)).toContain(eceDeptId);
+    const faculty = await prisma.facultyProfile.findUniqueOrThrow({where:{userId:facultyCse.userId}});
+    const offering = await prisma.courseOffering.findFirstOrThrow({where:{course:{code:'EC301'}}});
+    const link = await prisma.facultyCourseAssignment.create({data:{facultyId:faculty.id,courseOfferingId:offering.id}});
+    try {
+      expect(await options(facultyCse.token)).toEqual([cseDeptId,eceDeptId]);
+      expect(await options(studentCse.token)).toEqual([cseDeptId]);
+    } finally {
+      await prisma.facultyCourseAssignment.delete({where:{id:link.id}});
+    }
+  });
+
   it('imports the 2025 catalogue and preserves the demo offerings', async () => {
     const codes = ['CL','CE','CSE','EE','ECE','ICE','MECH','MME','PROD','ARCH','MA','PH','CH','HSS','SW'];
     expect(await prisma.department.count({ where: { code: { in: codes } } })).toBe(codes.length);
@@ -448,6 +484,7 @@ describe('LMS-NITT Phase 1 — Zero-Trust Scoped RBAC, Dual-Hatting & Audit Trai
       .send({
         email: uniqueEmail,
         fullName: 'Dr. Temp Verification',
+        facultyProfile: { employeeCode: 'TEST-' + Date.now(), designation: 'Faculty', departmentId: cseDeptId },
         password: 'Password@123',
         initialRole: {
           roleCode: 'FACULTY',
@@ -457,6 +494,14 @@ describe('LMS-NITT Phase 1 — Zero-Trust Scoped RBAC, Dual-Hatting & Audit Trai
       });
     expect(createUserRes.status).toBe(201);
     tempUserId = createUserRes.body.data.id;
+    const unassigned = await loginAs(uniqueEmail, 'Password@123');
+    for (const path of ['assessments/courses-context', 'materials/contexts', 'timetables/meta']) {
+      const result = await request(app).get('/api/v1/' + path)
+        .set('Authorization', 'Bearer ' + unassigned.token);
+      expect(result.status).toBe(200);
+      if (path === 'timetables/meta') expect(result.body.data.departments).toEqual([]);
+      else expect(result.body.data.offerings).toEqual([]);
+    }
 
     const createUserAudit = await prisma.auditLog.findFirst({
       where: {

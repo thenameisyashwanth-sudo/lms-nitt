@@ -430,7 +430,6 @@ export const ROLE_PERMISSIONS_MAP: Record<RoleCode, string[]> = {
     'timetable:edit_draft',
     'timetable:submit',
     'timetable:publish',
-    'timetable:request_change',
     'timetable:withdraw',
     'timetable:export',
     'marks:view_course',

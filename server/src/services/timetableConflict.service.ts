@@ -82,7 +82,7 @@ export async function recomputeDraftConflicts(
   const run = async (tx: Prisma.TransactionClient) => {
     const draft = await tx.timetableDraft.findUnique({
       where: { id: draftId },
-      select: { id: true, semesterId: true, departmentId: true },
+      select: { id: true, semesterId: true, departmentId: true, programmeId:true, batchLabel:true, section:true },
     });
     if (!draft) {
       return [];
@@ -99,11 +99,10 @@ export async function recomputeDraftConflicts(
           draftId: { not: draftId },
           draft: {
             semesterId: draft.semesterId,
-            departmentId: { not: draft.departmentId },
             status: TimetableStatus.PUBLISHED,
           },
         },
-        include: entryInclude,
+        include: { ...entryInclude, draft:{select:{departmentId:true,programmeId:true,batchLabel:true,section:true}} },
       }),
     ]);
 
@@ -161,6 +160,9 @@ export async function recomputeDraftConflicts(
     // 2. Cross-draft conflict checks against other PUBLISHED timetables in the same semester
     for (const a of draftEntries) {
       for (const pub of publishedEntries) {
+        // Ignore only the exact timetable this version would replace.
+        if (pub.draft.departmentId === draft.departmentId && pub.draft.programmeId === draft.programmeId &&
+            pub.draft.batchLabel === draft.batchLabel && pub.draft.section === draft.section) continue;
         if (a.dayOfWeek !== pub.dayOfWeek) continue;
         if (!timesOverlap(a.startTime, a.endTime, pub.startTime, pub.endTime)) continue;
 
@@ -188,7 +190,8 @@ export async function recomputeDraftConflicts(
           });
         }
 
-        if (isSameBatch(a, pub)) {
+        if (isSameBatch(a, pub) && (!draft.programmeId || !pub.draft.programmeId ||
+            draft.programmeId === pub.draft.programmeId || a.courseOffering.id === pub.courseOffering.id)) {
           const batchName = a.courseOffering.batchLabel
             ? `${a.courseOffering.batchLabel} (Sec ${a.courseOffering.section})`
             : `${a.courseOffering.course.code} Sec ${a.courseOffering.section}`;

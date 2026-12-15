@@ -112,7 +112,9 @@ export async function loadAuthContext(userId: string): Promise<AuthContext | nul
     roleName: a.role.name,
     scopeType: a.scopeType,
     scopeId: a.scopeId,
-    permissions: a.role.permissions.map((rp) => rp.permission.code),
+    // Older seeds granted the reviewing office the submission permission.
+    permissions: a.role.permissions.map((rp) => rp.permission.code)
+      .filter(code => a.role.code !== 'DEAN_ACADEMICS' || code !== 'timetable:request_change'),
   }));
 
   // Table D requires direct committee membership or the Dean, including for legacy grants.

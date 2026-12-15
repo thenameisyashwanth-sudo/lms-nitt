@@ -65,3 +65,11 @@ Used a fresh local PostgreSQL schema for migrations, seed and integration tests.
 Compared counts and sorted fingerprints of IDs, relationships and selected academic fields across 41 application tables. Both seeds matched, including 15 departments, 12 programmes, 1,191 courses (1,186 imported and five demo), 1,306 entries, five offerings, four enrolments and seven accounts. This comparison excludes changing timestamps and credential hashes.
 
 After the rerun only audit logs, material access logs, refresh sessions and report exports differed from seed. Removed the disposable schema and its four material files. Confirmed the schema was absent, the development schema fingerprints matched the initial snapshot and the original storage filenames were unchanged.
+
+### 15 December 2026 - Timetable review and publication
+
+- Dean drafts go to the department HoD for review. An independent Dean with a valid approval delegation can cover that review. When HoD proposals are enabled, the department submits to the Dean for review. The Dean publishes after approval. Creators and submitters cannot review their own drafts.
+- Faculty confirmation pending. Direct Dean review of HoD proposals is a proposed exception to SPEC Table C, which normally requires delegated authority for Dean approval.
+- Migration 20261215000100_timetable_cohorts preserves historical department-wide schedules. New schedules can target a programme, batch and section within a semester and department. Publishing withdraws only the matching version. A title alone never sets the scope.
+- Timetable routes, conflict checks, reports, dashboard counts, draft forms, notifications and approval labels updated. Active enrolments determine programme matches. Empty offerings use explicit degree prefixes when available. Generic unassigned batches still require coordinator verification.
+- Phase 3 integration coverage includes independent review, rejection, resubmission and replacement of a programme schedule alongside a department schedule. Checked the CSE batch picker in Chrome as Dean and HoD.

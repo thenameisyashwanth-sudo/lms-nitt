@@ -249,12 +249,12 @@ export function AdminUsersPage() {
                 },
               }
             : {}),
-          ...((newRole === 'FACULTY' || newRole === 'HOD') && newEmpCode.trim() && newFacDeptId
+          ...((newRole === 'FACULTY' || newRole === 'HOD') && newEmpCode.trim()
             ? {
                 facultyProfile: {
                   employeeCode: newEmpCode.trim(),
                   designation: newDesignation.trim() || 'Faculty',
-                  departmentId: newFacDeptId,
+                  departmentId: newScopeType === 'DEPARTMENT' ? newScopeId : newFacDeptId,
                 },
               }
             : {}),
@@ -276,12 +276,17 @@ export function AdminUsersPage() {
         .map((l) => l.trim())
         .filter((l) => l && !/^email[,;\t]/i.test(l))
         .map((line) => {
-          const [email, fullName, password, roleRaw, deptCodeRaw] = line
+          const [email, fullName, password, roleRaw, deptCodeRaw, employeeCode, designation] = line
             .split(',')
             .map((p) => p.trim());
           const role = ((roleRaw || 'STUDENT').toUpperCase() as RoleCode);
           const deptId = deptCodeRaw ? deptByCode.get(deptCodeRaw.toUpperCase()) : undefined;
+          const teaching = role === 'FACULTY' || role === 'HOD';
+          if (teaching && (!deptId || !employeeCode || !designation)) {
+            throw new Error('Provide a valid department, employee code and designation for ' + email);
+          }
           return {
+            ...(teaching ? { facultyProfile: { departmentId: deptId, employeeCode, designation } } : {}),
             email,
             fullName,
             password,
@@ -336,7 +341,7 @@ export function AdminUsersPage() {
           section: editSection.trim() || 'A',
         };
       }
-      if (editUserModal.user.facultyProfile && editEmpCode.trim() && editFacDeptId) {
+      if (editEmpCode.trim() && editFacDeptId) {
         payload.facultyProfile = {
           employeeCode: editEmpCode.trim(),
           designation: editDesignation.trim() || 'Faculty',
@@ -1030,20 +1035,21 @@ export function AdminUsersPage() {
             {(newRole === 'FACULTY' || newRole === 'HOD') && (
               <div className="rounded-md border border-border bg-canvas p-3 space-y-2.5">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                  Faculty Profile (Optional)
+                  Faculty profile (required)
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <Input
                     placeholder="Employee Code"
-                    aria-label="Employee code" value={newEmpCode}
+                    required minLength={2} maxLength={32} aria-label="Employee code" value={newEmpCode}
                     onChange={(e) => setNewEmpCode(e.target.value)}
                   />
                   <Input
                     placeholder="Designation"
-                    aria-label="Designation" value={newDesignation}
+                    required minLength={2} maxLength={80} aria-label="Designation" value={newDesignation}
                     onChange={(e) => setNewDesignation(e.target.value)}
                   />
-                  <SelectInput aria-label="Faculty department" value={newFacDeptId} onChange={(e) => setNewFacDeptId(e.target.value)}>
+                  <SelectInput required aria-label="Faculty department" value={newScopeType === 'DEPARTMENT' ? newScopeId : newFacDeptId}
+                    disabled={newScopeType === 'DEPARTMENT'} onChange={(e) => setNewFacDeptId(e.target.value)}>
                     {allDepts?.map((d) => (
                       <option key={d.id} value={d.id}>{d.code}</option>
                     ))}
@@ -1143,19 +1149,19 @@ export function AdminUsersPage() {
                 </div>
               </div>
             )}
-            {editUserModal.user?.facultyProfile && (
+            {editUserModal.user && (
               <div className="rounded-md border border-border bg-canvas p-3 space-y-2">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                  Faculty Profile
+                  {editUserModal.user.facultyProfile ? 'Faculty profile' : 'Add a faculty profile for a teaching appointment'}
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <Input
-                    aria-label="Employee code" value={editEmpCode}
+                    required={!!editUserModal.user.facultyProfile || !!editDesignation.trim()} minLength={2} aria-label="Employee code" value={editEmpCode}
                     onChange={(e) => setEditEmpCode(e.target.value)}
                     placeholder="Employee Code"
                   />
                   <Input
-                    aria-label="Designation" value={editDesignation}
+                    required={!!editEmpCode.trim()} minLength={2} aria-label="Designation" value={editDesignation}
                     onChange={(e) => setEditDesignation(e.target.value)}
                     placeholder="Designation"
                   />
@@ -1257,7 +1263,11 @@ export function AdminUsersPage() {
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={assignRole.isPending}>
+              {(roleCode === 'FACULTY' || roleCode === 'HOD') && !assignModal.user?.facultyProfile && (
+                <p className="text-sm text-text-secondary">A faculty profile is required. Add staff details in Edit User first.</p>
+              )}
+              <Button type="submit" disabled={assignRole.isPending ||
+                ((roleCode === 'FACULTY' || roleCode === 'HOD') && !assignModal.user?.facultyProfile)}>
                 Assign Scoped Role
               </Button>
             </div>
@@ -1392,14 +1402,14 @@ export function AdminUsersPage() {
             <p className="text-xs text-text-secondary">
               Enter one user per line as{' '}
               <code className="font-mono text-[11px]">email,fullName,password,roleCode,deptCode</code>
-              . Existing emails are safely skipped.
+              . For faculty and HoDs, append <code>employeeCode,designation</code>. Existing emails are skipped.
             </p>
             <textarea
               rows={6}
               required
               value={bulkUsersCsv}
               onChange={(e) => setBulkUsersCsv(e.target.value)}
-              placeholder={'student2@nitt.edu,Priya Nair,Nitt@2026,STUDENT,CSE\nfaculty2@nitt.edu,Dr. V. Karthik,Nitt@2026,FACULTY,CSE'}
+              placeholder={'student2@nitt.edu,Priya Nair,Nitt@2026,STUDENT,CSE\nfaculty2@nitt.edu,Dr. V. Karthik,Nitt@2026,FACULTY,CSE,EMP123,Professor'}
               className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 font-mono text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-[#0F294A]/30"
             />
             <div className="flex justify-end gap-2 pt-2">
