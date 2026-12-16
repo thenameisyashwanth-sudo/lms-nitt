@@ -168,32 +168,46 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     const ec = await prisma.courseOffering.findFirstOrThrow({ where: { semesterId: odd2026SemId, course: { department: { code: 'ECE' } } }, include: { course: true } });
     const prior = await prisma.timetableDraft.findMany({ where: { semesterId: odd2026SemId, status: 'PUBLISHED',
       departmentId: { in: [cseDeptId, ec.course.departmentId] } } });
-    const drafts = await Promise.all([[cseDeptId, cs301OfferingId], [ec.course.departmentId, ec.id]].map(([departmentId, courseOfferingId]) =>
-      prisma.timetableDraft.create({ data: {
-        departmentId, semesterId: odd2026SemId, versionNumber: 100, title: 'Concurrent publication', createdById: dean.userId,
-        status: 'HOD_APPROVED', entries: { create: {
-          courseOfferingId, facultyId: cseFacultyId, roomId: lhc101Id, dayOfWeek: 6, startTime: '17:30', endTime: '18:20',
-        } },
-      } }),
-    ));
-    createdDraftIds.push(...drafts.map(d => d.id));
+    await request(app).post('/api/v1/timetables/drafts').set('Authorization','Bearer '+hodCse.token)
+      .send({semesterId:odd2026SemId,departmentId:ec.course.departmentId,title:'Outside department'}).expect(403);
+    const temporaryHod = await prisma.userRoleAssignment.create({data:{
+      userId:facultyCse.userId, roleId:(await prisma.role.findUniqueOrThrow({where:{code:'HOD'}})).id,
+      scopeType:'DEPARTMENT',scopeId:ec.course.departmentId,
+    }});
     try {
-      const responses = await Promise.all(drafts.map(d => request(app).post(`/api/v1/timetables/drafts/${d.id}/publish`)
-        .set('Authorization', `Bearer ${dean.token}`)));
-      expect(responses.map(r => r.status).sort()).toEqual([200, 409]);
-      expect(responses.find(r => r.status === 409)?.body.error.code).toBe('UNRESOLVED_CONFLICTS');
+      const drafts = await Promise.all([[cseDeptId, cs301OfferingId], [ec.course.departmentId, ec.id]].map(([departmentId, courseOfferingId]) =>
+        prisma.timetableDraft.create({ data: {
+          departmentId, semesterId: odd2026SemId, versionNumber: 100, title: 'Concurrent publication',
+          createdById: departmentId === cseDeptId ? hodCse.userId : facultyCse.userId,
+          submittedById: departmentId === cseDeptId ? hodCse.userId : facultyCse.userId,
+          isDepartmentProposal:true, approvedById:dean.userId, status: 'DEAN_APPROVED', entries: { create: {
+            courseOfferingId, facultyId: cseFacultyId, roomId: lhc101Id, dayOfWeek: 6, startTime: '17:30', endTime: '18:20',
+          } },
+        } }),
+      ));
+      createdDraftIds.push(...drafts.map(d => d.id));
+      try {
+        await request(app).post('/api/v1/timetables/drafts/'+drafts[1].id+'/publish')
+          .set('Authorization', 'Bearer '+hodCse.token).expect(403);
+        const responses = await Promise.all(drafts.map(d => request(app).post(`/api/v1/timetables/drafts/${d.id}/publish`)
+          .set('Authorization', `Bearer ${d.departmentId === cseDeptId ? hodCse.token : facultyCse.token}`)));
+        expect(responses.map(r => r.status).sort()).toEqual([200, 409]);
+        expect(responses.find(r => r.status === 409)?.body.error.code).toBe('UNRESOLVED_CONFLICTS');
+      } finally {
+        await prisma.timetableDraft.deleteMany({ where: { id: { in: drafts.map(d => d.id) } } });
+        for (const d of prior) await prisma.timetableDraft.update({ where: { id: d.id }, data: {
+          status: d.status, withdrawnAt: d.withdrawnAt, withdrawnById: d.withdrawnById,
+        } });
+      }
     } finally {
-      await prisma.timetableDraft.deleteMany({ where: { id: { in: drafts.map(d => d.id) } } });
-      for (const d of prior) await prisma.timetableDraft.update({ where: { id: d.id }, data: {
-        status: d.status, withdrawnAt: d.withdrawnAt, withdrawnById: d.withdrawnById,
-      } });
+      await prisma.userRoleAssignment.delete({where:{id:temporaryHod.id}});
     }
   });
 
   it('1. Conflict engine detects ROOM_CLASH, FACULTY_CLASH, and BATCH_CLASH, and blocks POST /submit (409) until resolved', async () => {
     const createRes = await request(app)
       .post('/api/v1/timetables/drafts')
-      .set('Authorization', `Bearer ${dean.token}`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
       .send({
         semesterId: odd2026SemId,
         departmentId: cseDeptId,
@@ -206,7 +220,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     // Base entry on Saturday 08:30-09:20
     const baseEntryRes = await request(app)
       .post(`/api/v1/timetables/drafts/${draftId}/entries`)
-      .set('Authorization', `Bearer ${dean.token}`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
       .send({
         courseOfferingId: cs301OfferingId,
         facultyId: hodFacultyId,
@@ -222,7 +236,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     // Trigger ROOM_CLASH (same room orionG1, diff faculty cseFaculty, diff batch cs303)
     const roomClashRes = await request(app)
       .post(`/api/v1/timetables/drafts/${draftId}/entries`)
-      .set('Authorization', `Bearer ${dean.token}`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
       .send({
         courseOfferingId: cs303OfferingId,
         facultyId: cseFacultyId,
@@ -241,7 +255,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     // Trigger FACULTY_CLASH (same hodFaculty, diff room lhc101, diff batch cs303)
     const facClashRes = await request(app)
       .post(`/api/v1/timetables/drafts/${draftId}/entries`)
-      .set('Authorization', `Bearer ${dean.token}`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
       .send({
         courseOfferingId: cs303OfferingId,
         facultyId: hodFacultyId,
@@ -260,7 +274,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     // Trigger BATCH_CLASH (same B.Tech CSE Sem V batch via cs302Offering, diff room lhc102, diff faculty cseFaculty)
     const batchClashRes = await request(app)
       .post(`/api/v1/timetables/drafts/${draftId}/entries`)
-      .set('Authorization', `Bearer ${dean.token}`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
       .send({
         courseOfferingId: cs302OfferingId,
         facultyId: cseFacultyId,
@@ -279,19 +293,19 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     // Hard Guardrail: Submit MUST fail with 409 while conflicts remain
     const blockedSubmit = await request(app)
       .post(`/api/v1/timetables/drafts/${draftId}/submit`)
-      .set('Authorization', `Bearer ${dean.token}`);
+      .set('Authorization', `Bearer ${hodCse.token}`);
     expect(blockedSubmit.status).toBe(409);
 
     // Resolve all 3 clashing entries by moving or deleting them
     await request(app)
       .delete(`/api/v1/timetables/drafts/${draftId}/entries/${roomClashEntryId}`)
-      .set('Authorization', `Bearer ${dean.token}`);
+      .set('Authorization', `Bearer ${hodCse.token}`);
     await request(app)
       .delete(`/api/v1/timetables/drafts/${draftId}/entries/${facClashEntryId}`)
-      .set('Authorization', `Bearer ${dean.token}`);
+      .set('Authorization', `Bearer ${hodCse.token}`);
     const cleanPatch = await request(app)
       .patch(`/api/v1/timetables/drafts/${draftId}/entries/${batchClashEntryId}`)
-      .set('Authorization', `Bearer ${dean.token}`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
       .send({ startTime: '10:30', endTime: '11:20', slotLabel: 'Slot C' });
     expect(cleanPatch.status).toBe(200);
     expect(cleanPatch.body.data.conflicts).toHaveLength(0);
@@ -299,7 +313,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     // Submit now succeeds
     const okSubmit = await request(app)
       .post(`/api/v1/timetables/drafts/${draftId}/submit`)
-      .set('Authorization', `Bearer ${dean.token}`);
+      .set('Authorization', `Bearer ${hodCse.token}`);
     expect(okSubmit.status).toBe(200);
     expect(okSubmit.body.data.status).toBe('SUBMITTED');
   });
@@ -383,7 +397,9 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
       createdDraftIds.push(id);
       const slot = {facultyId:cseFacultyId,roomId:lhc102Id,dayOfWeek:6,startTime:'13:30',endTime:'14:20'};
       await submit('/'+id+'/entries',hodCse).send({...slot,courseOfferingId:cs301OfferingId}).expect(400);
+      await submit('/'+id+'/entries',dean).send({...slot,courseOfferingId:cs303OfferingId}).expect(403);
       await submit('/'+id+'/entries',hodCse).send({...slot,courseOfferingId:cs303OfferingId}).expect(201);
+      await submit('/'+id+'/submit',dean).expect(403);
       await submit('/'+id+'/submit',hodCse).expect(200);
       expect(await prisma.notification.count({where:{entityId:id,userId:dean.userId}})).toBe(1);
       const review = (u:LoginState,decision:string)=>submit('/'+id+'/review',u).send({decision,note:'Check timetable slots'});
@@ -394,18 +410,24 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
         await submit('/'+id+'/submit',hodCse).expect(200);
       }
       expect((await review(dean,'APPROVE').expect(200)).body.data.status).toBe('DEAN_APPROVED');
-      await submit('/'+id+'/publish',hodCse).expect(403);
-      await submit('/'+id+'/publish',dean).expect(200);
+      expect(await prisma.notification.count({where:{entityId:id,userId:hodCse.userId,title:'Timetable approved for publication'}})).toBe(1);
+      await submit('/'+id+'/publish',dean).expect(403);
+      await submit('/'+id+'/publish',hodCse).expect(200);
       if (prior) expect((await prisma.timetableDraft.findUniqueOrThrow({where:{id:prior}})).status).toBe('WITHDRAWN');
       expect((await prisma.timetableDraft.findUniqueOrThrow({where:{id:publishedCseDraftId}})).status).toBe('PUBLISHED');
       prior=id;
     }
   });
 
-  it('3. DEAN_ACADEMICS gets 403 approving without formal delegation; HOD approves (HOD_APPROVED) and gets 403 on publish', async () => {
+  it('3. Only the department HoD drafts and publishes, only the Dean reviews', async () => {
+    const base = '/api/v1/timetables/drafts';
+    for (const user of [dean,facultyCse,studentCse]) {
+      await request(app).post(base).set('Authorization','Bearer '+user.token)
+        .send({semesterId:odd2026SemId,departmentId:cseDeptId,title:'Unauthorized timetable'}).expect(403);
+    }
     const createRes = await request(app)
       .post('/api/v1/timetables/drafts')
-      .set('Authorization', `Bearer ${dean.token}`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
       .send({
         semesterId: odd2026SemId,
         departmentId: cseDeptId,
@@ -417,7 +439,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
 
     const entryRes = await request(app)
       .post(`/api/v1/timetables/drafts/${draftId}/entries`)
-      .set('Authorization', `Bearer ${dean.token}`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
       .send({
         courseOfferingId: cs303OfferingId,
         facultyId: cseFacultyId,
@@ -431,35 +453,28 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
 
     const subRes = await request(app)
       .post(`/api/v1/timetables/drafts/${draftId}/submit`)
-      .set('Authorization', `Bearer ${dean.token}`);
+      .set('Authorization', `Bearer ${hodCse.token}`);
     expect(subRes.status).toBe(200);
 
-    // Dean CANNOT approve without formal timetable.approve delegation
-    const deanApproveRes = await request(app)
-      .post(`/api/v1/timetables/drafts/${draftId}/review`)
-      .set('Authorization', `Bearer ${dean.token}`)
-      .send({ decision: 'APPROVE', note: 'Attempt without delegation' });
-    expect(deanApproveRes.status).toBe(403);
-
-    // HoD CSE CAN approve CSE draft
-    const hodApproveRes = await request(app)
-      .post(`/api/v1/timetables/drafts/${draftId}/review`)
-      .set('Authorization', `Bearer ${hodCse.token}`)
-      .send({ decision: 'APPROVE', note: 'Approved by HoD CSE' });
-    expect(hodApproveRes.status).toBe(200);
-    expect(hodApproveRes.body.data.status).toBe('HOD_APPROVED');
-
-    // HoD CSE CANNOT publish (403 - DEAN_ACADEMICS only)
-    const hodPublishRes = await request(app)
-      .post(`/api/v1/timetables/drafts/${draftId}/publish`)
-      .set('Authorization', `Bearer ${hodCse.token}`);
-    expect(hodPublishRes.status).toBe(403);
+    const url = base+'/'+draftId;
+    const capabilities = async (user: LoginState) => (await request(app).get(url)
+      .set('Authorization','Bearer '+user.token).expect(200)).body.data.capabilities;
+    expect(await capabilities(dean)).toMatchObject({canApprove:true,canEdit:false,canPublish:false});
+    await request(app).post(url+'/publish').set('Authorization','Bearer '+hodCse.token).expect(409);
+    await request(app).post(url+'/review').set('Authorization','Bearer '+hodCse.token)
+      .send({decision:'APPROVE'}).expect(403);
+    const review = await request(app).post(url+'/review').set('Authorization','Bearer '+dean.token)
+      .send({decision:'APPROVE'}).expect(200);
+    expect(review.body.data.status).toBe('DEAN_APPROVED');
+    expect(await capabilities(hodCse)).toMatchObject({canPublish:true,canEdit:false,canApprove:false});
+    expect((await capabilities(dean)).canPublish).toBe(false);
+    await request(app).post(url+'/publish').set('Authorization','Bearer '+dean.token).expect(403);
   });
 
-  it('4. DEAN_ACADEMICS publishes HOD_APPROVED timetable (creates notifications + audit log) and withdraws it; HOD gets 403 on withdraw', async () => {
+  it('4. HoD publishes after Dean approval with notifications and audit, Dean retains withdrawal', async () => {
     const createRes = await request(app)
       .post('/api/v1/timetables/drafts')
-      .set('Authorization', `Bearer ${dean.token}`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
       .send({
         semesterId: odd2026SemId,
         departmentId: cseDeptId,
@@ -471,7 +486,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
 
     await request(app)
       .post(`/api/v1/timetables/drafts/${draftId}/entries`)
-      .set('Authorization', `Bearer ${dean.token}`)
+      .set('Authorization', `Bearer ${hodCse.token}`)
       .send({
         courseOfferingId: cs301OfferingId,
         facultyId: hodFacultyId,
@@ -484,19 +499,21 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
 
     await request(app)
       .post(`/api/v1/timetables/drafts/${draftId}/submit`)
-      .set('Authorization', `Bearer ${dean.token}`);
+      .set('Authorization', `Bearer ${hodCse.token}`);
 
     await request(app)
       .post(`/api/v1/timetables/drafts/${draftId}/review`)
-      .set('Authorization', `Bearer ${hodCse.token}`)
+      .set('Authorization', `Bearer ${dean.token}`)
       .send({ decision: 'APPROVE' });
 
-    // Dean publishes
+    // Department HoD publishes
     const pubRes = await request(app)
       .post(`/api/v1/timetables/drafts/${draftId}/publish`)
-      .set('Authorization', `Bearer ${dean.token}`);
+      .set('Authorization', `Bearer ${hodCse.token}`);
     expect(pubRes.status).toBe(200);
     expect(pubRes.body.data.status).toBe('PUBLISHED');
+    expect(pubRes.body.data.publishedById).toBe(hodCse.userId);
+    expect(pubRes.body.data.approvedById).toBe(dean.userId);
     expect((await prisma.timetableDraft.findUniqueOrThrow({ where: { id: publishedCseDraftId } })).status).toBe('WITHDRAWN');
 
     const [notifs, pubAudit] = await Promise.all([

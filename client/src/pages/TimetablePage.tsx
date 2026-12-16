@@ -226,6 +226,7 @@ export function TimetablePage() {
   const activeSemester = meta?.semesters.find((s) => s.isActive) ?? meta?.semesters[0];
 
   const invalidateTimetables = () => {
+    qc.invalidateQueries({ queryKey: ['dashboard-summary'] });
     qc.invalidateQueries({ queryKey: ['timetable-published'] });
     qc.invalidateQueries({ queryKey: ['timetable-drafts'] });
     qc.invalidateQueries({ queryKey: ['timetable-change-requests'] });
@@ -315,7 +316,7 @@ export function TimetablePage() {
       apiRequest(`/timetables/drafts/${draftId}/submit`, { method: 'POST' }),
     onSuccess: () => {
       invalidateTimetables();
-      toast(draftDetail?.isDepartmentProposal ? 'Submitted to the Dean for approval' : 'Submitted to the HoD for approval', { variant: 'success' });
+      toast('Submitted to the Dean for approval', { variant: 'success' });
     },
     onError,
   });
@@ -438,11 +439,14 @@ export function TimetablePage() {
     }
   };
 
+  const draftDepartments = (meta?.departments ?? []).filter(d =>
+    assignments.some(a => a.roleCode === 'HOD' && a.scopeType === 'DEPARTMENT' && a.scopeId === d.id)
+  );
   const openCreateDraftModal = () => {
     setProgrammeId('');
     setCohortKey('');
     setNewDraftSemId(filterSemesterId || activeSemester?.id || meta?.semesters[0]?.id || '');
-    setNewDraftDeptId(filterDeptId || (meta?.departments.length === 1 ? meta.departments[0].id : ''));
+    setNewDraftDeptId(draftDepartments.find(d => d.id === filterDeptId)?.id ?? draftDepartments[0]?.id ?? '');
     setNewDraftTitle('');
     setCreateDraftOpen(true);
   };
@@ -496,7 +500,7 @@ export function TimetablePage() {
     setChangeReqOpen(true);
   };
 
-  const canCreateDraft = isDean || (isHod && Boolean(meta?.hodProposalEnabled));
+  const canCreateDraft = isHod && !assignments.some(a => a.roleCode === 'DEAN_ACADEMICS') && draftDepartments.length > 0 && Boolean(meta?.hodProposalEnabled);
   const draftDetail = draftDetailQuery.data;
 
   const schedules = useMemo(() => {
@@ -681,7 +685,7 @@ export function TimetablePage() {
       {/* TAB 1: PUBLISHED SCHEDULE */}
       {tab === 'published' && (
         <div className="space-y-4">
-          <div id="schedule-index" className="no-print flex scroll-mt-20 flex-wrap items-center justify-between gap-3">
+          <div id="schedule-index" className="no-print flex scroll-mt-20 flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <div>
               <h2 className="font-sans text-lg font-semibold text-text-primary">Weekly schedule</h2>
               <p className="mt-1 text-xs text-text-secondary">
@@ -690,7 +694,7 @@ export function TimetablePage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <details className="group/export relative" onBlur={e => {
+              {!!publishedQuery.data?.entries.length && <details className="group/export relative" onBlur={e => {
                 if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
               }} onKeyDown={e => {
                 if (e.key === 'Escape') {
@@ -717,7 +721,7 @@ export function TimetablePage() {
                   </>}
                   <Button variant="ghost" className="justify-start" onClick={() => window.print()}><Printer />Print timetable</Button>
                 </div>
-              </details>
+              </details>}
               {canSubmitChange && (publishedQuery.data?.drafts.length ?? 0) > 0 && (
                 <Button
                   size="sm"
@@ -751,7 +755,7 @@ export function TimetablePage() {
                   ? meta?.courseOfferings.length === 0
                     ? 'No courses are assigned to your teaching profile. Contact your department if a class is missing.'
                     : 'No teaching sessions have been published for this selection.'
-                  : 'Published timetables for your courses or department will appear here once approved.'}
+                  : 'Classes will appear here when the HoD publishes the timetable.'}
               </p>
             </Card>
           ) : (
@@ -800,7 +804,9 @@ export function TimetablePage() {
                 <div>
                   <CardTitle>Draft timetables</CardTitle>
                   <CardDescription>
-                    Select a timetable draft to edit slots, resolve clashes, approve, or publish.
+                    {isDean ? 'Review department submissions. The HoD publishes the timetable after your approval.'
+                      : isHod ? 'Prepare the timetable, submit it to the Dean and publish it once approved.'
+                      : 'View timetable versions and their review status.'}
                   </CardDescription>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -870,7 +876,7 @@ export function TimetablePage() {
                                   <span className="font-mono">v{d.versionNumber}</span>
                                   <span>·</span>
                                   <span>
-                                    {d.isDepartmentProposal ? 'Department Proposal' : 'Dean Draft'}
+                                    {!d.isDepartmentProposal && !['PUBLISHED','WITHDRAWN'].includes(d.status) ? 'Previous workflow' : d.department.code}
                                   </span>
                                 </div>
                               </td>
@@ -946,7 +952,7 @@ export function TimetablePage() {
                               ? 'Add at least one class slot before submitting'
                               : draftDetail.conflicts.length > 0
                               ? 'Resolve all conflicts before submitting for approval'
-                              : draftDetail.isDepartmentProposal ? 'Submit to Dean' : 'Submit to HoD'
+                              : 'Submit to Dean'
                           }
                         >
                           <Button
@@ -958,7 +964,7 @@ export function TimetablePage() {
                             className="bg-[#174650] hover:bg-[#103841] text-white"
                           >
                             <Send className="h-3.5 w-3.5" />
-                            Submit to {draftDetail.isDepartmentProposal ? 'Dean' : 'HoD'}
+                            Submit to Dean
                           </Button>
                         </span>
                       </>
@@ -980,7 +986,7 @@ export function TimetablePage() {
                           }}
                         >
                           <XCircle className="h-3.5 w-3.5" />
-                          Return / Reject
+                          Return for revision
                         </Button>
                         <Button
                           size="sm"
@@ -1067,7 +1073,9 @@ export function TimetablePage() {
                         </div>
                       </div>
 
-                      <ApprovalStepper draft={draftDetail} />
+                      {!draftDetail.isDepartmentProposal && !['PUBLISHED','WITHDRAWN'].includes(draftDetail.status) ? (
+                        <p className="text-sm text-text-secondary">This draft belongs to the previous workflow. The department HoD must create a new timetable and submit it to the Dean.</p>
+                      ) : <ApprovalStepper draft={draftDetail} />}
 
                       {(draftDetail.status === 'HOD_REJECTED' || draftDetail.status === 'DEAN_REJECTED') && draftDetail.approvalNote && (
                         <div className="rounded-md border border-rose-200 bg-rose-50/70 dark:border-rose-900 dark:bg-rose-950/30 px-4 py-3 text-xs text-rose-800 dark:text-rose-200">
@@ -1247,7 +1255,7 @@ export function TimetablePage() {
               {draftDetail.conflicts.length === 0 ? (
                 <div className="rounded-md border border-emerald-200 bg-emerald-50 p-6 text-center text-xs text-emerald-800">
                   <CheckCircle2 className="mx-auto h-7 w-7 text-emerald-600 mb-2" />
-                  All conflicts are resolved! You can now submit this timetable for approval.
+                  No scheduling conflicts found.
                 </div>
               ) : (
                 draftDetail.conflicts.map((c) => {
@@ -1366,7 +1374,7 @@ export function TimetablePage() {
                   onChange={e => {setNewDraftDeptId(e.target.value); setProgrammeId(''); setCohortKey('');}}
                 >
                   <option value="" disabled>Select a department</option>
-                  {(meta?.departments ?? []).map((d) => (
+                  {draftDepartments.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.code} — {d.name}
                     </option>
@@ -1392,7 +1400,7 @@ export function TimetablePage() {
               </SelectInput>
               {!cohorts.size && <span className="text-xs text-text-secondary">No matching classes. Check course offerings and enrolments in Academics.</span>}
             </label>}
-            <p className="text-sm text-text-secondary">Review by {isDean?'the department HoD':'the Dean (Academics)'}. Publication replaces only the same timetable for this semester.</p>
+            <p className="text-sm text-text-secondary">Submit this draft to the Dean (Academics) for approval. You can publish it after approval.</p>
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => setCreateDraftOpen(false)}>
                 Cancel
@@ -1596,14 +1604,12 @@ export function TimetablePage() {
               <div className="rounded-md border border-blue-200 bg-blue-50/70 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200 p-3 text-xs text-blue-900">
                 <strong className="block mb-2">{draftDetail?.programme ? 'Publishing replaces only the schedule for ' + cohortLabel(draftDetail) + ' in this semester.' : 'This replaces the department-wide timetable for this semester. Individual programme schedules stay published.'}</strong>
                 Publishing will lock this schedule and send notifications to enrolled students,
-                assigned faculty, and the department Head.
+                assigned faculty and other department heads.
               </div>
             )}
             {workflowModal?.type === 'approve' && (
               <p className="text-xs text-text-secondary">
-                {draftDetail?.isDepartmentProposal
-                  ? 'Approve this departmental proposal. You can publish it after approval.'
-                  : 'Approve this timetable and return it to the Dean (Academics) for publication.'}
+                Approve this timetable and notify the department HoD that it is ready to publish.
               </p>
             )}
             {(workflowModal?.type === 'reject' ||
@@ -1642,12 +1648,12 @@ export function TimetablePage() {
                 disabled={workflowActionMutation.isPending}
               >
                 {workflowModal?.type === 'publish'
-                  ? 'Confirm Publish'
+                  ? 'Publish timetable'
                   : workflowModal?.type === 'approve'
-                  ? 'Confirm Approve'
+                  ? 'Approve timetable'
                   : workflowModal?.type === 'reject'
                   ? 'Return Draft'
-                  : 'Confirm Withdraw'}
+                  : 'Withdraw timetable'}
               </Button>
             </div>
           </form>
@@ -1881,6 +1887,7 @@ function cohortLabel(d: Pick<TimetableDraftSummary,'programme'|'batchLabel'|'sec
 }
 
 function ApprovalStepper({ draft }: { draft: TimetableDraftDetail }) {
+  const returned = draft.status === 'DEAN_REJECTED' || draft.status === 'HOD_REJECTED';
   const steps = [
     {
       key: 'draft',
@@ -1892,15 +1899,15 @@ function ApprovalStepper({ draft }: { draft: TimetableDraftDetail }) {
     },
     {
       key: 'submitted',
-      label: 'Submitted',
-      done: ['SUBMITTED', 'HOD_APPROVED', 'DEAN_APPROVED', 'PUBLISHED', 'WITHDRAWN'].includes(draft.status),
+      label: draft.publishedAt ? 'Submitted' : 'Submitted to Dean',
+      done: returned || ['SUBMITTED', 'HOD_APPROVED', 'DEAN_APPROVED', 'PUBLISHED', 'WITHDRAWN'].includes(draft.status),
       current: draft.status === 'SUBMITTED',
       meta: draft.submittedAt ? 'Submitted for review' : 'Pending',
       time: draft.submittedAt ? formatTimestamp(draft.submittedAt) : '',
     },
     {
       key: 'approved',
-      label: draft.status === 'PUBLISHED' || draft.status === 'WITHDRAWN' ? 'Approval' : draft.isDepartmentProposal ? 'Dean approval' : 'HoD approval',
+      label: returned ? 'Returned for revision' : 'Approval',
       done: ['HOD_APPROVED', 'DEAN_APPROVED', 'PUBLISHED', 'WITHDRAWN'].includes(draft.status),
       current: draft.status === 'HOD_APPROVED' || draft.status === 'DEAN_APPROVED',
       meta: draft.approvedBy?.fullName ?? 'Awaiting approval',
@@ -1911,7 +1918,7 @@ function ApprovalStepper({ draft }: { draft: TimetableDraftDetail }) {
       label: 'Published',
       done: draft.status === 'PUBLISHED',
       current: draft.status === 'PUBLISHED',
-      meta: draft.publishedBy?.fullName ?? 'Awaiting Dean publication',
+      meta: draft.publishedBy?.fullName ?? (draft.status === 'DEAN_APPROVED' ? 'Ready for HoD publication' : 'Pending approval'),
       time: draft.publishedAt ? formatTimestamp(draft.publishedAt) : '',
     },
   ];
@@ -2012,7 +2019,7 @@ function WeeklyScheduleGrid({
         <tbody className="divide-y divide-border">
           {allRows.map((slot) => (
             <tr key={`${slot.startTime}-${slot.endTime}`} className="align-top">
-              <td className="px-3.5 py-3 border-r border-border bg-slate-50/40 dark:bg-canvas/40 whitespace-nowrap">
+              <td className="px-3.5 py-3 border-r border-border bg-slate-50 dark:bg-canvas whitespace-nowrap">
                 <div className="text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                   {slot.label}
                 </div>

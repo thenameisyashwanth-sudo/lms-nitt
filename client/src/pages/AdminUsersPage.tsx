@@ -1,3 +1,4 @@
+import { blankStudent, StudentProfileFields, studentPayload } from './StudentProfileFields';
 import { useAuth } from '@/context/AuthContext';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,9 +18,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Input, SelectInput } from '@/components/ui/input';
 import { PaginationBar, TableSkeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/context/ToastContext';
-import { ApiClientError, apiRequest, fetchAllPages } from '@/lib/api';
+import { apiRequest, fetchAllPages } from '@/lib/api';
 import { formatRoleCode, formatScopeType, formatTimestamp } from '@/lib/utils';
 import {
+  AcademicYear,
   CourseOffering,
   Delegation,
   Department,
@@ -31,24 +33,6 @@ import {
 } from '@/types/lms';
 
 type AdminTab = 'users' | 'delegations' | 'settings';
-
-function StudentProgrammeOptions({ programmes = [], departmentId }: {
-  programmes?: Programme[];
-  departmentId: string;
-}) {
-  // Keep cross-department options available, but never silently reuse a previous selection.
-  return <>
-    <option value="" disabled>Select programme</option>
-    {['Selected department', 'Other departments'].map((label, index) => {
-      const options = programmes.filter(p => (p.departmentId === departmentId) === (index === 0));
-      return options.length > 0 && (
-        <optgroup key={label} label={label}>
-          {options.map(p => <option key={p.id} value={p.id}>{p.code}</option>)}
-        </optgroup>
-      );
-    })}
-  </>;
-}
 
 export function AdminUsersPage() {
   const { toast } = useToast();
@@ -123,12 +107,12 @@ export function AdminUsersPage() {
   const [newRole, setNewRole] = useState<RoleCode>('FACULTY');
   const [newScopeType, setNewScopeType] = useState<ScopeType>('DEPARTMENT');
   const [newScopeId, setNewScopeId] = useState('');
-  const [newRollNumber, setNewRollNumber] = useState('');
-  const [newStuDeptId, setNewStuDeptId] = useState('');
-  const [newStuProgId, setNewStuProgId] = useState('');
-  const [newAdmissionYear, setNewAdmissionYear] = useState('2026');
-  const [newSemesterNum, setNewSemesterNum] = useState('1');
-  const [newSection, setNewSection] = useState('A');
+  const { data: years } = useQuery({
+    queryKey: ['admin-admission-years'],
+    queryFn: () => fetchAllPages<AcademicYear>('/academic-years'),
+  });
+  const admissionYear = years?.find(y => y.isCurrent)?.startDate.slice(0, 4) ?? String(new Date().getFullYear());
+  const [student, setStudent] = useState(() => blankStudent(admissionYear));
   const [newEmpCode, setNewEmpCode] = useState('');
   const [newDesignation, setNewDesignation] = useState('Assistant Professor');
   const [newFacDeptId, setNewFacDeptId] = useState('');
@@ -145,12 +129,6 @@ export function AdminUsersPage() {
   const [editFullName, setEditFullName] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editPassword, setEditPassword] = useState('');
-  const [editRollNumber, setEditRollNumber] = useState('');
-  const [editStuDeptId, setEditStuDeptId] = useState('');
-  const [editStuProgId, setEditStuProgId] = useState('');
-  const [editAdmissionYear, setEditAdmissionYear] = useState('2026');
-  const [editSemesterNum, setEditSemesterNum] = useState('1');
-  const [editSection, setEditSection] = useState('A');
   const [editEmpCode, setEditEmpCode] = useState('');
   const [editDesignation, setEditDesignation] = useState('');
   const [editFacDeptId, setEditFacDeptId] = useState('');
@@ -168,7 +146,7 @@ export function AdminUsersPage() {
   const [delegModalOpen, setDelegModalOpen] = useState(false);
   const [delegatorId, setDelegatorId] = useState('');
   const [delegateeId, setDelegateeId] = useState('');
-  const [delegPerm, setDelegPerm] = useState('timetable:approve');
+  const [delegPerm, setDelegPerm] = useState('');
   const [delegScopeType, setDelegScopeType] = useState<ScopeType>('DEPARTMENT');
   const [delegScopeId, setDelegScopeId] = useState('');
   const [delegReason, setDelegReason] = useState('');
@@ -184,7 +162,7 @@ export function AdminUsersPage() {
 
   const onError = (err: unknown) => {
     toast('Action failed', {
-      description: err instanceof ApiClientError ? err.message : 'Unexpected error',
+      description: err instanceof Error ? err.message : 'Unexpected error',
       variant: 'error',
     });
   };
@@ -195,6 +173,7 @@ export function AdminUsersPage() {
       setNewScopeType('INSTITUTE');
       setNewScopeId('');
     } else if (nextRole === 'STUDENT') {
+      setStudent(blankStudent(admissionYear));
       setNewScopeType('DEPARTMENT');
       setNewScopeId(allDepts?.[0]?.id ?? '');
     } else {
@@ -235,20 +214,9 @@ export function AdminUsersPage() {
           initialRole: {
             roleCode: newRole,
             scopeType: newScopeType,
-            scopeId: newScopeType === 'INSTITUTE' ? null : newScopeId || null,
+            scopeId: newRole === 'STUDENT' ? student.departmentId : newScopeType === 'INSTITUTE' ? null : newScopeId || null,
           },
-          ...(newRole === 'STUDENT' && newRollNumber.trim() && newStuDeptId && newStuProgId
-            ? {
-                studentProfile: {
-                  rollNumber: newRollNumber.trim(),
-                  departmentId: newStuDeptId,
-                  programmeId: newStuProgId,
-                  admissionYear: Number(newAdmissionYear),
-                  currentSemester: Number(newSemesterNum),
-                  section: newSection.trim() || 'A',
-                },
-              }
-            : {}),
+          ...(newRole === 'STUDENT' ? { studentProfile: studentPayload(student, allProgrammes) } : {}),
           ...((newRole === 'FACULTY' || newRole === 'HOD') && newEmpCode.trim()
             ? {
                 facultyProfile: {
@@ -276,16 +244,30 @@ export function AdminUsersPage() {
         .map((l) => l.trim())
         .filter((l) => l && !/^email[,;\t]/i.test(l))
         .map((line) => {
-          const [email, fullName, password, roleRaw, deptCodeRaw, employeeCode, designation] = line
+          const [email, fullName, password, roleRaw, deptCodeRaw, ...extra] = line
             .split(',')
             .map((p) => p.trim());
           const role = ((roleRaw || 'STUDENT').toUpperCase() as RoleCode);
           const deptId = deptCodeRaw ? deptByCode.get(deptCodeRaw.toUpperCase()) : undefined;
+          const [employeeCode, designation] = extra;
+          let studentProfile;
+          if (role === 'STUDENT') {
+            const [rollNumber, code, year, first, second] = extra;
+            const programme = allProgrammes?.find(p => p.departmentId === deptId && p.isActive && p.code === code?.toUpperCase());
+            if (!programme || !deptId || !rollNumber || !year || !first || !second) {
+              throw new Error('Check the department, programme and required student details for ' + email);
+            }
+            studentProfile = studentPayload({
+              ...blankStudent(year), departmentId: deptId, programmeId: programme.id, rollNumber,
+              ...(programme.level === 'PHD' ? { provisionalRegDate: first, phdMode: second } : { currentSemester: first, section: second }),
+            }, allProgrammes);
+          }
           const teaching = role === 'FACULTY' || role === 'HOD';
           if (teaching && (!deptId || !employeeCode || !designation)) {
             throw new Error('Provide a valid department, employee code and designation for ' + email);
           }
           return {
+            studentProfile,
             ...(teaching ? { facultyProfile: { departmentId: deptId, employeeCode, designation } } : {}),
             email,
             fullName,
@@ -331,15 +313,8 @@ export function AdminUsersPage() {
       if (editPassword.trim()) {
         payload.password = editPassword.trim();
       }
-      if (editUserModal.user.studentProfile && editRollNumber.trim() && editStuDeptId && editStuProgId) {
-        payload.studentProfile = {
-          rollNumber: editRollNumber.trim(),
-          departmentId: editStuDeptId,
-          programmeId: editStuProgId,
-          admissionYear: Number(editAdmissionYear),
-          currentSemester: Number(editSemesterNum),
-          section: editSection.trim() || 'A',
-        };
+      if (editUserModal.user.studentProfile) {
+        payload.studentProfile = studentPayload(student, allProgrammes);
       }
       if (editEmpCode.trim() && editFacDeptId) {
         payload.facultyProfile = {
@@ -539,9 +514,6 @@ export function AdminUsersPage() {
                     setNewScopeType('DEPARTMENT');
                     const firstDeptId = allDepts?.[0]?.id ?? '';
                     setNewScopeId(firstDeptId);
-                    setNewRollNumber('');
-                    setNewStuDeptId(firstDeptId);
-                    setNewStuProgId('');
                     setNewEmpCode('');
                     setNewDesignation('Assistant Professor');
                     setNewFacDeptId(firstDeptId);
@@ -623,12 +595,13 @@ export function AdminUsersPage() {
                               setEditFullName(u.fullName);
                               setEditPhone(u.phone ?? '');
                               setEditPassword('');
-                              setEditRollNumber(u.studentProfile?.rollNumber ?? '');
-                              setEditStuDeptId(u.studentProfile?.departmentId ?? allDepts?.[0]?.id ?? '');
-                              setEditStuProgId(u.studentProfile?.programmeId ?? '');
-                              setEditAdmissionYear(String(u.studentProfile?.admissionYear ?? 2026));
-                              setEditSemesterNum(String(u.studentProfile?.currentSemester ?? 1));
-                              setEditSection(u.studentProfile?.section ?? 'A');
+                              const profile = u.studentProfile;
+                              if (profile) setStudent({
+                                rollNumber: profile.rollNumber, departmentId: profile.departmentId,
+                                programmeId: profile.programmeId, admissionYear: String(profile.admissionYear),
+                                currentSemester: String(profile.currentSemester), section: profile.section,
+                                provisionalRegDate: profile.provisionalRegDate?.slice(0, 10) ?? '', phdMode: profile.phdMode ?? '',
+                              });
                               setEditEmpCode(u.facultyProfile?.employeeCode ?? '');
                               setEditDesignation(u.facultyProfile?.designation ?? '');
                               setEditFacDeptId(u.facultyProfile?.departmentId ?? allDepts?.[0]?.id ?? '');
@@ -712,7 +685,7 @@ export function AdminUsersPage() {
                   setDelegateeId('');
                   setDelegReason('');
                   setDelegUntil('');
-                  setDelegPerm('timetable:approve');
+                  setDelegPerm('');
                   handleDelegScopeTypeChange('DEPARTMENT');
                   setDelegModalOpen(true);
                 }}
@@ -834,8 +807,8 @@ export function AdminUsersPage() {
               settingsQuery.data?.map((setting) => {
                 const friendlyTitles: Record<string, { label: string; hint: string }> = {
                   hod_timetable_proposal_enabled: {
-                    label: 'Allow HoD Timetable Proposals',
-                    hint: 'When enabled, Heads of Department can draft and submit timetable proposals for their department.',
+                    label: 'Allow HoD timetable drafting',
+                    hint: 'Allow HoDs to prepare and submit department timetables for Dean approval. Disabling this pauses drafting and submission.',
                   },
                   max_material_upload_mb: {
                     label: 'Max Learning Material Upload Size (MB)',
@@ -957,7 +930,7 @@ export function AdminUsersPage() {
                 onChange={(e) => setNewPassword(e.target.value)}
               />
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className={newRole === 'STUDENT' ? '' : 'grid grid-cols-1 gap-3 sm:grid-cols-2'}>
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Initial Role</label>
                 <SelectInput
@@ -971,7 +944,7 @@ export function AdminUsersPage() {
                   <option value="ADMIN">System Administrator</option>
                 </SelectInput>
               </div>
-              <div className="space-y-1">
+              {newRole !== 'STUDENT' && <div className="space-y-1">
                 <label className="text-xs font-semibold">Assignment Scope</label>
                 <SelectInput
                   aria-label="Assignment scope" value={newScopeType}
@@ -981,9 +954,9 @@ export function AdminUsersPage() {
                   <option value="DEPARTMENT">Department</option>
                   <option value="COURSE_OFFERING">Course Instructor</option>
                 </SelectInput>
-              </div>
+              </div>}
             </div>
-            {newScopeType !== 'INSTITUTE' && (
+            {newRole !== 'STUDENT' && newScopeType !== 'INSTITUTE' && (
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Target Scope</label>
                 <SelectInput aria-label="Scope target" value={newScopeId} onChange={(e) => setNewScopeId(e.target.value)}>
@@ -1002,35 +975,7 @@ export function AdminUsersPage() {
               </div>
             )}
             {newRole === 'STUDENT' && (
-              <div className="rounded-md border border-border bg-canvas p-3 space-y-2.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                  Student Profile (Optional)
-                </div>
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  <Input
-                    placeholder="Roll No (e.g., 106126001)"
-                    aria-label="Roll number" value={newRollNumber}
-                    onChange={(e) => setNewRollNumber(e.target.value)}
-                  />
-                  <SelectInput aria-label="Student department" required={!!newRollNumber.trim()} value={newStuDeptId} onChange={(e) => {
-                    setNewStuDeptId(e.target.value);
-                    setNewStuProgId('');
-                  }}>
-                    <option value="" disabled>Select department</option>
-                    {allDepts?.map((d) => (
-                      <option key={d.id} value={d.id}>{d.code}</option>
-                    ))}
-                  </SelectInput>
-                  <SelectInput aria-label="Student programme" required={!!newRollNumber.trim()} value={newStuProgId} onChange={(e) => setNewStuProgId(e.target.value)}>
-                    <StudentProgrammeOptions programmes={allProgrammes} departmentId={newStuDeptId} />
-                  </SelectInput>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <Input type="number" title="Admission Year" aria-label="Admission year" value={newAdmissionYear} onChange={(e) => setNewAdmissionYear(e.target.value)} />
-                    <Input type="number" title="Semester" min={1} max={16} aria-label="Semester" value={newSemesterNum} onChange={(e) => setNewSemesterNum(e.target.value)} />
-                    <Input title="Section" aria-label="Section" value={newSection} onChange={(e) => setNewSection(e.target.value)} />
-                  </div>
-                </div>
-              </div>
+              <StudentProfileFields value={student} onChange={setStudent} departments={allDepts} programmes={allProgrammes} />
             )}
             {(newRole === 'FACULTY' || newRole === 'HOD') && (
               <div className="rounded-md border border-border bg-canvas p-3 space-y-2.5">
@@ -1121,33 +1066,9 @@ export function AdminUsersPage() {
               />
             </div>
             {editUserModal.user?.studentProfile && (
-              <div className="rounded-md border border-border bg-canvas p-3 space-y-2">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                  Student Profile
-                </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <Input
-                    aria-label="Roll number" value={editRollNumber}
-                    onChange={(e) => setEditRollNumber(e.target.value)}
-                    placeholder="Roll Number"
-                  />
-                  <SelectInput aria-label="Student department" required value={editStuDeptId} onChange={(e) => {
-                    setEditStuDeptId(e.target.value);
-                    setEditStuProgId('');
-                  }}>
-                    {allDepts?.map((d) => (
-                      <option key={d.id} value={d.id}>{d.code}</option>
-                    ))}
-                  </SelectInput>
-                  <SelectInput aria-label="Student programme" required value={editStuProgId} onChange={(e) => setEditStuProgId(e.target.value)}>
-                    <StudentProgrammeOptions programmes={allProgrammes} departmentId={editStuDeptId} />
-                  </SelectInput>
-                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                    <Input type="number" min={1} max={16} aria-label="Semester" value={editSemesterNum} onChange={(e) => setEditSemesterNum(e.target.value)} placeholder="Sem" />
-                    <Input aria-label="Section" value={editSection} onChange={(e) => setEditSection(e.target.value)} placeholder="Sec" />
-                  </div>
-                </div>
-              </div>
+              <StudentProfileFields value={student} onChange={setStudent} departments={allDepts} programmes={allProgrammes}
+                fixedDepartment={editUserModal.user.roleAssignments.some(a => a.role.code === 'STUDENT')}
+                doctoral={editUserModal.user.studentProfile.programme?.level === 'PHD'} />
             )}
             {editUserModal.user && (
               <div className="rounded-md border border-border bg-canvas p-3 space-y-2">
@@ -1213,6 +1134,11 @@ export function AdminUsersPage() {
                   onChange={(e) => {
                     const role = e.target.value as RoleCode;
                     setRoleCode(role);
+                    if (role === 'STUDENT') {
+                      setScopeType('DEPARTMENT');
+                      setScopeId(assignModal.user?.studentProfile?.departmentId ?? '');
+                      return;
+                    }
                     handleAssignScopeTypeChange(role === 'ADMIN' || role === 'DEAN_ACADEMICS' ? 'INSTITUTE' : 'DEPARTMENT');
                   }}
                 >
@@ -1239,7 +1165,7 @@ export function AdminUsersPage() {
             {scopeType !== 'INSTITUTE' && (
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Scope Target</label>
-                <SelectInput required aria-label="Scope target" value={scopeId} onChange={(e) => setScopeId(e.target.value)}>
+                <SelectInput required disabled={roleCode === 'STUDENT'} aria-label="Scope target" value={scopeId} onChange={(e) => setScopeId(e.target.value)}>
                   <option value="">Select a target</option>
                   {scopeType === 'DEPARTMENT'
                     ? allDepts?.map((d) => (
@@ -1266,7 +1192,11 @@ export function AdminUsersPage() {
               {(roleCode === 'FACULTY' || roleCode === 'HOD') && !assignModal.user?.facultyProfile && (
                 <p className="text-sm text-text-secondary">A faculty profile is required. Add staff details in Edit User first.</p>
               )}
+              {roleCode === 'STUDENT' && !assignModal.user?.studentProfile && (
+                <p className="text-sm text-text-secondary">A student profile is required for this role.</p>
+              )}
               <Button type="submit" disabled={assignRole.isPending ||
+                (roleCode === 'STUDENT' && !assignModal.user?.studentProfile) ||
                 ((roleCode === 'FACULTY' || roleCode === 'HOD') && !assignModal.user?.facultyProfile)}>
                 Assign Scoped Role
               </Button>
@@ -1321,7 +1251,7 @@ export function AdminUsersPage() {
                 required
                 value={delegPerm}
                 onChange={(e) => setDelegPerm(e.target.value)}
-                placeholder="timetable:approve"
+                placeholder="Enter a delegable permission"
               />
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1404,12 +1334,17 @@ export function AdminUsersPage() {
               <code className="font-mono text-[11px]">email,fullName,password,roleCode,deptCode</code>
               . For faculty and HoDs, append <code>employeeCode,designation</code>. Existing emails are skipped.
             </p>
+            <p className="text-xs text-text-secondary">
+              For students, append <code>rollNumber,programmeCode,admissionYear,semester,section</code>.
+              For Ph.D. scholars, replace the last two fields with the registration date (YYYY-MM-DD) and mode
+              (FULL_TIME_HTRA, FULL_TIME_EXTERNAL, PART_TIME, DIRECT, LATERAL or INTEGRATED).
+            </p>
             <textarea
               rows={6}
               required
               value={bulkUsersCsv}
               onChange={(e) => setBulkUsersCsv(e.target.value)}
-              placeholder={'student2@nitt.edu,Priya Nair,Nitt@2026,STUDENT,CSE\nfaculty2@nitt.edu,Dr. V. Karthik,Nitt@2026,FACULTY,CSE,EMP123,Professor'}
+              placeholder={'student2@nitt.edu,Priya Nair,Nitt@2026,STUDENT,CSE,106126001,BTECH-CSE,2026,1,A\nfaculty2@nitt.edu,Dr. V. Karthik,Nitt@2026,FACULTY,CSE,EMP123,Professor'}
               className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 font-mono text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-[#0F294A]/30"
             />
             <div className="flex justify-end gap-2 pt-2">

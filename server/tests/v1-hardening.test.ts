@@ -33,6 +33,8 @@ describe('LMS-NITT v1 Hardening — Auth Reset, RBAC Scopes, Privacy, Concurrenc
   let cs301PublishedMarkId: string;
 
   const runSuffix = Date.now();
+  const ugEmail = `ug.onboarding.${runSuffix}@nitt.edu`;
+  const scholarEmail = `timeline.${runSuffix}@nitt.edu`;
   const tempEmail = `hardening.fac.${runSuffix}@nitt.edu`;
   const tempEmpCode = `FAC-H-${String(runSuffix).slice(-6)}`;
   const commEmail = `hardening.comm.${runSuffix}@nitt.edu`;
@@ -42,6 +44,7 @@ describe('LMS-NITT v1 Hardening — Auth Reset, RBAC Scopes, Privacy, Concurrenc
   let phd2UserId: string | null = null;
   let createdRoomId: string | null = null;
   let createdComponentId: string | null = null;
+  let legacySeat: string | undefined;
   let tempCommitteeId: string | null = null;
   let phd2EvalCreated = false;
 
@@ -92,6 +95,7 @@ describe('LMS-NITT v1 Hardening — Auth Reset, RBAC Scopes, Privacy, Concurrenc
     if (createdComponentId) {
       await prisma.assessmentComponent.deleteMany({ where: { id: createdComponentId } });
     }
+    if (legacySeat) await prisma.phdScholarCommittee.deleteMany({where:{id:legacySeat}});
     if (tempCommitteeId) {
       await prisma.phdScholarCommittee.deleteMany({ where: { id: tempCommitteeId } });
     }
@@ -111,7 +115,7 @@ describe('LMS-NITT v1 Hardening — Auth Reset, RBAC Scopes, Privacy, Concurrenc
     }
     await prisma.$transaction(async (tx) => {
       const users = await tx.user.findMany({
-        where: { email: { in: [tempEmail, commEmail] } }, select: { id: true },
+        where: { email: { in: [tempEmail, commEmail, scholarEmail, ugEmail] } }, select: { id: true },
       });
       const ids = { in: users.map(user => user.id) };
       await tx.auditLog.updateMany({ where: { actorId: ids }, data: { actorId: null } });
@@ -119,9 +123,55 @@ describe('LMS-NITT v1 Hardening — Auth Reset, RBAC Scopes, Privacy, Concurrenc
       await tx.passwordChangeCode.deleteMany({ where: { userId: ids } });
       await tx.userRoleAssignment.deleteMany({ where: { userId: ids } });
       await tx.facultyProfile.deleteMany({ where: { userId: ids } });
+      await tx.studentProfile.deleteMany({ where: { userId: ids } });
       await tx.user.deleteMany({ where: { id: ids } });
     });
     await prisma.$disconnect();
+  });
+
+  it('returns registration and programme duration on a new scholar’s first login', async () => {
+    const programme = await prisma.programme.findUniqueOrThrow({ where: { code: 'PHD-CSE' } });
+    await request(app).post('/api/v1/users').set('Authorization', `Bearer ${admin.token}`).send({
+      email: scholarEmail, fullName: 'Timeline Scholar', password: 'Nitt@2026',
+      initialRole: { roleCode: 'STUDENT', scopeType: 'DEPARTMENT', scopeId: cseDeptId },
+      studentProfile: { rollNumber: `T${runSuffix}`, departmentId: cseDeptId, programmeId: programme.id,
+        admissionYear: 2026, phdMode: 'PART_TIME', provisionalRegDate: '2026-08-01' },
+    }).expect(201);
+    const scholar = await loginAs(scholarEmail);
+    const response = await request(app).get('/api/v1/phd/scholars')
+      .set('Authorization', `Bearer ${scholar.token}`).expect(200);
+    expect(response.body.data).toHaveLength(1);
+    expect(response.body.data[0]).toMatchObject({
+      userId: scholar.userId, phdMode: 'PART_TIME', provisionalRegDate: '2026-08-01T00:00:00.000Z',
+      programme: { durationYears: programme.durationYears },
+    });
+  });
+
+  it('requires matching academic details for individual and bulk onboarding and student role grants', async () => {
+    const ug = await prisma.programme.findUniqueOrThrow({ where: { code: 'BTECH-CSE' } });
+    const phd = await prisma.programme.findUniqueOrThrow({ where: { code: 'PHD-CSE' } });
+    const role = { roleCode: 'STUDENT', scopeType: 'DEPARTMENT', scopeId: cseDeptId };
+    const account = { email: ugEmail, fullName: 'Student Onboarding', password: 'Nitt@2026', initialRole: role };
+    const profile = { rollNumber: `UG${runSuffix}`, admissionYear: 2026, departmentId: cseDeptId, programmeId: ug.id };
+    const headers = { Authorization: `Bearer ${admin.token}` };
+    const create = (studentProfile?: object) => request(app).post('/api/v1/users').set(headers).send({ ...account, studentProfile });
+    await create().expect(400);
+    await create(profile).expect(400);
+    await create({ ...profile, departmentId: eceDeptId }).expect(400);
+    await create({ ...profile, programmeId: phd.id, phdMode: 'PART_TIME' }).expect(400);
+    await create({ ...profile, programmeId: phd.id, provisionalRegDate: '2026-08-01' }).expect(400);
+    await request(app).post('/api/v1/users/bulk').set(headers).send({ users: [account] }).expect(400);
+    await request(app).post(`/api/v1/users/${facultyCse.userId}/roles`).set(headers).send(role).expect(400);
+    const studentProfile = { ...profile, currentSemester: 1, section: 'B' };
+    const other = await prisma.programme.findFirstOrThrow({ where: { departmentId: eceDeptId } });
+    await create({ ...studentProfile, programmeId: other.id }).expect(400);
+    await create(studentProfile).expect(201);
+    const student = await loginAs(ugEmail);
+    const saved = await prisma.studentProfile.findUniqueOrThrow({ where: { userId: student.userId } });
+    expect(saved).toMatchObject({ ...studentProfile, provisionalRegDate: null, phdMode: null });
+    await request(app).patch(`/api/v1/users/${student.userId}`).set(headers)
+      .send({ studentProfile: { ...studentProfile, departmentId: eceDeptId, programmeId: other.id } }).expect(400);
+    await request(app).get('/api/v1/dashboard/summary').set('Authorization', `Bearer ${student.token}`).expect(200);
   });
 
   it('keeps personal audit metadata private in records and searches', async () => {
@@ -474,6 +524,15 @@ describe('LMS-NITT v1 Hardening — Auth Reset, RBAC Scopes, Privacy, Concurrenc
       .set('Authorization', `Bearer ${commLogin.token}`)
       .send({ outcome: 'PASS', remarks: 'Before committee add', isPublished: false });
     expect(preAssignRes.status).toBe(403);
+
+    // Guide-only records must use nominations. Exercise the legacy maintenance
+    // route only with a pre-existing committee seat, never a new panel.
+    await request(app).post(`/api/v1/phd/scholars/${phd2StudentId}/committee`)
+      .set('Authorization', `Bearer ${dean.token}`)
+      .send({ facultyId: commFacId, committeeRole: 'CHAIR' }).expect(409);
+    legacySeat = (await prisma.phdScholarCommittee.create({
+      data:{studentId:phd2StudentId,facultyId:hodFacultyId,committeeRole:'SAME_DEPT_MEMBER'},
+    })).id;
 
     // Add to phd2's doctoral committee -> grants COMPREHENSIVE_VIVA evaluation access
     const addCommRes = await request(app)

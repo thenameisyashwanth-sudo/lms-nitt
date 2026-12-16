@@ -147,7 +147,7 @@ async function buildDepartmentOrInstituteReport(
       SELECT o.id, c.department_id FROM course_offerings o JOIN courses c ON c.id = o.course_id
       JOIN selected_departments d ON d.id = c.department_id WHERE TRUE ${term}
     ), selected_drafts AS (
-      SELECT status, department_id FROM timetable_drafts JOIN selected_departments d ON department_id = d.id WHERE TRUE ${term}
+      SELECT status, department_id, is_department_proposal FROM timetable_drafts JOIN selected_departments d ON department_id = d.id WHERE TRUE ${term}
     ), selected_components AS (
       SELECT c.id, c.is_locked, o.department_id FROM assessment_components c JOIN selected_offerings o ON o.id = c.course_offering_id
     ), selected_marks AS (
@@ -159,7 +159,7 @@ async function buildDepartmentOrInstituteReport(
       (SELECT count(*)::int FROM selected_offerings o WHERE o.department_id = d.id) AS "offeringsCount",
       (SELECT count(*)::int FROM enrolments e JOIN selected_offerings o ON o.id = e.course_offering_id WHERE o.department_id = d.id AND e.is_active) AS "enrolmentsCount",
       (SELECT count(*)::int FROM selected_drafts t WHERE t.department_id = d.id AND t.status = 'PUBLISHED') AS "publishedTimetables",
-      (SELECT count(*)::int FROM selected_drafts t WHERE t.department_id = d.id AND t.status IN ('DRAFT','SUBMITTED','HOD_APPROVED','DEAN_APPROVED')) AS "draftTimetables",
+      (SELECT count(*)::int FROM selected_drafts t WHERE t.department_id = d.id AND t.is_department_proposal AND t.status IN ('DRAFT','SUBMITTED','HOD_REJECTED','DEAN_REJECTED','DEAN_APPROVED')) AS "draftTimetables",
       (SELECT count(*)::int FROM selected_components c WHERE c.department_id = d.id) AS "totalComponents",
       (SELECT count(*)::int FROM selected_components c WHERE c.department_id = d.id AND c.is_locked) AS "lockedComponents",
       (SELECT count(*)::int FROM selected_marks m WHERE m.department_id = d.id AND m.status = 'PUBLISHED') AS "publishedMarks",

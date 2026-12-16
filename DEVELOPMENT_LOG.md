@@ -73,3 +73,36 @@ After the rerun only audit logs, material access logs, refresh sessions and repo
 - Migration 20261215000100_timetable_cohorts preserves historical department-wide schedules. New schedules can target a programme, batch and section within a semester and department. Publishing withdraws only the matching version. A title alone never sets the scope.
 - Timetable routes, conflict checks, reports, dashboard counts, draft forms, notifications and approval labels updated. Active enrolments determine programme matches. Empty offerings use explicit degree prefixes when available. Generic unassigned batches still require coordinator verification.
 - Phase 3 integration coverage includes independent review, rejection, resubmission and replacement of a programme schedule alongside a department schedule. Checked the CSE batch picker in Chrome as Dean and HoD.
+
+### 15 December 2026 - Revised timetable authority confirmed by faculty
+
+This supersedes the earlier two-path proposal. Only the department HoD drafts and submits. The Dean approves or returns the submission. Only the department HoD publishes. The Dean retains withdrawal and change-request review. The existing drafting switch can pause submissions.
+
+- Updated SPEC Table C and section 4.2, README, permissions, delegation restrictions, timetable API, dashboard and reports, timetable controls, admin settings copy and demo fixtures.
+- Applied 20261215000200_hod_timetable_publication with prisma:deploy to the isolated test schema and local development database. Historical published records retain their original actors. Earlier Dean drafts are reference-only.
+- Revised phase3-timetable.test.ts to verify office boundaries, independent review, notification recipients, publication actors, revision and cross-department concurrency. Server typecheck, both builds and server tests passed (74/74 in ten suites). Chrome verified CSE 304 review controls for Dean and HoD and the read-only CSE Phd draft. No live decision was submitted.
+
+### 15 December 2026 - Direct learning material publication
+
+- Updated materials.routes.ts and LearningMaterialsPage.tsx. New uploads by assigned instructors publish in one step. Existing drafts and unpublished files stay private. Old clients explicitly requesting draft storage receive a validation error. Oversight and manual visibility permissions remain unchanged.
+- Updated SPEC.md and README.md. Extended phase2-materials.test.ts to check immediate student listing and download, faculty unpublish and republish, and denied Dean and outdated draft submissions.
+- Server typecheck, server build, client build and 75 tests across 10 suites passed. Verified the faculty upload dialog in Chrome. Upload tests ran in the isolated QA schema.
+
+### 16 December 2026 — Internal assessment publication
+
+- Added isInternal in schema.prisma and migration 20261216000100_internal_assessments. Ran prisma:generate and prisma:deploy. All 85 local cycle tests were classified without publishing drafts. Updated seed.ts and demo-departments.ts to preserve publication on reseed.
+- Updated assessments.routes.ts, AssessmentsPage.tsx, types/lms.ts, SPEC.md and README.md. Assigned faculty publish saved internal marks directly. Publication locks the component. End-semester approvals and corrections remain separate.
+- Extended phase4-assessments.test.ts for cycle tests, assignments and quizzes, including concurrent publication, access checks, notifications and audit records. Server typecheck, server build, client build and all 10 integration suites passed in local verification. Chrome confirmed the faculty action and its absence for HoD and Dean without publishing demo marks.
+
+### 16 December 2026 — Doctoral committee formation
+
+- Added DoctoralPanel in schema.prisma and migration 20261216000200_doctoral_panels. Generated the Prisma client and applied the migration locally and in the separate QA schema.
+- doctoralPanel.ts and projectsPhd.routes.ts now support HoD guide assignment, direct supervisor submission, a read-only HoD copy, Dean return or selection, and atomic five-member appointments. Existing multi-member records remain intact. Legacy direct maintenance is limited to the Dean for older committees with evaluation history and no panel record.
+- Updated DoctoralPanel.tsx, ProjectsPhdPage.tsx, AppShell.tsx, lms.ts, SPEC.md and README.md. Added panelFixture.ts and doctoral-panel.test.ts and updated v1-hardening.test.ts. Other departments are available for allied nominations, with suitability determined by the guide and Dean.
+- Server typecheck and build, client build and all 80 tests across 11 suites passed. Chrome on the isolated QA schema verified HoD assignment, mobile guide submission, HoD copy, Dean selection, five-member scholar view and appointed member access. No live committee was submitted.
+
+### 16 December 2026 — Cross-role verification
+
+- Checked direct internal publication through Chrome using a temporary CS302 cycle test. Two saved drafts remained private, the instructor released them without approval and the student saw 17/20. Also verified direct material publication, HoD drafting versus Dean review controls, and doctoral committee formation. Temporary QA records were removed.
+- Updated AssessmentsPage, LearningMaterialsPage, ProjectsPhdPage, DashboardPage, TimetablePage and audit labels in lib/utils. Separated teaching controls from HoD mode, clarified published totals, surfaced pending committee status, corrected doctoral links, labelled inputs and suppressed export controls for empty schedules. End-semester policy unchanged.
+- Server typecheck and build, client build, 80 tests across 11 suites and git diff --check passed. Chrome checked 65 account/page combinations at widths 1366 and 390 in both themes. Repeated reloads reached the development refresh limit. Restarted the local API without changing limits and repeated authenticated scans using isolated QA plus local Director and Registrar demo logins.

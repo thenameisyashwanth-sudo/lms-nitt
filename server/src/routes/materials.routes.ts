@@ -31,10 +31,8 @@ const createMaterialSchema = z.object({
     .nullable()
     .transform((v) => (v ? new Date(v) : null))
     .refine((d) => d === null || !Number.isNaN(d.getTime()), 'Invalid retentionUntil date'),
-  publish: z
-    .union([z.boolean(), z.string()])
-    .optional()
-    .transform((v) => v === true || v === 'true'),
+  // Never silently publish a private draft requested by an old client.
+  publish: z.union([z.literal(true), z.literal('true')]).optional(),
 });
 
 const updateMaterialSchema = z.object({
@@ -716,7 +714,6 @@ router.post(
       try {
         created = await prisma.$transaction(async (tx) => {
           const now = new Date();
-          const status = input.publish ? MaterialStatus.PUBLISHED : MaterialStatus.DRAFT;
 
           const material = await tx.learningMaterial.create({
             data: {
@@ -724,10 +721,10 @@ router.post(
               title: input.title,
               description: input.description ?? null,
               category: input.category.toUpperCase(),
-              status,
+              status: MaterialStatus.PUBLISHED,
               retentionUntil: input.retentionUntil ?? null,
               createdById: auth.user.id,
-              publishedAt: input.publish ? now : null,
+              publishedAt: now,
             },
           });
 

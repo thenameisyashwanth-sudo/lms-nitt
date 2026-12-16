@@ -156,6 +156,7 @@ export function AssessmentsPage() {
     open: boolean;
     editingId: string | null;
   }>({ open: false, editingId: null });
+  const [internal, setInternal] = useState(true);
   const [compName, setCompName] = useState('');
   const [compMaxMarks, setCompMaxMarks] = useState('20');
   const [compWeightage, setCompWeightage] = useState('20');
@@ -199,7 +200,7 @@ export function AssessmentsPage() {
   const [policyName, setPolicyName] = useState('');
   const [policyPass, setPolicyPass] = useState('35');
   const [policyLock, setPolicyLock] = useState(
-    'Lock component before HoD approval; post-publish changes require formal correction workflow.'
+    'Faculty publish internal marks directly. End-semester marks require approval. Published marks require a correction request.'
   );
   const [policySemId, setPolicySemId] = useState('');
   const [policyProgId, setPolicyProgId] = useState('');
@@ -297,6 +298,7 @@ export function AssessmentsPage() {
   };
 
   const invalidateAll = () => {
+    qc.invalidateQueries({ queryKey: ['dashboard-summary'] });
     qc.invalidateQueries({ queryKey: ['assessments-course-marks'] });
     qc.invalidateQueries({ queryKey: ['assessments-my-marks'] });
     qc.invalidateQueries({ queryKey: ['assessments-corrections'] });
@@ -314,6 +316,7 @@ export function AssessmentsPage() {
     mutationFn: async () => {
       const payload = JSON.stringify({
         name: compName.trim(),
+        ...(!compModal.editingId && { isInternal: internal }),
         maxMarks: Number(compMaxMarks),
         weightage: Number(compWeightage),
       });
@@ -602,6 +605,15 @@ export function AssessmentsPage() {
   }
 
   const caps = courseMarksQuery.data?.capabilities;
+  const isInternal = activeComponent?.isInternal === true;
+  const instructor = caps?.isAssignedFaculty && activeRole === 'FACULTY' &&
+    activeAssignment?.scopeType !== 'PHD_COMMITTEE' &&
+    (activeAssignment?.scopeType !== 'COURSE_OFFERING' || activeAssignment.scopeId === activeOfferingId);
+  const canEnter = isInternal ? instructor : caps?.canEnterMarks;
+  const savedCount = activeComponent ? courseMarksQuery.data?.students.filter(student => {
+    const mark = student.marksByComponent[activeComponent.id];
+    return mark && mark.status !== 'PUBLISHED';
+  }).length ?? 0 : 0;
   const totalWeightage = components.reduce((s, c) => s + c.weightage, 0);
 
   return (
@@ -615,7 +627,9 @@ export function AssessmentsPage() {
           <p className="text-sm text-text-secondary mt-0.5">
             {isStudent
               ? 'View your published marks or request a correction.'
-              : 'Course assessments, mark entry and publication.'}
+              : isHod || isDean
+              ? 'Review course results and mark correction requests.'
+              : 'Enter marks and publish internal assessment results.'}
           </p>
         </div>
 
@@ -725,10 +739,14 @@ export function AssessmentsPage() {
                         {courseBlock.courseOffering.course.title}
                       </h3>
                     </div>
-                    <Badge variant="navy" className="tabular-nums shrink-0">
-                      {courseBlock.summary.weightedTotal} /{' '}
-                      {courseBlock.summary.publishedWeightage}%
-                    </Badge>
+                    {courseBlock.summary.publishedWeightage > 0 && (
+                      <div className="shrink-0 text-right">
+                        <p className="text-xs text-text-secondary">Published total</p>
+                        <p className="text-sm font-semibold tabular-nums">
+                          {courseBlock.summary.weightedTotal} / {courseBlock.summary.publishedWeightage}
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   {courseBlock.components.filter((c) => c.mark !== null).length === 0 ? (
@@ -760,7 +778,7 @@ export function AssessmentsPage() {
                                 </div>
                               </div>
                               <div className="text-right">
-                                <div className="tabular-nums text-sm font-semibold tabular-nums">
+                                <div className="whitespace-nowrap text-sm font-semibold tabular-nums">
                                   {comp.mark.isAbsent ? 'AB' : comp.mark.marksObtained}{' '}
                                   <span className="text-xs font-normal text-text-muted">
                                     / {comp.maxMarks}
@@ -776,9 +794,9 @@ export function AssessmentsPage() {
                               />
                             </div>
 
-                            <div className="flex items-center justify-between text-[11px]">
-                              <span className="text-text-muted font-mono">
-                                Weighted: {comp.mark.weightedContribution ?? 0} / {comp.weightage}%
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="text-text-secondary tabular-nums">
+                                Weighted score {comp.mark.weightedContribution ?? 0} / {comp.weightage}
                               </span>
                               <button
                                 type="button"
@@ -873,10 +891,11 @@ export function AssessmentsPage() {
                 </option>)}
               </SelectInput>
             </label>
-            {caps?.canCreateComponent && (
+            {caps?.canCreateComponent && (instructor || (!caps.isAssignedFaculty && hasPermission('assessment:create'))) && (
               <Button
                 size="sm"
                 onClick={() => {
+                  setInternal(Boolean(instructor));
                   setCompName('');
                   setCompMaxMarks('20');
                   setCompWeightage('20');
@@ -961,7 +980,11 @@ export function AssessmentsPage() {
                           <h2 className="font-sans text-base font-semibold leading-snug text-text-primary">
                             {activeComponent.name}
                           </h2>
-                          {activeComponent.isLocked ? (
+                          {isInternal ? (
+                            <Badge variant={componentStage === 'PUBLISHED' ? 'success' : 'default'}>
+                              {componentStage === 'PUBLISHED' ? 'Published' : 'Internal assessment'}
+                            </Badge>
+                          ) : activeComponent.isLocked ? (
                             <Badge variant="danger">
                               <Lock className="h-3 w-3" />
                               Locked
@@ -977,11 +1000,12 @@ export function AssessmentsPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
-                        {!activeComponent.isLocked && caps?.canEditComponent && (
+                        {!activeComponent.isLocked && (isInternal ? instructor : caps?.canEditComponent) && (
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => {
+                              setInternal(isInternal);
                               setCompName(activeComponent.name);
                               setCompMaxMarks(String(activeComponent.maxMarks));
                               setCompWeightage(String(activeComponent.weightage));
@@ -993,7 +1017,7 @@ export function AssessmentsPage() {
                           </Button>
                         )}
 
-                        {!activeComponent.isLocked && caps?.canLockComponent && (
+                        {!isInternal && !activeComponent.isLocked && caps?.canLockComponent && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -1010,7 +1034,7 @@ export function AssessmentsPage() {
                           </Button>
                         )}
 
-                        {caps?.canApproveMarks && hasApprovableMarks && (
+                        {!isInternal && caps?.canApproveMarks && hasApprovableMarks && (
                           <Button
                             size="sm"
                             onClick={() =>
@@ -1027,8 +1051,9 @@ export function AssessmentsPage() {
                           </Button>
                         )}
 
-                        {caps?.canPublishMarks && hasPublishableMarks && (
+                        {(isInternal ? instructor && savedCount > 0 : caps?.canPublishMarks && hasPublishableMarks) && (
                           <Button
+                            disabled={dirtyMarks || saveMarksMutation.isPending || courseMarksQuery.isFetching}
                             size="sm"
                             onClick={() =>
                               setConfirmPipeline({
@@ -1046,7 +1071,17 @@ export function AssessmentsPage() {
                       </div>
                     </div>
 
-                    <ol aria-label="Mark publication progress" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    {isInternal ? (
+                      <p className="text-sm text-text-secondary">
+                        {componentStage === 'PUBLISHED'
+                          ? 'Students can view their marks. Changes require a correction request.'
+                          : instructor
+                          ? savedCount
+                            ? 'Publish saved marks directly to students. Publication locks this assessment.'
+                            : 'Save draft marks to enable direct publication to students.'
+                          : 'The assigned instructor publishes these marks directly to students.'}
+                      </p>
+                    ) : <ol aria-label="Mark publication progress"  className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                       {['Draft', 'Locked', 'Approved', 'Published'].map((stage, index, stages) => {
                         const current = stage.toUpperCase() === componentStage;
                         const reached = index <= stages.findIndex(label => label.toUpperCase() === componentStage);
@@ -1055,9 +1090,9 @@ export function AssessmentsPage() {
                           {stage}{current && <span className="sr-only"> (current)</span>}
                         </li>;
                       })}
-                    </ol>
+                    </ol>}
 
-                    {activeComponent.isLocked ? (
+                    {!isInternal && activeComponent.isLocked ? (
                       <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30 px-3.5 py-2 text-xs text-amber-900 dark:text-amber-200">
                         <Lock className="h-3.5 w-3.5 shrink-0" />
                         <span>
@@ -1078,7 +1113,7 @@ export function AssessmentsPage() {
                       <h2 className="font-sans text-base font-semibold text-text-primary">Marks register</h2>
                       <span className="text-xs text-text-secondary">{courseMarksQuery.data.students.length} {courseMarksQuery.data.students.length === 1 ? 'student' : 'students'}</span>
                     </div>
-                    {!activeComponent.isLocked && caps?.canEnterMarks && (
+                    {!activeComponent.isLocked && canEnter && (
                         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">
                           <span className="text-[11px] text-text-muted">
                             CSV format: <code className="font-mono">rollNumber,marks</code> or{' '}
@@ -1136,7 +1171,7 @@ export function AssessmentsPage() {
                                   setDraftMarks(next);
                                   setDirtyMarks(true);
                                   toast(`Imported ${matched} mark row(s)`, {
-                                    description: 'Review the grid and click Save Draft Marks to persist.',
+                                    description: 'Check the entries, then select Save Draft Marks.',
                                     variant: 'success',
                                   });
                                 } else {
@@ -1193,7 +1228,7 @@ export function AssessmentsPage() {
                             const isInvalid = invalidStudents.has(st.studentId);
                             const canEditRow =
                               !activeComponent.isLocked &&
-                              Boolean(caps?.canEnterMarks) &&
+                              Boolean(canEnter) &&
                               (!existing || existing.status === 'DRAFT');
 
                             const numericVal =
@@ -1221,6 +1256,7 @@ export function AssessmentsPage() {
                                       ref={(el) => {
                                         inputRefs.current[idx] = el;
                                       }}
+                                      aria-label={`Marks for ${st.fullName} (${st.rollNumber})`}
                                       type="number"
                                       step="0.5"
                                       min="0"
@@ -1264,6 +1300,7 @@ export function AssessmentsPage() {
                                   {canEditRow ? (
                                     <input
                                       type="checkbox"
+                                      aria-label={`Absent: ${st.fullName} (${st.rollNumber})`}
                                       checked={cell.isAbsent}
                                       onChange={(e) => {
                                         setDraftMarks((prev) => ({
@@ -1514,18 +1551,28 @@ export function AssessmentsPage() {
             className="space-y-4"
           >
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Component Name</label>
+              {!compModal.editingId && (
+                <label className="grid gap-1.5 pb-3 text-xs font-semibold">
+                  Assessment type
+                  <SelectInput value={internal ? 'internal' : 'exam'} onChange={e => setInternal(e.target.value === 'internal')}>
+                    <option disabled={!instructor} value="internal">Internal assessment</option>
+                    <option value="exam">End-semester examination</option>
+                  </SelectInput>
+                </label>
+              )}
+              <label className="text-xs font-semibold" htmlFor="component-name">Component name</label>
               <Input
                 required
+                id="component-name"
                 value={compName}
                 onChange={(e) => setCompName(e.target.value)}
-                placeholder="e.g., Cycle Test 1"
+                placeholder={internal ? 'e.g., Cycle Test 1' : 'e.g., End-semester examination'}
               />
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Maximum Marks</label>
-                <Input
+                <label className="text-xs font-semibold" htmlFor="component-max">Maximum Marks</label>
+                <Input id="component-max"
                   type="number"
                   step="0.5"
                   min="1"
@@ -1536,8 +1583,8 @@ export function AssessmentsPage() {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold">Weightage (%)</label>
-                <Input
+                <label className="text-xs font-semibold" htmlFor="component-weight">Weightage (%)</label>
+                <Input id="component-weight"
                   type="number"
                   step="0.5"
                   min="1"
@@ -1924,6 +1971,8 @@ export function AssessmentsPage() {
               ? 'Locking prevents further edits to this component definition and its raw draft marks.'
               : confirmPipeline.type === 'approve'
               ? 'Approving locks the component and finalizes all draft/locked marks for publication.'
+              : isInternal
+              ? 'You are publishing results for ' + savedCount + ' of ' + courseMarksQuery.data?.students.length + ' students. This locks the assessment. Check for missing marks or absences before publishing.'
               : 'Publishing makes these marks visible to enrolled students and sends notifications.'
           }
           confirmLabel={

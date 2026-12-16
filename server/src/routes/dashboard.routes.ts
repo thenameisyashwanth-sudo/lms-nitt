@@ -407,9 +407,9 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
         pendingChangeRequests,
       ] = await Promise.all([
         prisma.timetableDraft.count({ where: { ...govWhere, status: TimetableStatus.PUBLISHED } }),
-        prisma.timetableDraft.count({ where: { ...govWhere, status: { in: [TimetableStatus.DRAFT, TimetableStatus.HOD_REJECTED, TimetableStatus.DEAN_REJECTED] } } }),
-        prisma.timetableDraft.count({ where: { ...govWhere, status: TimetableStatus.SUBMITTED } }),
-        prisma.timetableDraft.count({ where: { ...govWhere, status: {in:[TimetableStatus.HOD_APPROVED, TimetableStatus.DEAN_APPROVED]} } }),
+        prisma.timetableDraft.count({ where: { ...govWhere, isDepartmentProposal: true, status: { in: [TimetableStatus.DRAFT, TimetableStatus.HOD_REJECTED, TimetableStatus.DEAN_REJECTED] } } }),
+        prisma.timetableDraft.count({ where: { ...govWhere, isDepartmentProposal: true, status: TimetableStatus.SUBMITTED } }),
+        prisma.timetableDraft.count({ where: { ...govWhere, isDepartmentProposal: true, status: TimetableStatus.DEAN_APPROVED } }),
         prisma.timetableChangeRequest.count({ where: reqWhere }),
       ]);
 

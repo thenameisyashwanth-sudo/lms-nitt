@@ -52,7 +52,21 @@ async function seed() {
       const dept = await tx.department.findUniqueOrThrow({where:{code,isActive:true}});
       const departmentId = dept.id;
       const action = 'SEED_DEPARTMENT_DEMO';
+      // Sample registration for the synthetic 2025 intake only.
+      const registration = {
+        provisionalRegDate: new Date('2025-08-01T00:00:00Z'),
+        phdMode: 'PART_TIME', researchStage: 'COURSEWORK',
+      };
       if (await tx.auditLog.findFirst({where:{action,departmentId,entityId:semesterId}})) {
+        if (code !== 'CSE') await tx.studentProfile.updateMany({
+          where: {
+            departmentId, admissionYear: 2025, programme: { code: 'DEMO-PHD-' + code },
+            user: { email: 'phd.' + code.toLowerCase() + '@nitt.edu' },
+            rollNumber: '49' + String(index).padStart(2, '0') + '25006',
+            provisionalRegDate: null, phdMode: null, researchStage: null,
+          },
+          data: registration,
+        });
         console.log(code, 'already seeded');
         continue;
       }
@@ -87,7 +101,8 @@ async function seed() {
           roleAssignments:role('STUDENT'),
           studentProfile:{create:{departmentId,programmeId:programme?.id??programmeId,admissionYear:2025,
             rollNumber:(phd?'49':'19')+String(index).padStart(2,'0')+'2500'+i,
-            currentSemester:3,section:'B',researchArea:phd?topics[index][0]:null}},
+            currentSemester:3,section:'B',researchArea:phd?topics[index][0]:null,
+            ...(phd ? registration : {})}},
         },include:{studentProfile:true}});
         const studentId=student.studentProfile!.id;
         students.push(studentId);
@@ -102,7 +117,7 @@ async function seed() {
         departmentId,semesterId,status:'PUBLISHED',title:'CSE Odd 2026 Official Timetable',
       }}) : await tx.timetableDraft.create({data:{
         departmentId,semesterId,title:code+' Odd 2026 (Demo)',status:'PUBLISHED',
-        createdById:hod.id,approvedById:hod.id,publishedById:dean.id,submittedAt:now,approvedAt:now,publishedAt:now,
+        isDepartmentProposal:true,createdById:hod.id,submittedById:hod.id,approvedById:dean.id,publishedById:hod.id,submittedAt:now,approvedAt:now,publishedAt:now,
       }});
       for(const [j,courseCode] of codes.entries()) {
         const {course} = await tx.programmeCurriculumEntry.findFirstOrThrow({where:{
@@ -139,12 +154,12 @@ async function seed() {
         }});
         for(const published of [true,false]){
           await tx.assessmentComponent.create({data:{
-            courseOfferingId,name:published?'Cycle Test 1':'Cycle Test 2',maxMarks:20,weightage:20,
+            courseOfferingId,isInternal:true,name:published?'Cycle Test 1':'Cycle Test 2',maxMarks:20,weightage:20,
             createdById:userId,isLocked:published,lockedAt:published?now:null,
             marks:{create:enrolled.map((studentId,n)=>({
               studentId,enteredById:userId,marksObtained:11+(index+j+n+Number(published))%10,
               status:published?'PUBLISHED' as const:'DRAFT' as const,
-              ...(published?{approvedById:hod.id,approvedAt:now,publishedById:dean.id,publishedAt:now}:{}),
+              ...(published?{publishedById:userId,publishedAt:now}:{}),
             }))},
           }});
         }

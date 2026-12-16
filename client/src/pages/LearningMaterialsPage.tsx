@@ -1,3 +1,4 @@
+import { useAuth } from '@/context/AuthContext';
 import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -91,6 +92,8 @@ function FileTypeBadge({ fileName }: { fileName?: string | null }) {
 }
 
 export function LearningMaterialsPage() {
+  const { activeAssignment, hasPermission } = useAuth();
+  const teaching = activeAssignment?.roleCode === 'FACULTY' && activeAssignment.scopeType !== 'PHD_COMMITTEE';
   const { toast } = useToast();
   const qc = useQueryClient();
 
@@ -111,7 +114,6 @@ export function LearningMaterialsPage() {
   const [upCategory, setUpCategory] = useState('LECTURE_NOTES');
   const [upDescription, setUpDescription] = useState('');
   const [upRetentionUntil, setUpRetentionUntil] = useState('');
-  const [upPublish, setUpPublish] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Slide-over drawer state
@@ -198,8 +200,9 @@ export function LearningMaterialsPage() {
     [contextsQuery.data]
   );
   const uploadableOfferings = useMemo(
-    () => allOfferings.filter((o) => uploadableIds.has(o.id)),
-    [allOfferings, uploadableIds]
+    () => teaching ? allOfferings.filter(o => uploadableIds.has(o.id) &&
+      (activeAssignment?.scopeType !== 'COURSE_OFFERING' || activeAssignment.scopeId === o.id)) : [],
+    [allOfferings, uploadableIds, teaching, activeAssignment]
   );
 
   const isTechnicalSupportOnly = Boolean(
@@ -209,6 +212,8 @@ export function LearningMaterialsPage() {
 
   const invalidateAll = () => {
     qc.invalidateQueries({ queryKey: ['materials'] });
+    qc.invalidateQueries({ queryKey: ['dashboard-materials'] });
+    qc.invalidateQueries({ queryKey: ['dashboard-summary'] });
     if (selectedId) {
       qc.invalidateQueries({ queryKey: ['material-detail', selectedId] });
     }
@@ -230,7 +235,6 @@ export function LearningMaterialsPage() {
       fd.append('category', upCategory);
       if (upDescription.trim()) fd.append('description', upDescription.trim());
       if (upRetentionUntil) fd.append('retentionUntil', new Date(upRetentionUntil).toISOString());
-      fd.append('publish', String(upPublish));
       fd.append('file', uploadFile);
       return apiRequest<LearningMaterial>('/materials', { method: 'POST', body: fd });
     },
@@ -241,11 +245,8 @@ export function LearningMaterialsPage() {
       setUpTitle('');
       setUpDescription('');
       setUpRetentionUntil('');
-      setUpPublish(false);
-      toast('Material uploaded', {
-        description: upPublish
-          ? 'Published and made available to enrolled students.'
-          : 'Saved as Draft.',
+      toast('Material published', {
+        description: 'Enrolled students can now view and download the file.',
         variant: 'success',
       });
     },
@@ -357,7 +358,6 @@ export function LearningMaterialsPage() {
     setUpCategory(category || 'LECTURE_NOTES');
     setUpDescription('');
     setUpRetentionUntil('');
-    setUpPublish(false);
     setUploadOpen(true);
   };
 
@@ -504,7 +504,7 @@ export function LearningMaterialsPage() {
           <p className="mt-1 text-xs text-text-muted max-w-md mx-auto">
             {isStudentOnly
               ? 'Materials published by your course instructors will appear here.'
-              : 'Adjust your filters or upload a new resource for your assigned course.'}
+              : uploadableOfferings.length ? 'Adjust the filters or upload a resource for your course.' : 'Try a different course or clear the filters.'}
           </p>
           {uploadableOfferings.length > 0 && (
             <Button
@@ -658,10 +658,10 @@ export function LearningMaterialsPage() {
 
             <div className="grid sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-text-secondary">Course Offering</label>
+                <label htmlFor="upload-course" className="text-xs font-semibold text-text-secondary">Course Offering</label>
                 <SelectInput
                   required
-                  value={upCourseOfferingId}
+                  id="upload-course" value={upCourseOfferingId}
                   onChange={(e) => setUpCourseOfferingId(e.target.value)}
                 >
                   {uploadableOfferings.map((o) => (
@@ -672,8 +672,8 @@ export function LearningMaterialsPage() {
                 </SelectInput>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-text-secondary">Category</label>
-                <SelectInput value={upCategory} onChange={(e) => setUpCategory(e.target.value)}>
+                <label htmlFor="upload-category" className="text-xs font-semibold text-text-secondary">Category</label>
+                <SelectInput id="upload-category" value={upCategory} onChange={(e) => setUpCategory(e.target.value)}>
                   {CATEGORY_OPTIONS.filter((c) => c.key !== '').map((c) => (
                     <option key={c.key} value={c.key}>
                       {c.label}
@@ -684,49 +684,43 @@ export function LearningMaterialsPage() {
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-text-secondary">Material Title</label>
+              <label htmlFor="upload-title" className="text-xs font-semibold text-text-secondary">Material Title</label>
               <Input
                 required
-                value={upTitle}
+                id="upload-title" value={upTitle}
                 onChange={(e) => setUpTitle(e.target.value)}
                 placeholder="e.g., Unit 2: Memory Management & Virtual Memory"
               />
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-text-secondary">
+              <label htmlFor="upload-description" className="text-xs font-semibold text-text-secondary">
                 Description <span className="font-normal text-text-muted">(Optional)</span>
               </label>
               <textarea
                 rows={2}
-                value={upDescription}
+                id="upload-description" value={upDescription}
                 onChange={(e) => setUpDescription(e.target.value)}
                 placeholder="Brief summary for enrolled students..."
                 className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#24656b]/50"
               />
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-3 items-end">
+            <div className="grid sm:grid-cols-2 gap-3 items-center">
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-text-secondary">
+                <label htmlFor="upload-retention" className="text-xs font-semibold text-text-secondary">
                   Retention Until <span className="font-normal text-text-muted">(Optional)</span>
                 </label>
                 <Input
                   type="date"
-                  value={upRetentionUntil}
+                  id="upload-retention" value={upRetentionUntil}
                   onChange={(e) => setUpRetentionUntil(e.target.value)}
                 />
               </div>
 
-              <label className="flex items-center gap-2 rounded-lg border border-border bg-canvas px-3 py-2 text-xs font-medium text-text-primary cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={upPublish}
-                  onChange={(e) => setUpPublish(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-[#0B1F3A] focus:ring-[#0B1F3A]"
-                />
-                <span>Publish immediately to students</span>
-              </label>
+              <p className="text-sm leading-relaxed text-text-secondary">
+                Enrolled students can view and download this file as soon as you upload it.
+              </p>
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
@@ -738,7 +732,7 @@ export function LearningMaterialsPage() {
                 disabled={!uploadFile || uploadMutation.isPending}
                 className="bg-[#174650] hover:bg-[#103841] text-white"
               >
-                {uploadMutation.isPending ? 'Uploading...' : 'Upload Material'}
+                {uploadMutation.isPending ? 'Publishing...' : 'Upload and publish'}
               </Button>
             </div>
           </form>
@@ -781,7 +775,7 @@ export function LearningMaterialsPage() {
               {/* Contextual Action Bar */}
               {detail && detail.status !== 'ARCHIVED' && (
                 <div className="flex flex-wrap items-center gap-2">
-                  {detail.capabilities.canPublish && (
+                  {hasPermission('material:publish') && detail.capabilities.canPublish && (
                     <Button
                       size="sm"
                       variant={detail.status === 'PUBLISHED' ? 'outline' : 'default'}
@@ -807,7 +801,7 @@ export function LearningMaterialsPage() {
                     </Button>
                   )}
 
-                  {detail.capabilities.canUploadVersion && (
+                  {hasPermission('material:edit') && detail.capabilities.canUploadVersion && (
                     <Button
                       size="sm"
                       variant={drawerPanel === 'version' ? 'secondary' : 'outline'}
@@ -820,7 +814,7 @@ export function LearningMaterialsPage() {
                     </Button>
                   )}
 
-                  {detail.capabilities.canEdit && (
+                  {hasPermission('material:edit') && detail.capabilities.canEdit && (
                     <Button
                       size="sm"
                       variant={drawerPanel === 'edit' ? 'secondary' : 'outline'}
@@ -831,7 +825,7 @@ export function LearningMaterialsPage() {
                     </Button>
                   )}
 
-                  {(detail.capabilities.canArchiveAcademic ||
+                  {((hasPermission('material:delete') && detail.capabilities.canArchiveAcademic) ||
                     detail.capabilities.canArchiveRetention) && (
                     <Button
                       size="sm"

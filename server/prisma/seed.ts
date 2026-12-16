@@ -901,12 +901,13 @@ export async function runSeed() {
         versionNumber: 1,
         isDepartmentProposal: true,
         status: TimetableStatus.PUBLISHED,
-        createdById: deanUser.id,
+        createdById: hodUser.id,
+        submittedById: hodUser.id,
         submittedAt: new Date('2026-07-16T10:00:00.000Z'),
-        approvedById: hodUser.id,
+        approvedById: deanUser.id,
         approvedAt: new Date('2026-07-17T11:30:00.000Z'),
         approvalNote: 'Verified faculty availability and Orion/LHC classroom allocation.',
-        publishedById: deanUser.id,
+        publishedById: hodUser.id,
         publishedAt: new Date('2026-07-18T09:00:00.000Z'),
         entries: {
           create: [
@@ -1096,7 +1097,7 @@ export async function runSeed() {
       rulesJson: {
         maxWeightageSum: 100,
         passThreshold: 35,
-        lockPolicy: 'Lock component before HoD approval; post-publish changes require formal correction workflow.',
+        lockPolicy: 'Faculty publish internal marks directly. End-semester marks require approval. Published marks require a correction request.',
         components: [
           { name: 'Cycle Test 1', weightage: 20 },
           { name: 'Cycle Test 2', weightage: 20 },
@@ -1120,6 +1121,7 @@ export async function runSeed() {
     create: {
       courseOfferingId: cs301Offering.id,
       name: 'Cycle Test 1',
+      isInternal: true,
       maxMarks: 20,
       weightage: 20,
       isLocked: true,
@@ -1127,6 +1129,7 @@ export async function runSeed() {
       createdById: hodUser.id,
     },
     update: {
+      isInternal: true,
       maxMarks: 20,
       weightage: 20,
       isLocked: true,
@@ -1147,9 +1150,7 @@ export async function runSeed() {
       isAbsent: false,
       status: MarkStatus.PUBLISHED,
       enteredById: hodUser.id,
-      approvedById: hodUser.id,
-      approvedAt: new Date('2026-09-03T10:00:00.000Z'),
-      publishedById: deanUser.id,
+      publishedById: hodUser.id,
       publishedAt: new Date('2026-09-04T09:00:00.000Z'),
     },
     update: {},
@@ -1200,17 +1201,13 @@ export async function runSeed() {
     create: {
       courseOfferingId: cs301Offering.id,
       name: 'Cycle Test 2',
+      isInternal: true,
       maxMarks: 20,
       weightage: 20,
       isLocked: false,
       createdById: hodUser.id,
     },
-    update: {
-      maxMarks: 20,
-      weightage: 20,
-      isLocked: false,
-      lockedAt: null,
-    },
+    update: {},
   });
 
   await prisma.studentMark.upsert({
@@ -1242,17 +1239,13 @@ export async function runSeed() {
     create: {
       courseOfferingId: cs302Offering.id,
       name: 'Cycle Test 1',
+      isInternal: true,
       maxMarks: 20,
       weightage: 20,
       isLocked: false,
       createdById: facultyUser.id,
     },
-    update: {
-      maxMarks: 20,
-      weightage: 20,
-      isLocked: false,
-      lockedAt: null,
-    },
+    update: {},
   });
 
   await prisma.studentMark.upsert({
@@ -1546,9 +1539,7 @@ export async function runSeed() {
         isAbsent: false,
         status: published ? MarkStatus.PUBLISHED : MarkStatus.DRAFT,
         ...(published && {
-          approvedById: hodUser.id,
-          approvedAt: new Date('2026-09-03T10:00:00Z'),
-          publishedById: deanUser.id,
+          publishedById: teacher.id,
           publishedAt: new Date('2026-09-04T09:00:00Z'),
         }),
       },

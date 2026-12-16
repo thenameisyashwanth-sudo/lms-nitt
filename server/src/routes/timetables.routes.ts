@@ -13,7 +13,7 @@ import { prisma } from '../lib/prisma.js';
 import { buildPaginationMeta, parsePagination, sendSuccess } from '../lib/response.js';
 import { authenticate } from '../middleware/auth.middleware.js';
 import { AppError } from '../middleware/error.middleware.js';
-import { resolveCanonicalPermissionCode } from '../rbac/permissions.js';
+
 import { auditLog } from '../services/audit.service.js';
 import {
   parseTimeToMinutes,
@@ -149,21 +149,18 @@ function isAdmin(auth: AuthContext): boolean {
   );
 }
 
-function hasDelegation(
-  auth: AuthContext,
-  permissionCodes: string[],
-  departmentId: string
-): boolean {
-  const targets = new Set(permissionCodes.map(resolveCanonicalPermissionCode));
-  return auth.delegations.some((d) => {
-    const canonical = resolveCanonicalPermissionCode(d.permissionCode);
-    if (!targets.has(canonical) && !permissionCodes.includes(d.permissionCode)) {
-      return false;
-    }
-    if (d.scopeType === ScopeType.INSTITUTE) return true;
-    if (d.scopeType === ScopeType.DEPARTMENT && d.scopeId === departmentId) return true;
-    return false;
-  });
+function departmentHod(auth: AuthContext, departmentId: string) {
+  return !isDean(auth) && getHodDepartmentIds(auth).has(departmentId);
+}
+
+function canPublishDraft(auth: AuthContext, draft: {
+  departmentId: string; status: TimetableStatus; isDepartmentProposal: boolean;
+  approvedById: string | null; submittedById: string | null; createdById: string;
+}) {
+  return departmentHod(auth, draft.departmentId) && draft.isDepartmentProposal &&
+    draft.status === TimetableStatus.DEAN_APPROVED && !!draft.submittedById &&
+    !!draft.approvedById && draft.approvedById !== draft.submittedById &&
+    draft.approvedById !== draft.createdById && draft.approvedById !== auth.user.id;
 }
 
 type DraftScope = {
@@ -174,11 +171,8 @@ type DraftScope = {
 function canReviewDraft(auth: AuthContext, draft: {
   createdById: string; submittedById: string | null; departmentId: string; isDepartmentProposal: boolean;
 }) {
-  if (draft.createdById === auth.user.id || draft.submittedById === auth.user.id) return false;
-  if (draft.isDepartmentProposal) return isDean(auth);
-  return ((hasInstituteHod(auth) || getHodDepartmentIds(auth).has(draft.departmentId)) &&
-    auth.permissionSet.has('timetable:approve')) ||
-    (isDean(auth) && hasDelegation(auth, ['timetable:approve','timetable.approve'], draft.departmentId));
+  return draft.isDepartmentProposal && isDean(auth) && !!draft.submittedById &&
+    draft.createdById !== auth.user.id && draft.submittedById !== auth.user.id;
 }
 
 // Legacy offerings may have a degree label before the first enrolment.
@@ -382,19 +376,8 @@ function canMutateDraft(
   draft: { departmentId: string; isDepartmentProposal: boolean },
   hodProposalEnabled: boolean
 ): boolean {
-  if (isDean(auth)) return !draft.isDepartmentProposal;
-  const hodDepts = getHodDepartmentIds(auth);
-  if (
-    (hasInstituteHod(auth) || hodDepts.has(draft.departmentId)) &&
-    draft.isDepartmentProposal &&
-    hodProposalEnabled
-  ) {
-    return true;
-  }
-  return false;
+  return departmentHod(auth, draft.departmentId) && draft.isDepartmentProposal && hodProposalEnabled;
 }
-
-
 
 function calendarText(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/\r\n|\r|\n/g, '\\n').replace(/([,;])/g, '\\$1');
@@ -774,7 +757,7 @@ router.get('/drafts/:id', authenticate, async (req: Request, res: Response, next
         canSubmit:
           canEdit && draft.entries.length > 0 && draft.conflicts.filter((c) => !c.isResolved).length === 0,
         canApprove,
-        canPublish: deanFlag && draft.status === (draft.isDepartmentProposal ? TimetableStatus.DEAN_APPROVED : TimetableStatus.HOD_APPROVED),
+        canPublish: canPublishDraft(auth, draft),
         canWithdraw: deanFlag && draft.status === TimetableStatus.PUBLISHED,
         technicalSupportOnly: adminFlag && !deanFlag && !instHod && hodDepts.size === 0,
       },
@@ -792,28 +775,11 @@ router.post('/drafts', authenticate, async (req: Request, res: Response, next) =
     const auth = req.auth!;
     const input = createDraftSchema.parse(req.body);
 
-    const deanFlag = isDean(auth);
-    const hodDepts = getHodDepartmentIds(auth);
-    const instHod = hasInstituteHod(auth);
-    const isDeptHod = !deanFlag && (instHod || hodDepts.has(input.departmentId));
-
-    if (!deanFlag && !isDeptHod) {
-      throw new AppError(
-        403,
-        'FORBIDDEN',
-        'Only Dean (Academics) or authorized Heads of Department may create timetable drafts.'
-      );
+    if (!departmentHod(auth, input.departmentId)) {
+      throw new AppError(403, 'FORBIDDEN', 'Only the department HoD may create its timetable.');
     }
-
-    if (!deanFlag) {
-      const enabled = await isHodProposalEnabled();
-      if (!enabled) {
-        throw new AppError(
-          403,
-          'PROPOSALS_DISABLED',
-          'Department timetable proposals are currently disabled in LMS settings.'
-        );
-      }
+    if (!await isHodProposalEnabled()) {
+      throw new AppError(403, 'PROPOSALS_DISABLED', 'Timetable drafting is disabled in LMS settings.');
     }
 
     const [semester, department] = await Promise.all([
@@ -847,7 +813,7 @@ router.post('/drafts', authenticate, async (req: Request, res: Response, next) =
           title: input.title,
           programmeId: input.programmeId, section: input.section, batchLabel: input.batchLabel,
           versionNumber,
-          isDepartmentProposal: !deanFlag,
+          isDepartmentProposal: true,
           status: TimetableStatus.DRAFT,
           createdById: auth.user.id,
         },
@@ -857,7 +823,7 @@ router.post('/drafts', authenticate, async (req: Request, res: Response, next) =
       await auditLog({
         action: 'CREATE_TIMETABLE_DRAFT',
         module: 'TIMETABLE',
-        auditScope: deanFlag ? AuditScope.ACADEMIC_WORKFLOW : AuditScope.DEPARTMENT,
+        auditScope: AuditScope.DEPARTMENT,
         departmentId: input.departmentId,
         entityType: 'TimetableDraft',
         entityId: draft.id,
@@ -967,7 +933,7 @@ router.post('/drafts/:id/entries', authenticate, async (req: Request, res: Respo
       await auditLog({
         action: 'ADD_TIMETABLE_ENTRY',
         module: 'TIMETABLE',
-        auditScope: isDean(auth) ? AuditScope.ACADEMIC_WORKFLOW : AuditScope.DEPARTMENT,
+        auditScope: AuditScope.DEPARTMENT,
         departmentId: draft.departmentId,
         entityType: 'TimetableEntry',
         entityId: entry.id,
@@ -1076,7 +1042,7 @@ router.patch(
         await auditLog({
           action: 'UPDATE_TIMETABLE_ENTRY',
           module: 'TIMETABLE',
-          auditScope: isDean(auth) ? AuditScope.ACADEMIC_WORKFLOW : AuditScope.DEPARTMENT,
+          auditScope: AuditScope.DEPARTMENT,
           departmentId: draft.departmentId,
           entityType: 'TimetableEntry',
           entityId: entry.id,
@@ -1166,7 +1132,7 @@ router.delete(
         await auditLog({
           action: 'DELETE_TIMETABLE_ENTRY',
           module: 'TIMETABLE',
-          auditScope: isDean(auth) ? AuditScope.ACADEMIC_WORKFLOW : AuditScope.DEPARTMENT,
+          auditScope: AuditScope.DEPARTMENT,
           departmentId: draft.departmentId,
           entityType: 'TimetableEntry',
           entityId: existing.id,
@@ -1187,7 +1153,7 @@ router.delete(
 
 /**
  * POST /api/v1/timetables/drafts/:id/submit
- * DRAFT / HOD_REJECTED -> SUBMITTED (409 if empty or unresolved conflicts)
+ * DRAFT / DEAN_REJECTED -> SUBMITTED (409 if empty or unresolved conflicts)
  */
 router.post('/drafts/:id/submit', authenticate, async (req: Request, res: Response, next) => {
   try {
@@ -1276,10 +1242,8 @@ router.post('/drafts/:id/submit', authenticate, async (req: Request, res: Respon
 
       const recipients = await tx.user.findMany({where:{
         isActive:true,id:{notIn:[draft.createdById,auth.user.id]},
-        roleAssignments:{some:{isActive:true,revokedAt:null,...(draft.isDepartmentProposal
-          ? {role:{code:RoleCode.DEAN_ACADEMICS},scopeType:ScopeType.INSTITUTE}
-          : {role:{code:RoleCode.HOD},OR:[{scopeType:ScopeType.INSTITUTE},
-              {scopeType:ScopeType.DEPARTMENT,scopeId:draft.departmentId}]})}},
+        roleAssignments:{some:{isActive:true, revokedAt:null, role:{code:RoleCode.DEAN_ACADEMICS},
+          scopeType:ScopeType.INSTITUTE}},
       },select:{id:true}});
       if (!recipients.length) throw new AppError(409,'NO_REVIEWER','No independent reviewer is assigned. Contact the administrator.');
       await tx.notification.createMany({data:recipients.map(({id})=>({
@@ -1290,7 +1254,7 @@ router.post('/drafts/:id/submit', authenticate, async (req: Request, res: Respon
       await auditLog({
         action: 'SUBMIT_TIMETABLE',
         module: 'TIMETABLE',
-        auditScope: isDean(auth) ? AuditScope.ACADEMIC_WORKFLOW : AuditScope.DEPARTMENT,
+        auditScope: AuditScope.DEPARTMENT,
         departmentId: draft.departmentId,
         entityType: 'TimetableDraft',
         entityId: draft.id,
@@ -1311,8 +1275,7 @@ router.post('/drafts/:id/submit', authenticate, async (req: Request, res: Respon
 
 /**
  * POST /api/v1/timetables/drafts/:id/review
- * SUBMITTED -> HOD_APPROVED / HOD_REJECTED
- * Allowed for HOD of draft's departmentId, OR DEAN_ACADEMICS only if holding formal delegation for timetable:approve / timetable.approve.
+ * Only the Dean may approve a department submission or return it to the HoD.
  */
 router.post('/drafts/:id/review', authenticate, async (req: Request, res: Response, next) => {
   try {
@@ -1326,7 +1289,7 @@ router.post('/drafts/:id/review', authenticate, async (req: Request, res: Respon
     }
 
     if (!canReviewDraft(auth,draft)) {
-      throw new AppError(403,'FORBIDDEN','Only an independent reviewer from the receiving office may decide this draft.');
+      throw new AppError(403,'FORBIDDEN','Only an independent Dean (Academics) may review a submitted HoD timetable.');
     }
 
     if (draft.status !== TimetableStatus.SUBMITTED) {
@@ -1339,8 +1302,8 @@ router.post('/drafts/:id/review', authenticate, async (req: Request, res: Respon
 
     const nextStatus =
       input.decision === 'APPROVE'
-        ? (draft.isDepartmentProposal ? TimetableStatus.DEAN_APPROVED : TimetableStatus.HOD_APPROVED)
-        : (draft.isDepartmentProposal ? TimetableStatus.DEAN_REJECTED : TimetableStatus.HOD_REJECTED);
+        ? TimetableStatus.DEAN_APPROVED
+        : TimetableStatus.DEAN_REJECTED;
 
     const reviewed = await prisma.$transaction(async (tx) => {
       const claimed = await tx.timetableDraft.updateMany({
@@ -1369,16 +1332,30 @@ router.post('/drafts/:id/review', authenticate, async (req: Request, res: Respon
         newValue: {
           status: updated.status,
           approvalNote: updated.approvalNote,
-          viaDelegation: !draft.isDepartmentProposal && isDean(auth),
+          viaDelegation: false,
         },
         req,
         tx,
       });
 
-      await tx.notification.createMany({data:[...new Set([draft.createdById,draft.submittedById ?? draft.createdById])].map(userId=>({
-        userId,title:input.decision==='APPROVE'?'Timetable approved':'Timetable returned for revision',
-        message:draft.title,module:'TIMETABLE',entityType:'TimetableDraftReview',entityId:draft.id,
-      }))});
+      // Notify the current office even if the submitting HoD has since changed.
+      const recipients = await tx.user.findMany({
+        where: {
+          isActive: true, id: { not: auth.user.id },
+          roleAssignments: { some: {
+            isActive: true, revokedAt: null, role: { code: RoleCode.HOD },
+            scopeType: ScopeType.DEPARTMENT, scopeId: draft.departmentId,
+          } },
+        },
+        select: { id: true },
+      });
+      if (recipients.length) await tx.notification.createMany({
+        data: recipients.map(({ id }) => ({
+          userId: id,
+          title: input.decision === 'APPROVE' ? 'Timetable approved for publication' : 'Timetable returned for revision',
+          message: draft.title, module: 'TIMETABLE', entityType: 'TimetableDraftReview', entityId: draft.id,
+        })),
+      });
       return updated;
     });
 
@@ -1390,17 +1367,13 @@ router.post('/drafts/:id/review', authenticate, async (req: Request, res: Respon
 
 /**
  * POST /api/v1/timetables/drafts/:id/publish
- * DEAN_ACADEMICS ONLY (HOD_APPROVED -> PUBLISHED)
+ * The department HoD publishes after Dean approval.
  */
 router.post('/drafts/:id/publish', authenticate, async (req: Request, res: Response, next) => {
   try {
     const auth = req.auth!;
-    if (!isDean(auth) || !auth.permissionSet.has('timetable:publish')) {
-      throw new AppError(
-        403,
-        'FORBIDDEN',
-        'Only Dean (Academics) may publish approved timetables.'
-      );
+    if (isDean(auth) || !getHodDepartmentIds(auth).size) {
+      throw new AppError(403, 'FORBIDDEN', 'Only the department HoD may publish a timetable.');
     }
 
     const draftId = String(req.params.id);
@@ -1422,8 +1395,11 @@ router.post('/drafts/:id/publish', authenticate, async (req: Request, res: Respo
       throw new AppError(404, 'TIMETABLE_DRAFT_NOT_FOUND', 'Timetable draft not found.');
     }
 
-    const approved = draft.isDepartmentProposal ? TimetableStatus.DEAN_APPROVED : TimetableStatus.HOD_APPROVED;
-    if (draft.status !== approved) {
+    if (!departmentHod(auth, draft.departmentId) || draft.approvedById === auth.user.id) {
+      throw new AppError(403, 'FORBIDDEN', 'Only the department HoD may publish after independent Dean approval.');
+    }
+    const approved = TimetableStatus.DEAN_APPROVED;
+    if (!canPublishDraft(auth, draft)) {
       throw new AppError(
         409,
         'INVALID_STATE_TRANSITION',
@@ -1434,7 +1410,7 @@ router.post('/drafts/:id/publish', authenticate, async (req: Request, res: Respo
     const published = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM semesters WHERE id = ${draft.semesterId} FOR UPDATE`;
       const claimed = await tx.timetableDraft.updateMany({
-        where: { id: draft.id, status: approved },
+        where: { id: draft.id, status: approved, isDepartmentProposal: true, approvedById: draft.approvedById, submittedById: draft.submittedById, departmentId: draft.departmentId },
         data: { status: approved },
       });
       if (!claimed.count) throw new AppError(409, 'INVALID_STATE_TRANSITION', 'Draft is no longer approved.');
@@ -1506,12 +1482,13 @@ router.post('/drafts/:id/publish', authenticate, async (req: Request, res: Respo
       for (const enr of enrolments) recipientIds.add(enr.student.userId);
       for (const h of hodAssignments) recipientIds.add(h.userId);
 
+      recipientIds.delete(auth.user.id);
       if (recipientIds.size > 0) {
         await tx.notification.createMany({
           data: Array.from(recipientIds).map((userId) => ({
             userId,
             title: `Timetable Published — ${draft.department.code} (${draft.semester.name})`,
-            message: `${draft.title} (v${draft.versionNumber}) has been published by Dean (Academics).`,
+            message: `${draft.title} (v${draft.versionNumber}) has been published by the department HoD.`,
             module: 'TIMETABLE',
             entityType: 'TimetableDraft',
             entityId: draft.id,

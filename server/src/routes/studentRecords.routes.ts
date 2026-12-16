@@ -41,7 +41,7 @@ router.use(authenticate, (req, res, next) => {
 const codeName = { select: { code: true, name: true } };
 const identity = {
   id: true, rollNumber: true, currentSemester: true, admissionYear: true, section: true,
-  programme: codeName, department: codeName,
+  programme: { select: { code: true, name: true, level: true } }, department: codeName,
   user: { select: { fullName: true, isActive: true, avatarUrl: true } },
 } satisfies Prisma.StudentProfileSelect;
 const course = { select: { code: true, title: true, credits: true } };

@@ -182,10 +182,10 @@ export function ProfilePage() {
                       <span className="font-medium text-right">{user.department?.name}</span>
                     </div>
                     <div className="flex items-start justify-between gap-6 py-2">
-                      <span className="text-text-muted shrink-0">Admission / Semester</span>
-                      <span className="font-mono text-right">
-                        {user.studentProfile.admissionYear} · Sem {user.studentProfile.currentSemester} (Sec{' '}
-                        {user.studentProfile.section})
+                      <span className="text-text-muted shrink-0">{user.programme?.level === 'PHD' ? 'Admission year' : 'Admission / Semester'}</span>
+                      <span className="tabular-nums text-right">
+                        {user.studentProfile.admissionYear}
+                        {user.programme?.level !== 'PHD' && ` · Sem ${user.studentProfile.currentSemester} (Sec ${user.studentProfile.section})`}
                       </span>
                     </div>
                   </>

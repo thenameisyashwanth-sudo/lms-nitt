@@ -1,3 +1,4 @@
+import { panelSummary, registerPanelRoutes } from './doctoralPanel.js';
 import {
   AuditScope,
   PhdEvaluationOutcome,
@@ -20,6 +21,7 @@ import { AuthContext } from '../types/express.d.js';
 
 export const projectsRouter = Router();
 export const phdRouter = Router();
+registerPanelRoutes(phdRouter);
 
 const createProjectSchema = z.object({
   title: z.string().trim().min(3, 'Title must be at least 3 characters').max(240),
@@ -688,7 +690,8 @@ phdRouter.get('/scholars', authenticate, async (req: Request, res: Response, nex
       include: {
         user: { select: { id: true, fullName: true, email: true } },
         department: { select: { id: true, code: true, name: true } },
-        programme: { select: { id: true, code: true, name: true, level: true } },
+        programme: { select: { id: true, code: true, name: true, level: true, durationYears: true } },
+        doctoralPanel: true,
         phdCommittees: {
           orderBy: { committeeRole: 'asc' },
           include: {
@@ -747,6 +750,7 @@ phdRouter.get('/scholars', authenticate, async (req: Request, res: Response, nex
         progressReviews: canRecordEvaluation ? s.progressReviews : s.progressReviews.filter(r => r.isPublished),
         courseworkSummary: courseworkSummary(s.prescribedCourses, s.phdMode),
         canManageResearch: dean || isCommitteeMember || isDeptHodFor(auth, s.departmentId),
+        panel: panelSummary(s),
         committees: s.phdCommittees,
         evaluations,
         isCommitteeMember,
@@ -854,6 +858,15 @@ projectsRouter.patch('/:projectId', authenticate, async (req: Request, res: Resp
   }
 });
 
+// Only pre-workflow committees with evaluation history allow Dean maintenance.
+async function requireLegacyCommittee(tx: Prisma.TransactionClient, studentId: string) {
+  if (await tx.doctoralPanel.findUnique({where:{studentId}}) ||
+      !await tx.phdScholarCommittee.count({where:{studentId, committeeRole:{not:'GUIDE'}}}) ||
+      !await tx.phdEvaluation.count({where:{studentId}})) {
+    throw new AppError(409, 'PANEL_REQUIRED', 'Use the doctoral panel workflow for this scholar.');
+  }
+}
+
 phdRouter.post('/scholars/:studentId/committee', authenticate, async (req: Request, res: Response, next) => {
   try {
     const auth = req.auth!;
@@ -884,16 +897,17 @@ phdRouter.post('/scholars/:studentId/committee', authenticate, async (req: Reque
     }
 
     const dean = isDean(auth);
-    if (!dean && !isDeptHodFor(auth, scholar.departmentId)) {
+    if (!dean) {
       throw new AppError(
         403,
         'FORBIDDEN',
-        'Only department HoD or Dean (Academics) may manage doctoral committees.'
+        'Only the Dean (Academics) may manage doctoral committees.'
       );
     }
 
     const saved = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM student_profiles WHERE id = ${scholar.id} FOR UPDATE`;
+      await requireLegacyCommittee(tx, studentId);
       const record = await tx.phdScholarCommittee.upsert({
         where: {
           studentId_facultyId: {
@@ -981,16 +995,17 @@ phdRouter.delete('/scholars/:studentId/committee/:committeeId', authenticate, as
     }
 
     const dean = isDean(auth);
-    if (!dean && !isDeptHodFor(auth, existing.student.departmentId)) {
+    if (!dean) {
       throw new AppError(
         403,
         'FORBIDDEN',
-        'Only department HoD or Dean (Academics) may remove committee members.'
+        'Only the Dean (Academics) may remove committee members.'
       );
     }
 
     await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM student_profiles WHERE id = ${existing.studentId} FOR UPDATE`;
+      await requireLegacyCommittee(tx, studentId);
       await tx.phdScholarCommittee.delete({ where: { id: existing.id } });
       await tx.userRoleAssignment.updateMany({
         where: {

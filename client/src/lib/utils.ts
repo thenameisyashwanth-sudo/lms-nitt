@@ -240,6 +240,10 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   SCHEDULE_PROJECT_REVIEW: 'Project Review Scheduled',
   GRADE_PROJECT_REVIEW: 'Project Review Graded',
   PUBLISH_PROJECT_REVIEW: 'Project Review Published',
+  DOCTORAL_PANEL_ASSIGN: 'Research guide assigned',
+  DOCTORAL_PANEL_SUBMIT: 'Doctoral panel sent to the Dean',
+  DOCTORAL_PANEL_RETURN: 'Doctoral panel returned for revision',
+  DOCTORAL_PANEL_CONSTITUTE: 'Doctoral committee constituted',
   RECORD_PHD_EVALUATION: 'Ph.D. Evaluation Recorded',
   EXPORT_ADMINISTRATIVE_REPORT: 'Administrative Report Exported',
 };

@@ -5,6 +5,7 @@ import { prisma } from '../src/lib/prisma.js';
 
 describe('Doctoral coursework and committee reviews', () => {
   const created: string[] = [];
+  let draftComponentId: string | undefined;
   let student: string, admin: string, hod: string, guide: string;
   let first: string, second: string;
   let dean: string;
@@ -24,6 +25,7 @@ describe('Doctoral coursework and committee reviews', () => {
   });
   afterAll(async () => {
     await prisma.$transaction([
+      ...(draftComponentId ? [prisma.assessmentComponent.deleteMany({ where: { id: draftComponentId } })] : []),
       prisma.notification.deleteMany({ where: { entityId: { in: created } } }),
       prisma.auditLog.deleteMany({ where: { entityId: { in: created } } }),
       prisma.phdProgressReview.deleteMany({ where: { id: { in: created } } }),
@@ -60,6 +62,17 @@ describe('Doctoral coursework and committee reviews', () => {
       completedCount: scholar.prescribedCourses.filter((c: {status:string}) => c.status === 'COMPLETED').length,
       requiredCount: null, cgpaEligible: null,
     });
+    // Cycle Test 1 can legitimately be published during a faculty demo.
+    const offering = await prisma.courseOffering.findFirstOrThrow({
+      where: { course: { code: 'CS302' }, enrolments: { some: { studentId: first, isActive: true } } },
+    });
+    const teacher = await prisma.user.findUniqueOrThrow({ where: { email: 'faculty.cse@nitt.edu' } });
+    const draft = await prisma.assessmentComponent.create({ data: {
+      name: 'Scholar draft ' + Date.now(), courseOfferingId: offering.id,
+      weightage: 0, maxMarks: 20, createdById: teacher.id, isInternal: true,
+      marks: { create: { studentId: first, enteredById: teacher.id, marksObtained: 14, status: 'DRAFT' } },
+    } });
+    draftComponentId = draft.id;
     const marks = await request(app).get('/api/v1/assessments/my-marks')
       .query({studentId:second}).set('Authorization',student).expect(200);
     expect(marks.body.data.rollNumber).toBe(scholar.rollNumber);
@@ -70,7 +83,15 @@ describe('Doctoral coursework and committee reviews', () => {
       expect(scholar.prescribedCourses).toContainEqual(expect.objectContaining({course:expect.objectContaining({code})}));
       const test = row.components.find((c:{name:string})=>c.name === 'Cycle Test 1');
       if (code === 'CS301') expect(test.mark).toMatchObject({marksObtained:18,status:'PUBLISHED'});
-      else expect(test.mark).toBeNull();
+      else {
+        const hidden = row.components.find((c: { componentId: string }) => c.componentId === draft.id);
+        expect(hidden.mark).toBeNull();
+        const stored = await prisma.studentMark.findUniqueOrThrow({
+          where: { componentId_studentId: { componentId: test.componentId, studentId: first } },
+        });
+        if (stored.status === 'PUBLISHED') expect(test.mark).toMatchObject({ id: stored.id, status: 'PUBLISHED' });
+        else expect(test.mark).toBeNull();
+      }
       await request(app).get('/api/v1/assessments/courses/'+row.courseOffering.id+'/marks')
         .set('Authorization',student).expect(403);
     }

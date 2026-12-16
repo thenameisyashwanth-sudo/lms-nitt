@@ -1,3 +1,5 @@
+import { DoctoralPanel } from './DoctoralPanel';
+import { useLocation } from 'react-router-dom';
 import { ResearchRecord, ProgressReviews } from './ResearchRecord';
 import { doctoralLabel } from '@/lib/utils';
 import { useEffect, useState } from 'react';
@@ -70,10 +72,11 @@ export function ProjectsPhdPage() {
       !assignments.some((a) => ['FACULTY', 'HOD', 'DEAN_ACADEMICS'].includes(a.roleCode));
   const isPhdScholar = isStudentOnly && user?.programme?.level === 'PHD';
 
+  const location = useLocation();
   const [tab, setTab] = useState<PageTab>(isPhdScholar ? 'phd' : 'projects');
   useEffect(() => {
-    if (isPhdScholar) setTab('phd');
-  }, [isPhdScholar]);
+    if (isPhdScholar || activeAssignment?.scopeType === 'PHD_COMMITTEE' || location.search.includes('tab=phd')) setTab('phd');
+  }, [isPhdScholar, activeAssignment?.scopeType, location.key]);
 
   // Create Project Modal
   const [createProjOpen, setCreateProjOpen] = useState(false);
@@ -89,11 +92,6 @@ export function ProjectsPhdPage() {
   const [editProjTerm, setEditProjTerm] = useState('');
   const [editProjPanelIds, setEditProjPanelIds] = useState<string[]>([]);
   const [projPanelIds, setProjPanelIds] = useState<string[]>([]);
-
-  // PhD Committee Management Modal
-  const [committeeScholar, setCommitteeScholar] = useState<PhdScholarItem | null>(null);
-  const [commFacultyId, setCommFacultyId] = useState('');
-  const [commRole, setCommRole] = useState('GUIDE');
 
   // Schedule Review Modal
   const [schedProject, setSchedProject] = useState<ProjectItem | null>(null);
@@ -144,11 +142,12 @@ export function ProjectsPhdPage() {
     queryFn: async () => (await apiRequest<PhdScholarItem[]>('/phd/scholars')).data,
   });
 
-  const canManageProjectsOrCommittees = Boolean(projectsQuery.data?.canCreateProject);
+  const canManageProjects = Boolean(projectsQuery.data?.canCreateProject) &&
+    (activeRole === 'HOD' || activeRole === 'DEAN_ACADEMICS');
 
   const projMetaQuery = useQuery({
     queryKey: ['projects-meta'],
-    enabled: createProjOpen || Boolean(editProjectModal) || Boolean(committeeScholar),
+    enabled: createProjOpen || Boolean(editProjectModal),
     queryFn: async () =>
       (
         await apiRequest<{
@@ -220,36 +219,6 @@ export function ProjectsPhdPage() {
       invalidateAll();
       setEditProjectModal(null);
       toast('Project & panel updated', { variant: 'success' });
-    },
-    onError,
-  });
-
-  const assignCommitteeMutation = useMutation({
-    mutationFn: async () => {
-      if (!committeeScholar || !commFacultyId) return;
-      return apiRequest(`/phd/scholars/${committeeScholar.id}/committee`, {
-        method: 'POST',
-        body: JSON.stringify({
-          facultyId: commFacultyId,
-          committeeRole: commRole,
-        }),
-      });
-    },
-    onSuccess: () => {
-      invalidateAll();
-      toast('Doctoral committee updated', { variant: 'success' });
-    },
-    onError,
-  });
-
-  const removeCommitteeMutation = useMutation({
-    mutationFn: async ({ studentId, committeeId }: { studentId: string; committeeId: string }) =>
-      apiRequest(`/phd/scholars/${studentId}/committee/${committeeId}`, {
-        method: 'DELETE',
-      }),
-    onSuccess: () => {
-      invalidateAll();
-      toast('Committee member removed', { variant: 'success' });
     },
     onError,
   });
@@ -387,7 +356,7 @@ export function ProjectsPhdPage() {
           </p>
         </div>
 
-        {tab === 'projects' && projectsQuery.data?.canCreateProject && (
+        {tab === 'projects' && canManageProjects && (
           <Button
             size="sm"
             onClick={() => {
@@ -429,7 +398,7 @@ export function ProjectsPhdPage() {
                 : 'text-text-secondary hover:bg-canvas-subtle'
             )}
           >
-            Ph.D. Evaluations
+            Ph.D. Scholars
           </button>
         </div>
       )}
@@ -486,7 +455,7 @@ export function ProjectsPhdPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {canManageProjectsOrCommittees && (
+                    {canManageProjects && (
                       <Button
                         size="sm"
                         variant="ghost"
@@ -655,21 +624,11 @@ export function ProjectsPhdPage() {
                         ))}
                       </dl>
                     </div>
-                    {canManageProjectsOrCommittees && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setCommitteeScholar(scholar);
-                          setCommFacultyId(projMetaQuery.data?.faculty[0]?.id ?? '');
-                          setCommRole('GUIDE');
-                        }}
-                      >
-                        Manage Committee
-                      </Button>
-                    )}
+
+
                   </div>
 
+                  <DoctoralPanel key={scholar.id + activeAssignment?.id + scholar.panel.revision} scholar={scholar} refresh={invalidateAll} />
                   <ResearchRecord scholar={scholar} />
                   <h3 className="text-base font-semibold">Academic milestones</h3>
                   <div className="grid gap-4 lg:grid-cols-2">
@@ -928,98 +887,6 @@ export function ProjectsPhdPage() {
               </Button>
             </div>
           </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* MANAGE PH.D. COMMITTEE MODAL */}
-      <Dialog
-        open={Boolean(committeeScholar)}
-        onOpenChange={(o) => !o && setCommitteeScholar(null)}
-      >
-        <DialogContent className="max-w-md rounded-md">
-          <DialogHeader>
-            <DialogTitle>
-              Doctoral Committee — {committeeScholar?.user.fullName}
-            </DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              {(scholars.find((s) => s.id === committeeScholar?.id)?.committees ?? []).map((c) => (
-                <div
-                  key={c.id}
-                  className="flex items-center justify-between gap-2 rounded-md border border-border bg-canvas px-3 py-2 text-xs"
-                >
-                  <div>
-                    <span className="font-semibold">{doctoralLabel(c.committeeRole)}</span> ·{' '}
-                    <span>{c.faculty.user.fullName}</span>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="text-[#BE123C]"
-                    disabled={removeCommitteeMutation.isPending}
-                    onClick={() =>
-                      removeCommitteeMutation.mutate({
-                        studentId: committeeScholar!.id,
-                        committeeId: c.id,
-                      })
-                    }
-                  >
-                    Remove
-                  </Button>
-                </div>
-              ))}
-            </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                assignCommitteeMutation.mutate();
-              }}
-              className="space-y-3 border-t border-border pt-3"
-            >
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <label className="space-y-1 text-xs font-semibold">
-                  Faculty Member
-                  <SelectInput
-                    required
-                    value={commFacultyId}
-                    onChange={(e) => setCommFacultyId(e.target.value)}
-                  >
-                    <option value="">Select faculty</option>
-                    {(projMetaQuery.data?.faculty ?? []).map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.user.fullName} ({f.department.code})
-                      </option>
-                    ))}
-                  </SelectInput>
-                </label>
-                <label className="space-y-1 text-xs font-semibold">
-                  Role
-                  <SelectInput
-                    value={commRole}
-                    onChange={(e) => setCommRole(e.target.value)}
-                  >
-                    {['CHAIRPERSON','GUIDE','CO_GUIDE','SAME_DEPT_MEMBER','ALLIED_DEPT_MEMBER','EXTERNAL_MEMBER','CHAIR','MEMBER'].map(role =>
-                      <option key={role} value={role}>{role === 'CHAIR' ? 'Chair' : doctoralLabel(role)}</option>
-                    )}
-                  </SelectInput>
-                </label>
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => setCommitteeScholar(null)}>
-                  Close
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={assignCommitteeMutation.isPending || !commFacultyId}
-                  className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
-                >
-                  Add / Update Member
-                </Button>
-              </div>
-            </form>
-          </div>
         </DialogContent>
       </Dialog>
 

@@ -16,14 +16,14 @@
 
 3. **Learning Materials with Versioning**
    - Private server-side storage outside public webroots with extension/MIME validation, configurable upload size caps, and SHA-256 file integrity checksums.
-   - Multi-version uploads, Draft / Published / Unpublished / Archived lifecycle, retention enforcement, and strict scope-checked downloads.
+   - Assigned faculty publish new files directly to enrolled students in one step. No approval is required. Versioning, unpublishing, archiving, retention and course-scoped downloads remain available.
 
 4. **Timetable & Conflict Engine**
-   - Departmental proposals and Dean timetable drafts with automated server-side detection of **Room**, **Faculty**, and **Student Batch** clashes (both intra-draft and against published schedules).
-   - Submission blocking on unresolved conflicts, HoD review, Dean publication and withdrawal, faculty/student change requests, and scoped CSV, `.ics` calendar, and printable exports.
+   - HoD timetable drafts with automated server-side detection of **Room**, **Faculty**, and **Student Batch** clashes (both intra-draft and against published schedules).
+   - Submission blocking on unresolved conflicts, Dean review, HoD publication, Dean withdrawal, faculty/student/HoD change requests, and scoped CSV, `.ics` calendar, and printable exports.
 
 5. **Assessments, Marks, Corrections & Projects / Ph.D. Viva**
-   - Institute assessment policies, weighted course evaluation components, and a strict four-stage marks workflow (`DRAFT` → `LOCKED` → HoD `APPROVED` → Dean `PUBLISHED`).
+   - Assigned faculty save internal marks privately and publish directly to enrolled students. Cycle tests, assignments and quizzes need no separate approval. Publication locks the component. End-semester exams retain the approval and publication workflow.
    - Formal post-publication mark correction requests with HoD endorsement and Dean atomic execution.
    - B.Tech./M.Tech. project review scheduling, panel grading, and publication alongside Ph.D. **First-Semester Evaluation** and **Comprehensive Viva** milestone tracking restricted to active members of the scholar’s Doctoral Committee and the Dean (Academics).
    - The Ph.D. module tracks research profiles, prescribed coursework, NPTEL courses, progress reports and seminars. Delegation alone cannot authorize evaluations or reviews. Scholars see published reviews only.
@@ -31,7 +31,7 @@
 6. **Administration, Notifications & Reports**
    - Live in-app notification center with unread tracking and deep links across workflow events.
    - Scope-isolated administrative summary metrics and CSV/printable reports (Department scope for HoDs, Institute academic scope for Dean, and technical-only system metrics for System Administrators with zero access to student grades).
-   - Portal configuration controls including upload limits, retention defaults, HoD timetable proposal toggles, and campus-wide notice banners.
+   - Portal configuration controls including upload limits, retention defaults, HoD timetable drafting controls, and campus-wide notice banners.
 
 ---
 
@@ -123,8 +123,8 @@ All seeded accounts share the development password **`Nitt@2026`**:
 | Email | Name | Role(s) & Scope(s) | Evaluation Focus |
 | :--- | :--- | :--- | :--- |
 | `admin@nitt.edu` | Dr. Ramesh Kannan | `ADMIN` (`INSTITUTE`) | User/role governance, delegations, portal settings, system-scope logs & technical reports (zero academic marks access) |
-| `dean.acad@nitt.edu` | Prof. Lakshmi Narayanan | `DEAN_ACADEMICS` (`INSTITUTE`) | Institute timetable publication/withdrawal, mark publication & corrections, Ph.D./project oversight, institute reports |
-| `hod.cse@nitt.edu` | Dr. S. Nickolas | **Dual-hatted:** `HOD` (`CSE`) + `FACULTY` (`CS301`) + `PHD_COMMITTEE` (`phd.cse@nitt.edu`) | Department proposals, HoD mark approval & correction review, CS301 teaching, doctoral committee on `phd.cse@nitt.edu` |
+| `dean.acad@nitt.edu` | Prof. Lakshmi Narayanan | `DEAN_ACADEMICS` (`INSTITUTE`) | Institute timetable approval and withdrawal, mark publication & corrections, Ph.D./project oversight, institute reports |
+| `hod.cse@nitt.edu` | Dr. S. Nickolas | **Dual-hatted:** `HOD` (`CSE`) + `FACULTY` (`CS301`) + `PHD_COMMITTEE` (`phd.cse@nitt.edu`) | Department timetable preparation and publication, HoD mark approval & correction review, CS301 teaching, doctoral committee on `phd.cse@nitt.edu` |
 | `faculty.cse@nitt.edu` | Dr. M. Brindha | `FACULTY` (`CS302`) + `PHD_COMMITTEE` (`phd.cse@nitt.edu`, `phd2.cse@nitt.edu`) | Material uploads & versioning, CS302 marks entry, project supervision, doctoral evaluations for both Ph.D. scholars |
 | `student.cse@nitt.edu` | Aravindh Subramanian | `STUDENT` (B.Tech. CSE · Roll `106124001`) | Course materials (`CS301`, `CS302`), class timetable, published marks & correction requests, project review status |
 | `phd.cse@nitt.edu` | Karthikeyan Venkataraman | `STUDENT` (Ph.D. CSE · Roll `406125003`) | Ph.D. progress view (First-Semester Evaluation published `PASS`; Comprehensive Viva `Pending`) |
@@ -137,3 +137,9 @@ All seeded accounts share the development password **`Nitt@2026`**:
 - [**System Specification & Permission Matrix (`SPEC.md`)**](SPEC.md) — Canonical module architecture and role-capability tables.
 - [**Permission Matrix Verification (`PERMISSION_MATRIX_VERIFICATION.md`)**](PERMISSION_MATRIX_VERIFICATION.md) — Verified endpoint-by-endpoint and UI enforcement mapping against automated tests.
 - [**Production Deployment Guide (`DEPLOYMENT.md`)**](DEPLOYMENT.md) — Docker Compose, Nginx reverse proxy, PostgreSQL backups, TLS configuration, and environment hardening.
+
+### Doctoral committee appointments
+
+Open **Projects & Ph.D. > Ph.D. Scholars**. The department HoD assigns an eligible guide to a new scholar. The guide nominates one institute Professor as chair, three faculty from the scholar's department and two faculty from other departments. The guide submits directly to the Dean (Academic). The HoD receives an information copy and has no approval step.
+
+The Dean can return the panel to the guide with comments or select two internal and one allied member. Constitution adds the four appointments alongside the guide in one transaction. Only appointed members receive committee access. A guide-only record can start at proposal, including the seeded second CSE scholar. Older committees with other members retain their appointments. This flow covers the five-member case without an external member or co-guide.

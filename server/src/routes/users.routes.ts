@@ -10,6 +10,47 @@ import { auditLog } from '../services/audit.service.js';
 
 const router = Router();
 
+const studentSchema = z.object({
+  rollNumber: z.string().trim().min(2).max(32),
+  departmentId: z.string().uuid(),
+  programmeId: z.string().uuid(),
+  provisionalRegDate: z.string().date().pipe(z.coerce.date()).optional(),
+  admissionYear: z.coerce.number().int().min(2000).max(2100),
+  currentSemester: z.coerce.number().int().min(1).max(16).optional(),
+  section: z.string().trim().min(1).max(8).optional(),
+  phdMode: z.enum(['FULL_TIME_HTRA','FULL_TIME_EXTERNAL','LATERAL','DIRECT','INTEGRATED','PART_TIME']).optional(),
+});
+
+type StudentInput = z.infer<typeof studentSchema>;
+
+async function validateStudent(tx: Prisma.TransactionClient, profile: StudentInput | undefined,
+  scopeId?: string | null) {
+  if (!profile) throw new AppError(400, 'STUDENT_PROFILE_REQUIRED', 'Complete the student profile first.');
+  if (scopeId !== undefined && profile.departmentId !== scopeId) {
+    throw new AppError(400, 'STUDENT_DEPARTMENT_MISMATCH', 'The student department must match the role department.');
+  }
+  const programme = await tx.programme.findUnique({
+    where: { id: profile.programmeId },
+    select: { level: true, departmentId: true, isActive: true, department: { select: { isActive: true } } },
+  });
+  if (!programme) throw new AppError(404, 'PROGRAMME_NOT_FOUND', 'Programme not found.');
+  if (!programme.isActive || !programme.department.isActive || programme.departmentId !== profile.departmentId) {
+    throw new AppError(400, 'INVALID_STUDENT_PROGRAMME', 'Choose an active programme in the selected department.');
+  }
+  if (programme.level === 'PHD') {
+    if (!profile.provisionalRegDate || !profile.phdMode) {
+      throw new AppError(400, 'REGISTRATION_REQUIRED', 'Provide the provisional registration date and registration mode.');
+    }
+  } else {
+    if (profile.phdMode || profile.provisionalRegDate) {
+      throw new AppError(400, 'INVALID_REGISTRATION', 'Doctoral registration details apply only to Ph.D. programmes.');
+    }
+    if (!profile.currentSemester || !profile.section) {
+      throw new AppError(400, 'CLASS_REQUIRED', 'Enter the current semester and section.');
+    }
+  }
+}
+
 const createUserSchema = z.object({
   email: z.string().trim().email().transform((v) => v.toLowerCase()),
   password: z.string().min(8).max(128),
@@ -23,16 +64,7 @@ const createUserSchema = z.object({
       scopeId: z.string().uuid().nullable().optional(),
     })
     .optional(),
-  studentProfile: z
-    .object({
-      rollNumber: z.string().trim().min(2).max(32),
-      departmentId: z.string().uuid(),
-      programmeId: z.string().uuid(),
-      admissionYear: z.coerce.number().int().min(2000).max(2100),
-      currentSemester: z.coerce.number().int().min(1).max(16).default(1),
-      section: z.string().trim().min(1).max(8).default('A'),
-    })
-    .optional(),
+  studentProfile: studentSchema.optional(),
   facultyProfile: z
     .object({
       employeeCode: z.string().trim().min(2).max(32),
@@ -48,16 +80,7 @@ const updateUserSchema = z.object({
   avatarUrl: z.string().url().regex(/^https?:\/\//i).max(500).nullable().or(z.literal('')).optional(),
   isActive: z.boolean().optional(),
   password: z.string().min(8).max(128).optional(),
-  studentProfile: z
-    .object({
-      rollNumber: z.string().trim().min(2).max(32),
-      departmentId: z.string().uuid(),
-      programmeId: z.string().uuid(),
-      admissionYear: z.coerce.number().int().min(2000).max(2100),
-      currentSemester: z.coerce.number().int().min(1).max(16).default(1),
-      section: z.string().trim().min(1).max(8).default('A'),
-    })
-    .optional(),
+  studentProfile: studentSchema.optional(),
   facultyProfile: z
     .object({
       employeeCode: z.string().trim().min(2).max(32),
@@ -280,6 +303,10 @@ router.post(
           );
         }
 
+        if (input.studentProfile || input.initialRole?.roleCode === 'STUDENT') {
+          await validateStudent(tx, input.studentProfile, input.initialRole?.roleCode === 'STUDENT' ? resolvedInitialScopeId : undefined);
+        }
+
         const user = await tx.user.create({
           data: {
             email: input.email,
@@ -360,12 +387,17 @@ router.patch(
 
       const updated = await prisma.$transaction(async (tx) => {
         if (input.studentProfile) {
-          const [dept, prog] = await Promise.all([
-            tx.department.findUnique({ where: { id: input.studentProfile.departmentId }, select: { id: true } }),
-            tx.programme.findUnique({ where: { id: input.studentProfile.programmeId }, select: { id: true } }),
-          ]);
-          if (!dept) throw new AppError(404, 'DEPARTMENT_NOT_FOUND', 'Department not found.');
-          if (!prog) throw new AppError(404, 'PROGRAMME_NOT_FOUND', 'Programme not found.');
+          const assignment = await tx.userRoleAssignment.findFirst({
+            where: { userId: id, isActive: true, revokedAt: null, role: { code: 'STUDENT' } },
+            select: { scopeId: true },
+          });
+          await validateStudent(tx, input.studentProfile, assignment?.scopeId);
+          if (existing.studentProfile && existing.studentProfile.programmeId !== input.studentProfile.programmeId) {
+            const nextProgramme = await tx.programme.findUniqueOrThrow({ where: { id: input.studentProfile.programmeId } });
+            if ((existing.studentProfile.programme.level === 'PHD') !== (nextProgramme.level === 'PHD')) {
+              throw new AppError(400, 'PROGRAMME_CHANGE', 'Doctoral records cannot be converted to or from taught programmes here.');
+            }
+          }
           await tx.studentProfile.upsert({
             where: { userId: id },
             create: { userId: id, ...input.studentProfile },
@@ -478,6 +510,9 @@ router.post(
             };
           }
 
+          if (item.studentProfile || item.initialRole?.roleCode === 'STUDENT') {
+            await validateStudent(tx, item.studentProfile, item.initialRole?.roleCode === 'STUDENT' ? roleAssignmentData?.scopeId : undefined);
+          }
           await tx.user.create({
             data: {
               email,
@@ -590,6 +625,14 @@ router.post(
 
       const assignment = await prisma.$transaction(async (tx) => {
         const scopeId = await validateRoleScope(tx, input.roleCode, input.scopeType, input.scopeId);
+        if (input.roleCode === 'STUDENT') {
+          const profile = await tx.studentProfile.findUnique({ where: { userId } });
+          const parsed = studentSchema.safeParse(profile && {
+            ...profile, phdMode: profile.phdMode ?? undefined,
+            provisionalRegDate: profile.provisionalRegDate?.toISOString().slice(0, 10),
+          });
+          await validateStudent(tx, parsed.data, scopeId);
+        }
         if (input.roleCode === 'FACULTY' || input.roleCode === 'HOD') {
           requireTeachingProfile(input.roleCode, await tx.facultyProfile.findUnique({
             where: { userId }, select: { id: true },

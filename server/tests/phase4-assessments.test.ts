@@ -170,7 +170,17 @@ describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline &
       .set('Authorization', `Bearer ${studentCse.token}`);
     expect(matrixRes.status).toBe(403);
 
-    // Seeded CS301 Cycle Test 1 already has a pending correction request; duplicate pending submissions are blocked with 409
+    // The demo request may already have been resolved.
+    const pending = await prisma.markCorrectionRequest.findFirst({ where: {
+      studentMarkId: cs301PublishedMarkId, status: { in: ['REQUESTED', 'HOD_REVIEWED'] },
+    } });
+    if (!pending) {
+      const fixture = await prisma.markCorrectionRequest.create({ data: {
+        studentMarkId: cs301PublishedMarkId, requestedById: studentCse.userId,
+        requestedMarks: 19, reason: 'Phase 4 pending correction fixture',
+      } });
+      createdCorrectionIds.push(fixture.id);
+    }
     const dupCorrRes = await request(app)
       .post('/api/v1/assessments/corrections')
       .set('Authorization', `Bearer ${studentCse.token}`)
@@ -200,12 +210,46 @@ describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline &
     }
   });
 
-  it('2. FACULTY can create/edit components and enter marks on assigned CS302 before lock, gets 409 after lock, and gets 403 on approve/publish', async () => {
+  it.each(['Cycle Test 3', 'Assignment 1', 'Quiz 4'])('faculty directly publish %s once, with no approval', async name => {
+    const base = '/api/v1/assessments';
+    const create = await request(app).post(base+'/courses/'+cs302OfferingId+'/components')
+      .set('Authorization','Bearer '+facultyCse.token).send({ name, maxMarks: 10, weightage: 1 }).expect(201);
+    const id = create.body.data.id;
+    createdComponentIds.push(id);
+    const url = base+'/components/'+id;
+    const act = (who: LoginState, action: string) => request(app).post(url+'/'+action)
+      .set('Authorization','Bearer '+who.token);
+    const enter = () => request(app).put(url+'/marks').set('Authorization','Bearer '+facultyCse.token)
+      .send({ entries: [{ studentId:ugStudentId, marksObtained:8, isAbsent:false }] });
+    await request(app).patch(url).set('Authorization','Bearer '+facultyCse.token)
+      .send({isInternal:false}).expect(400);
+    await act(facultyCse,'publish').expect(409);
+    await enter().expect(200);
+    for (const reviewer of [hodCse,dean]) {
+      await act(reviewer,'approve').expect(403);
+      await act(reviewer,'publish').expect(403);
+    }
+    await act(studentCse,'publish').expect(403);
+    await act(facultyCse,'lock').expect(403);
+    const results = await Promise.all([act(facultyCse,'publish'),act(facultyCse,'publish')]);
+    expect(results.map(r=>r.status).sort()).toEqual([200,409]);
+    const saved = await prisma.studentMark.findFirstOrThrow({where:{componentId:id}});
+    expect(saved).toMatchObject({status:'PUBLISHED',approvedById:null,approvedAt:null,publishedById:facultyCse.userId});
+    const mine = await request(app).get(base+'/my-marks').set('Authorization','Bearer '+studentCse.token).expect(200);
+    expect(JSON.stringify(mine.body.data)).toContain(saved.id);
+    await enter().expect(409);
+    expect(await prisma.notification.count({where:{entityId:id,userId:studentCse.userId}})).toBe(1);
+    expect(await prisma.auditLog.count({where:{action:'PUBLISH_MARKS',entityId:id,actorId:facultyCse.userId}})).toBe(1);
+    // Release this test's weight before the next component is added.
+    await prisma.assessmentComponent.delete({ where: { id } });
+  });
+
+  it('2. FACULTY can create/edit end-semester components and enter marks on assigned CS302 before lock, gets 409 after lock, and gets 403 on approve/publish', async () => {
     const compRes = await request(app)
       .post(`/api/v1/assessments/courses/${cs302OfferingId}/components`)
       .set('Authorization', `Bearer ${facultyCse.token}`)
       .send({
-        name: 'Quiz Test (Phase 4)',
+        name: 'End Semester Examination (Phase 4)',
         maxMarks: 10,
         weightage: 10,
       });
@@ -217,9 +261,9 @@ describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline &
     const editRes = await request(app)
       .patch(`/api/v1/assessments/components/${compId}`)
       .set('Authorization', `Bearer ${facultyCse.token}`)
-      .send({ name: 'Quiz 1 (Phase 4)' });
+      .send({ name: 'End Semester Exam (Phase 4)' });
     expect(editRes.status).toBe(200);
-    expect(editRes.body.data.name).toBe('Quiz 1 (Phase 4)');
+    expect(editRes.body.data.name).toBe('End Semester Exam (Phase 4)');
 
     // Enter marks before lock
     const enterRes = await request(app)
@@ -274,7 +318,7 @@ describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline &
       .post(`/api/v1/assessments/courses/${cs302OfferingId}/components`)
       .set('Authorization', `Bearer ${facultyCse.token}`)
       .send({
-        name: 'Assignment Pipeline Test',
+        name: 'End Semester Examination Pipeline Test',
         maxMarks: 10,
         weightage: 10,
       });

@@ -211,6 +211,8 @@ export interface ManagedUser {
   lastLoginAt: string | null;
   createdAt: string;
   studentProfile: AuthUser['studentProfile'] & {
+    provisionalRegDate: string | null;
+    phdMode: string | null;
     department?: { id: string; code: string; name: string };
     programme?: { id: string; code: string; name: string; level: ProgrammeLevel };
   } | null;
@@ -612,6 +614,7 @@ export interface CourseMarksResponse {
     name: string;
     maxMarks: number;
     weightage: number;
+    isInternal: boolean;
     isLocked: boolean;
     lockedAt: string | null;
   }>;
@@ -769,6 +772,7 @@ export interface ProjectsListResponse {
 }
 
 export interface PhdScholarItem {
+  panel: { status: 'UNASSIGNED' | 'ASSIGNED' | 'SUBMITTED' | 'RETURNED' | 'CONSTITUTED' | 'EXISTING'; guideId?: string; revision: number };
   phdMode: string | null;
   researchArea: string | null;
   researchStage: string | null;
@@ -790,7 +794,7 @@ export interface PhdScholarItem {
   currentSemester: number;
   user: { id: string; fullName: string; email: string };
   department: { id: string; code: string; name: string };
-  programme: { id: string; code: string; name: string; level: ProgrammeLevel };
+  programme: { id: string; code: string; name: string; level: ProgrammeLevel; durationYears: number };
   committees: Array<{
     id: string;
     committeeRole: string;

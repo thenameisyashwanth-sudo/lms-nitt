@@ -17,8 +17,8 @@
 
 1. **Identity & Authorization:** Users, Roles (`STUDENT`, `FACULTY`, `HOD`, `DEAN_ACADEMICS`, `ADMIN`), Permissions, Scoped Assignments, Explicit Delegations, Audit Logs.
 2. **Academic Master Data:** Departments, Programmes, Academic Years, Semesters, Courses, Course Offerings, Students, Faculty, Enrolments.
-3. **Learning Materials:** Course-scoped uploads, immutable file versions (`v1`, `v2`...), publish/unpublish lifecycle, policy-driven archive/retention, authenticated downloads.
-4. **Timetable Management:** Drafts (Dean Academics) & optional Department Proposals (HoD, controlled by LMS setting), automated conflict detection (Faculty, Room, Batch clashes), HoD approval/rejection, Dean publication/withdrawal, change requests, scoped exports.
+3. **Learning Materials:** Immediate publication of assigned faculty uploads to enrolled students, immutable file versions (`v1`, `v2`...), publish/unpublish lifecycle, policy-driven archive/retention, authenticated downloads.
+4. **Timetable Management:** The department HoD prepares and submits the timetable. The Dean (Academics) approves or returns it. Only the department HoD publishes after approval. The Dean handles withdrawals and change requests. Faculty, room and batch conflicts block submission and publication.
 5. **Assessment, Projects & Ph.D. Viva:** Institute assessment configuration, course assessment components (editable before lock), marks entry, lock/approve/finalize, publication, post-publish correction request workflow, project review scheduling & panel grading, first-semester Ph.D. evaluation & comprehensive viva outcomes.
 6. **Administration:** Event-driven notifications, LMS settings, scoped audit log viewer, scoped administrative & assessment report exports.
 
@@ -56,12 +56,12 @@ Legend: `V` View · `C` Create · `E` Edit · `D` Delete/Archive (policy) · `A`
 | Operation | Student | Faculty | HoD | Dean Academics | Admin |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | View published timetable | V: own schedule | V: teaching schedule | V: department | V: institute | Technical support |
-| Create timetable draft | — | — | Optional proposal (if enabled in LMS settings) | C | — |
-| Edit draft | — | — | Department proposal, if enabled | E | — |
-| Submit timetable | — | — | If workflow permits | C / submit | — |
-| Approve/reject timetable | — | — | A: assigned department | Only if formally delegated | — |
-| Publish timetable | — | — | — | P | — |
-| Request timetable change | C: request only | C: request only | C | C / E | — |
+| Create timetable draft | - | - | C: assigned department | - | - |
+| Edit draft | - | - | E: assigned department | - | - |
+| Submit timetable | - | - | Assigned department | - | - |
+| Approve/reject timetable | - | - | - | A: institute | - |
+| Publish timetable | - | - | P: assigned department after Dean approval | - | - |
+| Request timetable change | C: request only | C: request only | C | Review only | - |
 | Delete/withdraw published version | — | — | — | Authorized withdrawal | — |
 | Export timetable | Own schedule | Own schedule | Department | Institute | Technical support |
 
@@ -74,12 +74,16 @@ Legend: `V` View · `C` Create · `E` Edit · `D` Delete/Archive (policy) · `A`
 | Create assessment | — | C: assigned course | If authorized | C: institute configuration | — |
 | Edit assessment definition | — | E: assigned course, **before lock** | If authorized | E: configuration | — |
 | Enter/edit marks | — | E: assigned course (before lock) | If explicitly authorized | If delegated | — |
-| Approve/finalize marks | — | If delegated | A: authorized scope | A: authorized scope | — |
-| Publish marks | — | If delegated | If delegated | P: according to policy | — |
+| Publish internal marks | Directly for assigned offerings | Only as assigned faculty | Only as assigned faculty | No | No |
+| Approve/finalize end-semester marks | — | If delegated | A: authorized scope | A: authorized scope | — |
+| Publish end-semester marks | — | If delegated | If delegated | P: according to policy | — |
 | Correct published marks | Request only | Request only | Review, if authorized | Authorized correction workflow | — |
 | View own project-review results | V | — | — | — | — |
 | Schedule project reviews | — | If assigned/authorized | Department scope | Institute-level policy | — |
 | Enter project-review results | — | Assigned panel/supervisor | If assigned/authorized | If delegated | — |
+| Assign research guide | - | - | Own department | - | - |
+| Propose doctoral panel | - | Assigned guide | Copy only unless assigned guide | Receive proposal | - |
+| Constitute doctoral committee | - | - | No approval step | Select from submitted panel | - |
 | View own Ph.D. evaluation status | V | — | — | — | — |
 | Record first-semester Ph.D. evaluation | — | Assigned committee | Only if committee member | As prescribed | — |
 | Record comprehensive viva outcome | — | Assigned committee | Only if committee member | As prescribed | — |
@@ -88,18 +92,23 @@ Legend: `V` View · `C` Create · `E` Edit · `D` Delete/Archive (policy) · `A`
 ## 4. Workflow State Machines
 
 ### 4.1 Learning Materials
-`DRAFT` → `PUBLISHED` ↔ `UNPUBLISHED` → `ARCHIVED`  
+- A new upload by assigned faculty is immediately `PUBLISHED` for students enrolled in that offering. No HoD or Dean approval is required. An HoD teaching the course uploads as assigned faculty.
+- Faculty may unpublish and republish materials. Existing drafts and unpublished materials stay hidden until explicitly published. Uploading a version preserves the current visibility.
 - Uploading a new file to an existing material increments `versionNumber` and keeps previous versions stored in `material_versions`.
 - Downloads are streamed through `GET /api/materials/:id/versions/:versionId/download` after verifying enrolment/assignment/oversight (never via public static folder).
 
 ### 4.2 Timetable
-`DRAFT` → (Conflict Check) → `SUBMITTED` → `HOD_APPROVED` / `HOD_REJECTED` → `PUBLISHED` → `WITHDRAWN`  
+- HoD creates a departmental draft (`DRAFT`) and submits it for Dean review (`SUBMITTED`).
+- The Dean approves (`DEAN_APPROVED`) or returns it (`DEAN_REJECTED`) for revision and resubmission.
+- Only the department HoD publishes (`PUBLISHED`). The Dean may withdraw a published timetable with a reason (`WITHDRAWN`).
+- These drafting, submission, approval and publication duties cannot be delegated. The drafting setting may pause preparation and submission. It never transfers them to the Dean.
 - Conflict Engine validates three clash types before submission: `FACULTY_CLASH`, `ROOM_CLASH`, `BATCH_CLASH`.
 - Blocking conflicts prevent `SUBMITTED` or `PUBLISHED` transitions.
 
 ### 4.3 Semester Marks & Corrections
 - **Assessment Component:** `OPEN` (editable by Faculty) → `LOCKED` (editing blocked).
-- **Student Marks:** `DRAFT` → `LOCKED` → `APPROVED` → `PUBLISHED`.
+- **Internal marks** go from `DRAFT` directly to `PUBLISHED` when assigned faculty publish. Publication locks the component and notifies students. Cycle tests, assignments, quizzes and other internal assessments have no separate lock or approval action.
+- **End-semester marks:** `DRAFT` → `LOCKED` → `APPROVED` → `PUBLISHED`.
 - **Post-Publish Correction:** `REQUESTED` (Student/Faculty) → `HOD_REVIEWED` (HoD) → `APPROVED` / `REJECTED` (Dean Academics). On `APPROVED`, a database transaction updates `student_marks`, logs the before/after delta in `audit_logs`, and notifies the student and faculty.
 
 ### 4.4 Project Reviews & Ph.D. Viva

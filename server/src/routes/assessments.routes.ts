@@ -54,7 +54,18 @@ const updateConfigSchema = z.object({
   rulesJson: rulesJsonSchema.optional(),
 });
 
+// Classification is fixed at creation. Never choose a publication route from a renamed component.
+function assessmentKind(name: string, internal?: boolean) {
+  const finalExam = /\b(end[ -]*sem(ester)?|final[ -]*(exam(ination)?|assessment)|ese)\b/i.test(name);
+  const knownInternal = /\b(cycle[ -]*test|ct\s*\d+|internal|assignment|quiz|mid[ -]*sem(ester)?)\b/i.test(name);
+  if ((finalExam && internal === true) || (!finalExam && knownInternal && internal === false)) {
+    throw new AppError(400, 'ASSESSMENT_TYPE_MISMATCH', 'The name and assessment type do not match.');
+  }
+  return internal ?? (knownInternal && !finalExam);
+}
+
 const createComponentSchema = z.object({
+  isInternal: z.boolean().optional(),
   name: z.string().trim().min(2).max(120),
   maxMarks: z.coerce.number().positive().max(1000),
   weightage: z.coerce.number().positive().max(100),
@@ -599,7 +610,8 @@ router.post(
         offering.course.departmentId
       );
 
-      if (!caps.canCreateComponent) {
+      const isInternal = assessmentKind(input.name, input.isInternal);
+      if (isInternal ? !caps.isAssignedFaculty : !caps.canCreateComponent) {
         throw new AppError(
           403,
           'FORBIDDEN',
@@ -626,6 +638,7 @@ router.post(
           data: {
             courseOfferingId: offering.id,
             name: input.name,
+            isInternal,
             maxMarks: input.maxMarks,
             weightage: input.weightage,
             createdById: auth.user.id,
@@ -642,6 +655,7 @@ router.post(
           newValue: {
             courseCode: offering.course.code,
             name: comp.name,
+            isInternal: comp.isInternal,
             maxMarks: Number(comp.maxMarks),
             weightage: Number(comp.weightage),
           },
@@ -681,7 +695,7 @@ router.patch('/components/:id', authenticate, async (req: Request, res: Response
       existing.courseOfferingId,
       existing.courseOffering.course.departmentId
     );
-    if (!caps.canEditComponent) {
+    if (existing.isInternal ? !caps.isAssignedFaculty : !caps.canEditComponent) {
       throw new AppError(
         403,
         'FORBIDDEN',
@@ -689,6 +703,10 @@ router.patch('/components/:id', authenticate, async (req: Request, res: Response
       );
     }
 
+    if ('isInternal' in req.body && req.body.isInternal !== existing.isInternal) {
+      throw new AppError(400, 'IMMUTABLE_ASSESSMENT_TYPE', 'Assessment type cannot be changed.');
+    }
+    if (input.name) assessmentKind(input.name, existing.isInternal);
     if (existing.isLocked) {
       throw new AppError(
         409,
@@ -780,6 +798,9 @@ router.post('/components/:id/lock', authenticate, async (req: Request, res: Resp
       existing.courseOfferingId,
       existing.courseOffering.course.departmentId
     );
+    if (existing.isInternal) {
+      throw new AppError(403, 'FORBIDDEN', 'Internal assessments lock automatically at publication.');
+    }
     if (!caps.canLockComponent) {
       throw new AppError(403, 'FORBIDDEN', 'You are not authorized to lock this component.');
     }
@@ -987,6 +1008,7 @@ router.get(
           name: c.name,
           maxMarks: Number(c.maxMarks),
           weightage: Number(c.weightage),
+          isInternal: c.isInternal,
           isLocked: c.isLocked,
           lockedAt: c.lockedAt,
         })),
@@ -1067,11 +1089,13 @@ router.put(
         component.courseOfferingId,
         component.courseOffering.course.departmentId
       );
-      if (!caps.canEnterMarks) {
+      if (component.isInternal ? !caps.isAssignedFaculty : !caps.canEnterMarks) {
         throw new AppError(
           403,
           'FORBIDDEN',
-          'Only assigned course faculty (or explicitly delegated staff) may enter marks.'
+          component.isInternal
+            ? 'Only assigned faculty may enter internal marks.'
+            : 'Only assigned course faculty or explicitly delegated staff may enter marks.'
         );
       }
 
@@ -1251,6 +1275,9 @@ router.post(
         component.courseOfferingId,
         component.courseOffering.course.departmentId
       );
+      if (component.isInternal) {
+        throw new AppError(403, 'FORBIDDEN', 'Assigned faculty publish internal marks directly.');
+      }
       if (!caps.canApproveMarks) {
         throw new AppError(
           403,
@@ -1344,32 +1371,50 @@ router.post(
         component.courseOfferingId,
         component.courseOffering.course.departmentId
       );
-      if (!caps.canPublishMarks) {
+      if (component.isInternal ? !caps.isAssignedFaculty : !caps.canPublishMarks) {
         throw new AppError(
           403,
           'FORBIDDEN',
-          'Publishing marks requires Dean (Academics) or an explicit marks.publish delegation.'
+          component.isInternal
+            ? 'Only assigned faculty may publish internal marks.'
+            : 'Publishing exam marks requires Dean (Academics) or an explicit marks.publish delegation.'
         );
       }
 
       const published = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM assessment_components WHERE id = ${component.id} FOR UPDATE`;
         const now = new Date();
-        const approvedMarks = await tx.studentMark.findMany({
-          where: { componentId: component.id, status: MarkStatus.APPROVED },
+        // Also allow unfinished internal records from the previous approval workflow.
+        const statuses = component.isInternal
+          ? [MarkStatus.DRAFT, MarkStatus.LOCKED, MarkStatus.APPROVED]
+          : [MarkStatus.APPROVED];
+        const publishable = await tx.studentMark.findMany({
+          where: {
+            componentId: component.id,
+            status: { in: statuses },
+            ...(component.isInternal && {
+              student: { enrolments: { some: { courseOfferingId: component.courseOfferingId, isActive: true } } },
+            }),
+          },
           include: { student: { select: { userId: true } } },
         });
 
-        if (approvedMarks.length === 0) {
+        if (publishable.length === 0) {
           throw new AppError(
             409,
-            'APPROVAL_REQUIRED',
+            component.isInternal ? 'NO_UNPUBLISHED_MARKS' : 'APPROVAL_REQUIRED',
+            component.isInternal ? 'No saved marks are awaiting publication.' :
             'Marks must be approved before they can be published.'
           );
         }
 
+        if (component.isInternal) {
+          await tx.assessmentComponent.update({
+            where: { id: component.id }, data: { isLocked: true, lockedAt: component.lockedAt ?? now },
+          });
+        }
         await tx.studentMark.updateMany({
-          where: { status: MarkStatus.APPROVED, id: { in: approvedMarks.map((m) => m.id) } },
+          where: { status: { in: statuses }, id: { in: publishable.map((m) => m.id) } },
           data: {
             status: MarkStatus.PUBLISHED,
             publishedById: auth.user.id,
@@ -1387,20 +1432,21 @@ router.post(
           newValue: {
             courseCode: component.courseOffering.course.code,
             componentName: component.name,
-            publishedCount: approvedMarks.length,
+            isInternal: component.isInternal,
+            publishedCount: publishable.length,
             publishedAt: now,
           },
           req,
           tx,
         });
 
-        const facultyAssignments = await tx.facultyCourseAssignment.findMany({
+        const facultyAssignments = component.isInternal ? [] : await tx.facultyCourseAssignment.findMany({
           where: { courseOfferingId: component.courseOfferingId },
           include: { faculty: { select: { userId: true } } },
         });
 
         const recipientIds = new Set<string>();
-        for (const m of approvedMarks) recipientIds.add(m.student.userId);
+        for (const m of publishable) recipientIds.add(m.student.userId);
         for (const fa of facultyAssignments) recipientIds.add(fa.faculty.userId);
 
         if (recipientIds.size > 0) {
@@ -1416,7 +1462,7 @@ router.post(
           });
         }
 
-        return { componentId: component.id, publishedCount: approvedMarks.length };
+        return { componentId: component.id, publishedCount: publishable.length };
       });
 
       sendSuccess(res, published);

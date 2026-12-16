@@ -521,6 +521,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       : n.module === 'TIMETABLE'
                       ? (n.entityType === 'TimetableChangeRequest' ? '/timetable?tab=requests' :
                           n.entityType === 'TimetableDraftReview' ? '/timetable?tab=drafts' : '/timetable')
+                      : n.entityType === 'DoctoralPanel' ? '/projects-phd?tab=phd'
                       : n.entityType === 'ProjectReview' || n.entityType === 'PhdEvaluation' || n.entityType === 'PhdProgressReview'
                       ? '/projects-phd'
                       : n.module === 'ASSESSMENT'
@@ -532,7 +533,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       ? BookOpen
                       : n.module === 'TIMETABLE'
                       ? CalendarDays
-                      : n.entityType === 'ProjectReview' || n.entityType === 'PhdEvaluation' || n.entityType === 'PhdProgressReview'
+                      : n.entityType === 'ProjectReview' || n.entityType === 'PhdEvaluation' || n.entityType === 'PhdProgressReview' || n.entityType === 'DoctoralPanel'
                       ? Award
                       : n.module === 'ASSESSMENT'
                       ? ClipboardCheck

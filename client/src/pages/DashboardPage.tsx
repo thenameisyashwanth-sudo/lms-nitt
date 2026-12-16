@@ -1,4 +1,5 @@
 import { doctoralLabel } from '@/lib/utils';
+import { ResearchTimeline } from './ResearchTimeline';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -230,7 +231,7 @@ export function DashboardPage() {
   const metrics: Array<[string, string | number | undefined | null]> = isPhdStudent
     ? [
         ['Published milestones', `${publishedMilestonesCount} / 2`],
-        ['Committee members', phdScholar?.committees.length ?? 0],
+        ['Committee appointments', phdScholar?.committees.length ?? 0],
         ['Registered courses', data?.studentSummary?.enrolledCoursesCount ?? 0],
       ]
     : roleCode === 'STUDENT'
@@ -326,7 +327,7 @@ export function DashboardPage() {
             {profileName ? `Welcome, ${profileName}` : 'Welcome'}
           </h1>
           <p className="mt-1 text-sm text-text-secondary">
-            {formatAppointmentSubtitle(activeAssignment)} · {semesterLabel}
+            {isPhdStudent ? 'Ph.D. Scholar · ' + (user?.department?.code ?? 'NIT Tiruchirappalli') : formatAppointmentSubtitle(activeAssignment)} · {semesterLabel}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -346,6 +347,8 @@ export function DashboardPage() {
           ))}
         </div>
       </header>
+
+      {isPhdStudent && phdScholar && <ResearchTimeline scholar={phdScholar} />}
 
       {/* Role-Specific Metric Strip (All 6 Accounts) */}
       {isError ? (
@@ -448,7 +451,7 @@ export function DashboardPage() {
             <Card>
               <CardHeader className="flex flex-row flex-wrap gap-3 items-center justify-between space-y-0">
                 <div>
-                  <CardTitle>Doctoral research committee</CardTitle>
+                  <CardTitle>Doctoral committee</CardTitle>
                   <CardDescription>
                     {phdScholar
                       ? `${phdScholar.rollNumber} · ${phdScholar.department.code} · Admitted ${phdScholar.admissionYear}`
@@ -461,7 +464,13 @@ export function DashboardPage() {
                 {myPhdQuery.isLoading ? (
                   <Skeleton className="h-24" />
                 ) : phdScholar && phdScholar.committees.length > 0 ? (
-                  phdScholar.committees.map((c) => (
+                  <>
+                  {phdScholar.panel.status !== 'EXISTING' && phdScholar.panel.status !== 'CONSTITUTED' && (
+                    <p className="text-sm text-text-secondary">
+                      {phdScholar.panel.status === 'SUBMITTED' ? 'The Dean is reviewing the proposed committee.' : 'Your guide has been appointed. Committee selection is pending.'}
+                    </p>
+                  )}
+                  {phdScholar.committees.map((c) => (
                     <div
                       key={c.id}
                       className="flex items-center justify-between gap-3 rounded-lg border border-border bg-canvas px-3.5 py-2.5"
@@ -478,10 +487,11 @@ export function DashboardPage() {
                         {doctoralLabel(c.committeeRole)}
                       </Badge>
                     </div>
-                  ))
+                  ))}
+                  </>
                 ) : (
                   <div className="py-4 text-center text-text-muted">
-                    No doctoral committee members linked yet.
+                    Your department has not yet assigned a research guide.
                   </div>
                 )}
               </CardContent>
@@ -811,10 +821,10 @@ export function DashboardPage() {
                   </CardDescription>
                 </div>
                 <Link
-                  to="/projects-phd"
+                  to="/projects-phd?tab=phd"
                   className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline shrink-0"
                 >
-                  Projects &amp; Ph.D.
+                  View scholars
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </Link>
               </CardHeader>
@@ -878,13 +888,13 @@ export function DashboardPage() {
                   <div>
                     <CardTitle>
                       {roleCode === 'HOD'
-                        ? 'Department timetable pipeline'
-                        : 'Institute timetable governance'}
+                        ? 'Department timetables'
+                        : 'Timetable reviews'}
                     </CardTitle>
                     <CardDescription>
                       {roleCode === 'HOD'
-                        ? 'Draft proposals, approvals, and published schedules'
-                        : 'Department submissions awaiting approval or publication'}
+                        ? 'Submit drafts to the Dean and publish approved timetables.'
+                        : 'Review submitted timetables before the department HoD publishes them.'}
                     </CardDescription>
                   </div>
                   <Link
@@ -903,7 +913,7 @@ export function DashboardPage() {
                     </div>
                   </div>
                   <div className="rounded-lg border border-border bg-canvas p-3.5">
-                    <div className="text-text-muted">Ready to publish</div>
+                    <div className="text-text-muted">Awaiting HoD publication</div>
                     <div className="mt-1 text-xl font-semibold tabular-nums text-[#0F294A] dark:text-[#38BDF8]">
                       {data.timetableGovernance.awaitingPublication}
                     </div>
@@ -969,7 +979,7 @@ export function DashboardPage() {
                   </span>
                 </Link>
                 <Link
-                  to="/projects-phd"
+                  to="/projects-phd?tab=phd"
                   className="flex items-center justify-between rounded-lg border border-border bg-canvas px-3.5 py-2.5 hover:bg-canvas-subtle transition-colors"
                 >
                   <span className="font-medium text-text-primary">

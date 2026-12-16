@@ -225,7 +225,6 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
       .field('courseOfferingId', cs301OfferingId)
       .field('title', 'CS301 Test Dual-Hatted Handout')
       .field('category', 'LECTURE_NOTES')
-      .field('publish', 'false')
       .attach('file', Buffer.from('CS301 dual-hatted content', 'utf8'), {
         filename: 'cs301_handout.txt',
         contentType: 'text/plain',
@@ -233,6 +232,14 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
     expect(upCs301Res.status).toBe(201);
     const createdCs301Id = upCs301Res.body.data.id as string;
     createdMaterialIds.push(createdCs301Id);
+
+    expect(upCs301Res.body.data.status).toBe('PUBLISHED');
+    await request(app).get('/api/v1/materials/'+createdCs301Id)
+      .set('Authorization', 'Bearer '+studentCse.token).expect(200);
+    await request(app).patch('/api/v1/materials/'+createdCs301Id+'/publish')
+      .set('Authorization', 'Bearer '+hodCse.token).send({ publish: false }).expect(200);
+    await request(app).get('/api/v1/materials/'+createdCs301Id)
+      .set('Authorization', 'Bearer '+studentCse.token).expect(403);
 
     const pubCs301Res = await request(app)
       .patch(`/api/v1/materials/${createdCs301Id}/publish`)
@@ -370,6 +377,17 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
     expect(blockedArchiveRes.status).toBe(403);
   });
 
+  it('blocks Dean uploads and rejects outdated private-draft submissions without publishing them', async () => {
+    const dean = await loginAs('dean.acad@nitt.edu');
+    const upload = (user: LoginState, publish: string) => request(app).post('/api/v1/materials')
+      .set('Authorization','Bearer '+user.token).field('courseOfferingId',cs302OfferingId)
+      .field('title','Draft privacy regression').field('publish',publish)
+      .attach('file',Buffer.from('Test notes'),{filename:'notes.txt',contentType:'text/plain'});
+    await upload(dean,'true').expect(403);
+    await upload(facultyCse,'false').expect(400);
+    expect(await prisma.learningMaterial.count({where:{courseOfferingId:cs302OfferingId,title:'Draft privacy regression'}})).toBe(0);
+  });
+
   it('5. Uploading a new version increments versionNumber (1 -> 2), records checksumSha256, writes audit_logs, and download writes material_access_logs', async () => {
     const v1Content = Buffer.from('Version 1 lecture notes', 'utf8');
     const v2Content = Buffer.from('Version 2 updated lecture notes with diagrams', 'utf8');
@@ -380,7 +398,6 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
       .set('Authorization', `Bearer ${facultyCse.token}`)
       .field('courseOfferingId', cs302OfferingId)
       .field('title', 'CS302 Versioning Verification Notes')
-      .field('publish', 'true')
       .attach('file', v1Content, {
         filename: 'cs302_v1.txt',
         contentType: 'text/plain',
@@ -389,6 +406,17 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
     const materialId = upRes.body.data.id as string;
     createdMaterialIds.push(materialId);
     expect(upRes.body.data.versions[0].versionNumber).toBe(1);
+
+    expect(upRes.body.data.status).toBe('PUBLISHED');
+    expect(upRes.body.data.publishedAt).toBeTruthy();
+    const list = await request(app).get('/api/v1/materials')
+      .query({courseOfferingId: cs302OfferingId, search: 'CS302 Versioning Verification Notes'})
+      .set('Authorization', 'Bearer '+studentCse.token).expect(200);
+    expect(list.body.data).toContainEqual(expect.objectContaining({id:materialId, status:'PUBLISHED'}));
+    const download = await request(app)
+      .get('/api/v1/materials/'+materialId+'/versions/'+upRes.body.data.versions[0].id+'/download')
+      .set('Authorization', 'Bearer '+studentCse.token).expect(200);
+    expect(download.text).toBe(v1Content.toString());
 
     // Upload v2
     const v2Res = await request(app)

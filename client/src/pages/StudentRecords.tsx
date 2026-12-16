@@ -12,7 +12,7 @@ import { PaginationBar, Skeleton } from '@/components/ui/skeleton';
 type Unit = { code: string; name: string };
 type Student = {
   id: string; rollNumber: string; user: { fullName: string; isActive: boolean; avatarUrl: string | null };
-  department: Unit; programme: Unit; admissionYear: number; currentSemester: number; section: string;
+  department: Unit; programme: Unit & { level: string }; admissionYear: number; currentSemester: number; section: string;
 };
 type Course = { code: string; title: string; credits: number };
 type Offering = {
@@ -238,7 +238,7 @@ export default function StudentRecords() {
               </span>
             </span>
             <span className="flex w-full flex-wrap items-center justify-between gap-2 border-t border-border bg-canvas-subtle px-5 py-3 text-xs">
-              <span className="text-text-secondary">{s.department.code} · {s.admissionYear} intake · Sem {s.currentSemester}</span>
+              <span className="text-text-secondary">{s.department.code} · {s.admissionYear} intake{s.programme.level !== 'PHD' && ` · Sem ${s.currentSemester}`}</span>
               <span className="inline-flex items-center gap-1 font-semibold text-[color:var(--brand-primary)] group-hover:underline">View history <ChevronRight size={14}/></span>
             </span>
           </button>)}
@@ -267,7 +267,8 @@ function StudentHistory({ student: s }: { student: Details }) {
       </CardHeader>
       <CardContent><dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {[
-          ['Admission year',s.admissionYear], ['Semester / Section',s.currentSemester + ' / ' + s.section],
+          ['Admission year',s.admissionYear],
+          ...(s.programme.level === 'PHD' ? [] : [['Semester / Section',s.currentSemester + ' / ' + s.section]]),
           ['Programme',s.programme.code], ['Institutional email',s.user.email], ['Phone',s.user.phone],
           ['Department',s.department.code], ['Permanent address',s.address?.permanentAddress],
           ['Correspondence address',s.address?.correspondenceAddress],

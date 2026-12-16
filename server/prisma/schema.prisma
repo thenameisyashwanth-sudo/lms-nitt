@@ -395,6 +395,7 @@ model StudentAddress {
 }
 
 model StudentProfile {
+  doctoralPanel DoctoralPanel?
   address StudentAddress?
   phdMode String? @map("phd_mode")
   provisionalRegDate DateTime? @map("provisional_reg_date")
@@ -676,6 +677,7 @@ model AssessmentConfig {
 }
 
 model AssessmentComponent {
+  isInternal       Boolean   @default(false) @map("is_internal")
   id               String    @id @default(uuid())
   courseOfferingId String    @map("course_offering_id")
   name             String
@@ -785,6 +787,21 @@ model ProjectReview {
 
   @@unique([projectId, reviewNumber])
   @@map("project_reviews")
+}
+
+model DoctoralPanel {
+  studentId String @id @map("student_id")
+  student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  guideId String @map("guide_id")
+  chairId String? @map("chair_id")
+  internalIds String[] @default([]) @map("internal_ids")
+  alliedIds String[] @default([]) @map("allied_ids")
+  revision Int @default(0)
+  submittedAt DateTime? @map("submitted_at")
+  constitutedAt DateTime? @map("constituted_at")
+  returnReason String? @map("return_reason")
+
+  @@map("doctoral_panels")
 }
 
 model PhdScholarCommittee {

@@ -59,7 +59,7 @@ export function ResearchRecord({ scholar }: Props) {
         <div><dt className="mb-1 text-xs text-text-secondary">Research area</dt><dd>{scholar.researchArea || 'To be assigned'}</dd></div>
         <div><dt className="mb-1 text-xs text-text-secondary">Registration mode</dt><dd>{doctoralLabel(scholar.phdMode)}</dd></div>
         <div><dt className="mb-1 text-xs text-text-secondary">Provisional registration</dt><dd>{registration(scholar)}</dd></div>
-        <div><dt className="mb-1 text-xs text-text-secondary">Research stage</dt><dd><Badge variant="navy">{doctoralLabel(scholar.researchStage)}</Badge></dd></div>
+        <div><dt className="mb-1 text-xs text-text-secondary">Research stage</dt><dd>{doctoralLabel(scholar.researchStage)}</dd></div>
       </dl>
     </section>
     <section className={section}>

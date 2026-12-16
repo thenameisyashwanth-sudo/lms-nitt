@@ -417,6 +417,7 @@ export function activeCommitteeIds(auth: AuthContext): string[] {
 }
 
 export const restrictedPermissions = new Set([
+  'timetable:create_draft', 'timetable:edit_draft', 'timetable:submit', 'timetable:approve', 'timetable:publish',
   'phd:record_first_semester', 'phd:record_comprehensive_viva',
   'student_records:read', 'user:create', 'user:edit', 'audit:view_system',
   'role:assign', 'role:revoke', 'delegation:manage', 'user:delete', 'settings:manage', 'marks:execute_correction',
