@@ -36,8 +36,8 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
 
   let seededPublishedCs301Id: string;
   let seededPublishedCs301VersionId: string;
-  let seededDraftCs301Id: string;
-  let seededDraftCs301VersionId: string;
+  let seededUnpublishedCs301Id: string;
+  let seededUnpublishedCs301VersionId: string;
   let seededPublishedCs302Id: string;
 
   const createdMaterialIds: string[] = [];
@@ -68,35 +68,35 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
     seededPublishedCs301Id = pubCs301.id;
     seededPublishedCs301VersionId = pubCs301.versions[0].id;
 
-    const draftContent = Buffer.from('CS301 Draft Lab Sheet for Test', 'utf8');
-    const draftStorageKey = `${crypto.randomUUID()}.txt`;
-    fs.writeFileSync(resolveStoredMaterialPath(draftStorageKey), draftContent);
-    createdStorageKeys.push(draftStorageKey);
+    const unpublishedContent = Buffer.from('CS301 Unpublished Lab Sheet for Test', 'utf8');
+    const unpublishedStorageKey = `${crypto.randomUUID()}.txt`;
+    fs.writeFileSync(resolveStoredMaterialPath(unpublishedStorageKey), unpublishedContent);
+    createdStorageKeys.push(unpublishedStorageKey);
 
-    const draftCs301 = await prisma.learningMaterial.create({
+    const unpublishedCs301 = await prisma.learningMaterial.create({
       data: {
         courseOfferingId: cs301OfferingId,
-        title: 'CS301 Test Draft Material',
+        title: 'CS301 Test Unpublished Material',
         category: 'LAB_MANUAL',
-        status: 'DRAFT',
+        status: 'UNPUBLISHED',
         createdById: hodCse.userId,
         versions: {
           create: {
             versionNumber: 1,
-            fileName: 'CS301_Test_Draft.txt',
+            fileName: 'CS301_Test_Unpublished.txt',
             mimeType: 'text/plain',
-            fileSizeBytes: draftContent.length,
-            storageKey: draftStorageKey,
-            checksumSha256: crypto.createHash('sha256').update(draftContent).digest('hex'),
+            fileSizeBytes: unpublishedContent.length,
+            storageKey: unpublishedStorageKey,
+            checksumSha256: crypto.createHash('sha256').update(unpublishedContent).digest('hex'),
             uploadedById: hodCse.userId,
           },
         },
       },
       include: { versions: { orderBy: { versionNumber: 'desc' } } },
     });
-    createdMaterialIds.push(draftCs301.id);
-    seededDraftCs301Id = draftCs301.id;
-    seededDraftCs301VersionId = draftCs301.versions[0].id;
+    createdMaterialIds.push(unpublishedCs301.id);
+    seededUnpublishedCs301Id = unpublishedCs301.id;
+    seededUnpublishedCs301VersionId = unpublishedCs301.versions[0].id;
 
     const pubCs302 = await prisma.learningMaterial.findFirstOrThrow({
       where: { courseOfferingId: cs302OfferingId, status: 'PUBLISHED' },
@@ -155,7 +155,7 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
     await prisma.$disconnect();
   });
 
-  it('1. STUDENT can list & download published CS301 material, gets 403 on draft CS301, cannot see EC301, and gets 403 on upload/publish', async () => {
+  it('1. STUDENT can list & download published CS301 material, gets 403 on unpublished CS301, cannot see EC301, and gets 403 on upload/publish', async () => {
     const listRes = await request(app)
       .get('/api/v1/materials?page=1&limit=50')
       .set('Authorization', `Bearer ${studentCse.token}`);
@@ -167,7 +167,7 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
       courseOfferingId: string;
     }>;
     expect(items.some((m) => m.id === seededPublishedCs301Id)).toBe(true);
-    expect(items.some((m) => m.id === seededDraftCs301Id)).toBe(false);
+    expect(items.some((m) => m.id === seededUnpublishedCs301Id)).toBe(false);
     expect(items.some((m) => m.courseOfferingId === ec301OfferingId)).toBe(false);
     for (const m of items) {
       expect(m.status).toBe('PUBLISHED');
@@ -181,16 +181,16 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
     expect(dlRes.headers['content-disposition']).toContain('attachment');
     expect(dlRes.headers['content-disposition']).toContain("filename*=UTF-8''");
 
-    // Inspecting or downloading draft CS301 material returns 403
-    const draftDetailRes = await request(app)
-      .get(`/api/v1/materials/${seededDraftCs301Id}`)
+    // Inspecting or downloading unpublished CS301 material returns 403
+    const unpublishedDetailRes = await request(app)
+      .get(`/api/v1/materials/${seededUnpublishedCs301Id}`)
       .set('Authorization', `Bearer ${studentCse.token}`);
-    expect(draftDetailRes.status).toBe(403);
+    expect(unpublishedDetailRes.status).toBe(403);
 
-    const draftDlRes = await request(app)
-      .get(`/api/v1/materials/${seededDraftCs301Id}/versions/${seededDraftCs301VersionId}/download`)
+    const unpublishedDlRes = await request(app)
+      .get(`/api/v1/materials/${seededUnpublishedCs301Id}/versions/${seededUnpublishedCs301VersionId}/download`)
       .set('Authorization', `Bearer ${studentCse.token}`);
-    expect(draftDlRes.status).toBe(403);
+    expect(unpublishedDlRes.status).toBe(403);
 
     // Student cannot upload or publish
     const uploadRes = await request(app)
@@ -205,7 +205,7 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
     expect(uploadRes.status).toBe(403);
 
     const pubRes = await request(app)
-      .patch(`/api/v1/materials/${seededDraftCs301Id}/publish`)
+      .patch(`/api/v1/materials/${seededUnpublishedCs301Id}/publish`)
       .set('Authorization', `Bearer ${studentCse.token}`)
       .send({ publish: true });
     expect(pubRes.status).toBe(403);
@@ -377,15 +377,24 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
     expect(blockedArchiveRes.status).toBe(403);
   });
 
-  it('blocks Dean uploads and rejects outdated private-draft submissions without publishing them', async () => {
+  it('blocks Dean uploads and rejects obsolete draft filters and private upload requests', async () => {
     const dean = await loginAs('dean.acad@nitt.edu');
     const upload = (user: LoginState, publish: string) => request(app).post('/api/v1/materials')
       .set('Authorization','Bearer '+user.token).field('courseOfferingId',cs302OfferingId)
-      .field('title','Draft privacy regression').field('publish',publish)
+      .field('title','Unpublished privacy regression').field('publish',publish)
       .attach('file',Buffer.from('Test notes'),{filename:'notes.txt',contentType:'text/plain'});
     await upload(dean,'true').expect(403);
     await upload(facultyCse,'false').expect(400);
-    expect(await prisma.learningMaterial.count({where:{courseOfferingId:cs302OfferingId,title:'Draft privacy regression'}})).toBe(0);
+    await request(app).get('/api/v1/materials?status=DRAFT')
+      .set('Authorization', 'Bearer ' + facultyCse.token).expect(400);
+    await request(app).post('/api/v1/materials')
+      .set('Authorization', 'Bearer ' + facultyCse.token)
+      .field('courseOfferingId', cs302OfferingId)
+      .field('title', 'Unpublished privacy regression')
+      .field('status', 'DRAFT')
+      .attach('file', Buffer.from('Test notes'), { filename: 'notes.txt', contentType: 'text/plain' })
+      .expect(400);
+    expect(await prisma.learningMaterial.count({where:{courseOfferingId:cs302OfferingId,title:'Unpublished privacy regression'}})).toBe(0);
   });
 
   it('5. Uploading a new version increments versionNumber (1 -> 2), records checksumSha256, writes audit_logs, and download writes material_access_logs', async () => {

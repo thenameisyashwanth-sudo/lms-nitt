@@ -826,7 +826,7 @@ export async function runSeed() {
     description:
       'Hands-on laboratory sheet for multithreaded C programming using pthreads and POSIX semaphores.',
     category: 'LAB_MANUAL',
-    status: MaterialStatus.DRAFT,
+    status: MaterialStatus.UNPUBLISHED,
     createdById: hodUser.id,
     publishedAt: null,
     retentionUntil: new Date('2027-06-30T23:59:59.000Z'),
@@ -846,7 +846,7 @@ export async function runSeed() {
           ].join('\n'),
           'utf8'
         ),
-        changeNotes: 'Draft lab manual prepared for Odd 2026 review.',
+        changeNotes: 'Lab manual for Odd 2026.',
         uploadedById: hodUser.id,
       },
     ],

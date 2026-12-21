@@ -39,7 +39,6 @@ enum ProgrammeLevel {
 }
 
 enum MaterialStatus {
-  DRAFT
   PUBLISHED
   UNPUBLISHED
   ARCHIVED
@@ -483,7 +482,7 @@ model LearningMaterial {
   title            String
   description      String?
   category         String         @default("LECTURE_NOTES")
-  status           MaterialStatus @default(DRAFT)
+  status           MaterialStatus @default(PUBLISHED)
   retentionUntil   DateTime?      @map("retention_until")
   createdById      String         @map("created_by_id")
   publishedAt      DateTime?      @map("published_at")

@@ -1,3 +1,4 @@
+import { CommitteeStatus } from './CommitteeStatus';
 import { doctoralLabel } from '@/lib/utils';
 import { ResearchTimeline } from './ResearchTimeline';
 import { useState } from 'react';
@@ -170,11 +171,13 @@ function getIstDayInfo(): { dayNum: number; isSunday: boolean } {
 
 export function DashboardPage() {
   const { user, activeAssignment, hasPermission } = useAuth();
+  const committeeView = activeAssignment?.scopeType === 'PHD_COMMITTEE';
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
   const { dayNum: todayDayNum, isSunday } = getIstDayInfo();
 
   const { data, isLoading, isError, refetch } = useQuery({
+    enabled: !committeeView,
     queryKey: ['dashboard-summary', todayDayNum, activeAssignment?.id],
     queryFn: async () =>
       (await apiRequest<DashboardSummary>(`/dashboard/summary?dayOfWeek=${todayDayNum}`)).data,
@@ -204,14 +207,16 @@ export function DashboardPage() {
 
   const myPhdQuery = useQuery({
     queryKey: ['dashboard-my-phd', activeAssignment?.id],
-    enabled: canViewProjectsPhd && isPhdStudent,
-    queryFn: async () => (await apiRequest<PhdScholarItem[]>('/phd/scholars')).data,
+    enabled: canViewProjectsPhd && isPhdStudent && !!activeAssignment,
+    queryFn: async () => (await apiRequest<PhdScholarItem[]>(
+      `/phd/scholars?assignmentId=${activeAssignment!.id}`
+    )).data,
   });
 
   const myProjectsQuery = useQuery({
     queryKey: ['dashboard-my-projects', activeAssignment?.id],
     enabled:
-      canViewProjectsPhd && !isPhdStudent && (roleCode === 'STUDENT' || roleCode === 'FACULTY'),
+      !committeeView && canViewProjectsPhd && !isPhdStudent && (roleCode === 'STUDENT' || roleCode === 'FACULTY'),
     queryFn: async () => (await apiRequest<ProjectsListResponse>('/projects')).data,
   });
 
@@ -222,6 +227,23 @@ export function DashboardPage() {
     data?.academicContext.currentAcademicYear
   );
   const noticeBanner = data?.academicContext.academicNoticeBanner;
+
+  if (committeeView) {
+    return (
+      <div className="space-y-6">
+        <h1 className="workspace-title">Welcome, {profileName}</h1>
+        <Card>
+          <CardHeader><CardTitle>Doctoral Committee</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <p>{activeAssignment.scopeLabel}</p>
+            <Link className="font-semibold underline underline-offset-4" to="/projects-phd?tab=phd">
+              View scholar and academic reviews
+            </Link>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   const phdScholar = myPhdQuery.data?.find(s => s.userId === user?.id) ?? null;
   const publishedMilestonesCount = phdScholar
@@ -463,13 +485,9 @@ export function DashboardPage() {
               <CardContent className="space-y-2.5 text-xs">
                 {myPhdQuery.isLoading ? (
                   <Skeleton className="h-24" />
-                ) : phdScholar && phdScholar.committees.length > 0 ? (
+                ) : phdScholar ? (
                   <>
-                  {phdScholar.panel.status !== 'EXISTING' && phdScholar.panel.status !== 'CONSTITUTED' && (
-                    <p className="text-sm text-text-secondary">
-                      {phdScholar.panel.status === 'SUBMITTED' ? 'The Dean is reviewing the proposed committee.' : 'Your guide has been appointed. Committee selection is pending.'}
-                    </p>
-                  )}
+                  <CommitteeStatus scholar={phdScholar} />
                   {phdScholar.committees.map((c) => (
                     <div
                       key={c.id}
@@ -491,7 +509,7 @@ export function DashboardPage() {
                   </>
                 ) : (
                   <div className="py-4 text-center text-text-muted">
-                    Your department has not yet assigned a research guide.
+                    Committee information is unavailable.
                   </div>
                 )}
               </CardContent>

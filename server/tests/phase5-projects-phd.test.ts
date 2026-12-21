@@ -282,6 +282,30 @@ describe('LMS-NITT Phase 5 — Module 5B: Project Reviews & Ph.D. Evaluations', 
     expect(vivaAfter.remarks).toContain('Comprehensive viva');
   });
 
+  it('separates department, supervision and individual committee lists when switching appointments', async () => {
+    const appointment = (user: LoginState, scopeType: 'DEPARTMENT' | 'COURSE_OFFERING' | 'PHD_COMMITTEE', scopeId?: string) =>
+      prisma.userRoleAssignment.findFirstOrThrow({
+        where: { userId: user.userId, isActive: true, scopeType, scopeId },
+      });
+    const list = (user: LoginState, assignmentId: string) =>
+      request(app).get('/api/v1/phd/scholars').query({ assignmentId })
+        .set('Authorization', `Bearer ${user.token}`);
+    const department = await appointment(hodCse, 'DEPARTMENT');
+    const teaching = await appointment(hodCse, 'COURSE_OFFERING');
+    const committee = await appointment(hodCse, 'PHD_COMMITTEE', phd1StudentId);
+    const supervisor = await appointment(facultyCse, 'COURSE_OFFERING');
+    const ids = async (user: LoginState, id: string) => {
+      const res = await list(user, id).expect(200);
+      return res.body.data.map((s: { id: string }) => s.id);
+    };
+    expect(await ids(hodCse, department.id)).toEqual(expect.arrayContaining([phd1StudentId, phd2StudentId]));
+    expect(await ids(hodCse, teaching.id)).not.toContain(phd1StudentId);
+    expect(await ids(hodCse, teaching.id)).not.toContain(phd2StudentId);
+    expect(await ids(hodCse, committee.id)).toEqual([phd1StudentId]);
+    expect(await ids(facultyCse, supervisor.id)).toContain(phd2StudentId);
+    await list(facultyCse, department.id).expect(403);
+  });
+
   it('5. ADMIN receives 403 Forbidden on both /api/v1/projects and /api/v1/phd/scholars', async () => {
     const projRes = await request(app)
       .get('/api/v1/projects')

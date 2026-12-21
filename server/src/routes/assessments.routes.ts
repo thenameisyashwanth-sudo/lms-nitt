@@ -153,7 +153,7 @@ async function getFacultyAssignedOfferingIds(auth: AuthContext): Promise<Set<str
     }
   }
 
-  if (auth.user.facultyProfile) {
+  if (auth.user.facultyProfile && auth.activeAssignment?.scopeType !== ScopeType.COURSE_OFFERING) {
     const dbRows = await prisma.facultyCourseAssignment.findMany({
       where: { facultyId: auth.user.facultyProfile.id },
       select: { courseOfferingId: true },

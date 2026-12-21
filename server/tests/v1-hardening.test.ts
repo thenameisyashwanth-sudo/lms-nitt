@@ -1,3 +1,4 @@
+import { appoint } from '../src/routes/doctoralPanel.js';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { app } from '../src/app.js';
@@ -34,6 +35,7 @@ describe('LMS-NITT v1 Hardening — Auth Reset, RBAC Scopes, Privacy, Concurrenc
 
   const runSuffix = Date.now();
   const ugEmail = `ug.onboarding.${runSuffix}@nitt.edu`;
+  const legacyEmail = 'legacy.' + runSuffix + '@nitt.edu';
   const scholarEmail = `timeline.${runSuffix}@nitt.edu`;
   const tempEmail = `hardening.fac.${runSuffix}@nitt.edu`;
   const tempEmpCode = `FAC-H-${String(runSuffix).slice(-6)}`;
@@ -55,15 +57,12 @@ describe('LMS-NITT v1 Hardening — Auth Reset, RBAC Scopes, Privacy, Concurrenc
     facultyCse = await loginAs('faculty.cse@nitt.edu');
     studentCse = await loginAs('student.cse@nitt.edu');
 
-    const [cseDept, eceDept, cs301Off, ugProf, phd2User, hodFac] = await Promise.all([
+    const [cseDept, eceDept, cs301Off, ugProf, programme, hodFac] = await Promise.all([
       prisma.department.findUniqueOrThrow({ where: { code: 'CSE' } }),
       prisma.department.findUniqueOrThrow({ where: { code: 'ECE' } }),
       prisma.courseOffering.findFirstOrThrow({ where: { course: { code: 'CS301' } } }),
       prisma.studentProfile.findUniqueOrThrow({ where: { userId: studentCse.userId } }),
-      prisma.user.findUniqueOrThrow({
-        where: { email: 'phd2.cse@nitt.edu' },
-        include: { studentProfile: true },
-      }),
+      prisma.programme.findUniqueOrThrow({ where: { code: 'PHD-CSE' } }),
       prisma.facultyProfile.findUniqueOrThrow({ where: { userId: hodCse.userId } }),
     ]);
 
@@ -71,8 +70,20 @@ describe('LMS-NITT v1 Hardening — Auth Reset, RBAC Scopes, Privacy, Concurrenc
     eceDeptId = eceDept.id;
     cs301OfferingId = cs301Off.id;
     ugStudentId = ugProf.id;
+    // Use a disposable pre-panel record so completed demo committees stay intact.
+    const guide = await prisma.facultyProfile.findFirstOrThrow({where:{user:{email:'faculty.cse@nitt.edu'}}});
+    const phd2User = await prisma.user.create({
+      data: {
+        email: legacyEmail, fullName: 'Legacy committee fixture', passwordHash: 'disabled',
+        studentProfile: {create: {
+          programmeId: programme.id, departmentId: cseDeptId, rollNumber: 'L' + runSuffix, admissionYear: 2025,
+        }},
+      }, include: {studentProfile:true},
+    });
     phd2UserId = phd2User.id;
     phd2StudentId = phd2User.studentProfile!.id;
+    await appoint(prisma, phd2StudentId, guide, 'GUIDE');
+    await prisma.phdEvaluation.create({data:{studentId:phd2StudentId,evaluationType:'FIRST_SEMESTER'}});
     hodFacultyId = hodFac.id;
 
     const ct1 = await prisma.assessmentComponent.findUniqueOrThrow({
@@ -95,6 +106,7 @@ describe('LMS-NITT v1 Hardening — Auth Reset, RBAC Scopes, Privacy, Concurrenc
     if (createdComponentId) {
       await prisma.assessmentComponent.deleteMany({ where: { id: createdComponentId } });
     }
+    if (phd2StudentId) await prisma.userRoleAssignment.deleteMany({where:{scopeType:'PHD_COMMITTEE',scopeId:phd2StudentId}});
     if (legacySeat) await prisma.phdScholarCommittee.deleteMany({where:{id:legacySeat}});
     if (tempCommitteeId) {
       await prisma.phdScholarCommittee.deleteMany({ where: { id: tempCommitteeId } });
@@ -115,7 +127,7 @@ describe('LMS-NITT v1 Hardening — Auth Reset, RBAC Scopes, Privacy, Concurrenc
     }
     await prisma.$transaction(async (tx) => {
       const users = await tx.user.findMany({
-        where: { email: { in: [tempEmail, commEmail, scholarEmail, ugEmail] } }, select: { id: true },
+        where: { email: { in: [tempEmail, commEmail, scholarEmail, ugEmail, legacyEmail] } }, select: { id: true },
       });
       const ids = { in: users.map(user => user.id) };
       await tx.auditLog.updateMany({ where: { actorId: ids }, data: { actorId: null } });

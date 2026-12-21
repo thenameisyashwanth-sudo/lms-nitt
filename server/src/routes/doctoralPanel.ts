@@ -72,7 +72,7 @@ function office(auth: AuthContext, departmentId: string) {
   };
 }
 
-async function directory(tx: Tx, ids?: string[], departmentId?: string) {
+export async function directory(tx: Tx, ids?: string[], departmentId?: string) {
   const faculty = await tx.facultyProfile.findMany({
     where: {
       departmentId,
@@ -103,7 +103,7 @@ async function directory(tx: Tx, ids?: string[], departmentId?: string) {
   }));
 }
 
-async function appoint(
+export async function appoint(
   tx: Tx,
   studentId: string,
   member: { id: string; userId: string },
@@ -193,12 +193,14 @@ export function registerPanelRoutes(router: Router) {
         );
         const { guideId, status, revision } = panelSummary(s);
         const p = s.doctoralPanel;
-        const actor = auth.user.facultyProfile?.id;
+        const canSubmit = auth.user.facultyProfile?.id === guideId && auth.assignments.some(a =>
+          a.scopeType === 'PHD_COMMITTEE' && a.scopeId === studentId && a.roleCode === 'FACULTY' &&
+          grants.some(g => g.id === a.id));
         if (
           input.action === 'assign'
             ? !hod
             : input.action === 'submit'
-              ? !guideId || actor !== guideId
+              ? !guideId || !canSubmit
               : !dean
         )
           denied();
@@ -299,7 +301,7 @@ export function registerPanelRoutes(router: Router) {
               'For information only. No approval required.',
             );
           } else {
-            if (actor === guideId) denied();
+            if (auth.user.id === guide.userId) denied();
             if (!p?.submittedAt || !p.chairId || status !== 'SUBMITTED') conflict();
             if (input.action === 'return') {
               await tx.doctoralPanel.update({

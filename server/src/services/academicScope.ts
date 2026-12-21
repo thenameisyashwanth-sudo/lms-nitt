@@ -93,7 +93,7 @@ export async function resolveAcademicScope(auth: AuthContext): Promise<AcademicS
     }
   }
 
-  if (auth.user.facultyProfile) {
+  if (auth.user.facultyProfile && auth.activeAssignment?.scopeType !== ScopeType.COURSE_OFFERING) {
     const rows = await prisma.facultyCourseAssignment.findMany({
       where: { facultyId: auth.user.facultyProfile.id },
       select: { courseOfferingId: true },

@@ -54,6 +54,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     assignments,
     delegations,
     activeAssignment,
+    activePermissions,
     setActiveAssignmentId,
     isDark,
     toggleDarkMode,
@@ -108,13 +109,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const unreadCount = notificationsQuery.data?.unreadCount ?? 0;
   const notificationsList = notificationsQuery.data?.notifications ?? [];
 
-  const activePerms = useMemo(() => {
-    const set = new Set<string>(activeAssignment?.permissions ?? []);
-    for (const d of delegations) {
-      set.add(d.permissionCode);
-    }
-    return set;
-  }, [activeAssignment, delegations]);
+  const activePerms = useMemo(() => new Set(activePermissions), [activePermissions]);
 
   const navItems = useMemo(() => {
     const items = [

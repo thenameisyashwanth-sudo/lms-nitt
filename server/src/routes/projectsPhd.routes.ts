@@ -134,11 +134,12 @@ async function activeSupervisor(tx: Prisma.TransactionClient, id: string) {
 function reviewAccess(auth: AuthContext, projectId: string, deptId: string, assigned: boolean) {
   const staff = !isAdmin(auth) && !hasRole(auth, RoleCode.STUDENT);
   const faculty = hasRole(auth, RoleCode.FACULTY);
+  const authorizedHead = auth.activeAssignment ? isDeptHodFor(auth, deptId) : hasRole(auth, RoleCode.HOD);
   const delegated = (codes: string[]) => hasDelegation(auth, codes, projectId, deptId, ScopeType.PROJECT_PANEL);
   return {
     canScheduleReview: staff && (isDean(auth) || isDeptHodFor(auth, deptId) || (assigned && faculty)
       || delegated(['project:schedule_review', 'project_review.schedule'])),
-    canGradeReview: staff && ((assigned && (faculty || hasRole(auth, RoleCode.HOD)))
+    canGradeReview: staff && ((assigned && (faculty || authorizedHead))
       || delegated(['project:grade_review', 'project_review.grade'])),
   };
 }
@@ -644,7 +645,14 @@ projectsRouter.patch(
  */
 phdRouter.get('/scholars', authenticate, async (req: Request, res: Response, next) => {
   try {
-    const auth = req.auth!;
+    const caller = req.auth!;
+    const assignmentId = req.query.assignmentId ?? caller.activeAssignment?.id;
+    const selected = caller.assignments.find(a => a.id === assignmentId);
+    if (assignmentId !== undefined && (!selected || (caller.activeAssignment && caller.activeAssignment.id !== assignmentId))) {
+      throw new AppError(403, 'FORBIDDEN', 'This appointment is unavailable.');
+    }
+    // The role switcher narrows the list. Legacy callers retain the combined scope.
+    const auth = selected ? { ...caller, assignments: [selected] } : caller;
     if (isAdmin(auth) && !isNonAdminAcademic(auth)) {
       throw new AppError(
         403,
@@ -659,17 +667,23 @@ phdRouter.get('/scholars', authenticate, async (req: Request, res: Response, nex
     const facultyProf = auth.user.facultyProfile;
     const studentProf = auth.user.studentProfile;
 
-    const committeeIds = activeCommitteeIds(auth);
+    const committeeView = selected?.scopeType === ScopeType.PHD_COMMITTEE;
+    const committeeIds = activeCommitteeIds(committeeView ? auth : caller);
     const instituteWide = dean || instHod;
     const orClauses: Prisma.StudentProfileWhereInput[] = [];
     if (!instituteWide) {
       if (hodDepts.size > 0) {
         orClauses.push({ departmentId: { in: Array.from(hodDepts) } });
       }
-      if (facultyProf && (hasRole(auth, RoleCode.FACULTY) || hasRole(auth, RoleCode.HOD))) {
+      if (facultyProf && hasRole(auth, RoleCode.FACULTY)) {
         orClauses.push({
           id: { in: committeeIds },
-          phdCommittees: { some: { facultyId: facultyProf.id } },
+          phdCommittees: {
+            some: {
+              facultyId: facultyProf.id,
+              ...(selected && !committeeView ? { committeeRole: { in: ['GUIDE', 'CO_GUIDE'] } } : {}),
+            },
+          },
         });
       }
       if (studentProf && hasRole(auth, RoleCode.STUDENT)) {

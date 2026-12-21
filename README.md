@@ -110,6 +110,16 @@ npm --prefix client run build
 
 After local migration and seed, run `npm --prefix server run prisma:demo-offices`. New office demo accounts use `Nitt@2026` like the other development accounts. Quick sign-in fills both fields. Existing addresses are skipped. Use only with local demo data.
 
+For a local departmental demonstration, run `npm --prefix server run prisma:demo-departments` after the base seed. Each department has a five-member doctoral committee example. Three additional scholars start at different steps under **Projects & Ph.D. → Ph.D. Scholars**.
+
+| Scholar | Next action | Demo login |
+| --- | --- | --- |
+| Tara Menon (ARCH) | Assign the guide | `hod.arch@nitt.edu` |
+| Ravi Anand (MECH) | Propose the committee | `faculty.mech@nitt.edu` |
+| Nila Raman (ECE) | Select members | `dean.acad@nitt.edu` |
+
+Submitting a proposal sends it directly to the Dean. Rerunning the demo command preserves progress, so opening and closing a form without submitting keeps the example ready for another demonstration.
+
 Each office has read-only access to individual student records. Search by name, email, roll number, department, programme or course. Opening a record shows available contact details, enrolments and published assessments, project reviews and doctoral results. Searches, detail views and document requests are audited. This view does not issue or certify transcripts.
 
 Addresses come from `student_addresses`. For approved local integration, only issued documents belong under `server/storage/issued-marksheets/<student-profile-uuid>/semester-<number>.pdf`. This directory is private, mounted read-only in Compose and must be included in any institutional backup plan. No live MIS connection is configured.

@@ -73,7 +73,7 @@ function ProtectedRoute({
     return <Navigate to="/" replace />;
   }
 
-  return <AppShell>{children}</AppShell>;
+  return <AppShell key={activeAssignment?.id}>{children}</AppShell>;
 }
 
 function PublicOnlyRoute({ children }: { children: React.ReactNode }) {

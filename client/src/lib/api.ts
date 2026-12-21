@@ -5,6 +5,11 @@ const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
 let accessTokenStore: string | null = null;
 let refreshPromise: Promise<AuthPayload | null> | null = null;
 let authEpoch = 0;
+let appointmentId: string | null = null;
+
+export function setAppointment(id: string | null) {
+  appointmentId = id;
+}
 
 type AuthRefreshListener = {
   onRefreshed?: (payload: AuthPayload) => void;
@@ -98,6 +103,8 @@ export async function apiRequest<T>(
   retryOn401 = true
 ): Promise<ApiResult<T>> {
   const headers = new Headers(options.headers || {});
+  const selected = appointmentId;
+  if (selected && !path.startsWith('/auth/')) headers.set('X-Active-Assignment', selected);
   if (!headers.has('Content-Type') && options.body && typeof options.body === 'string') {
     headers.set('Content-Type', 'application/json');
   }
@@ -113,7 +120,7 @@ export async function apiRequest<T>(
 
   if (res.status === 401 && retryOn401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/refresh')) {
     const newToken = await refreshAccessToken();
-    if (newToken) {
+    if (newToken && selected === appointmentId) {
       return apiRequest<T>(path, options, false);
     }
   }
@@ -157,6 +164,8 @@ export async function downloadAuthorizedFile(
   retryOn401 = true
 ): Promise<void> {
   const headers = new Headers();
+  const selected = appointmentId;
+  if (selected) headers.set('X-Active-Assignment', selected);
   if (accessTokenStore) {
     headers.set('Authorization', `Bearer ${accessTokenStore}`);
   }
@@ -169,7 +178,7 @@ export async function downloadAuthorizedFile(
 
   if (res.status === 401 && retryOn401) {
     const newToken = await refreshAccessToken();
-    if (newToken) {
+    if (newToken && selected === appointmentId) {
       return downloadAuthorizedFile(path, fallbackFileName, false);
     }
   }

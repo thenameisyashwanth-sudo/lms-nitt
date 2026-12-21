@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { seedCommittees } from './demo-committees.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import bcrypt from 'bcrypt';
@@ -169,6 +170,7 @@ async function seed() {
         entityType:'Semester',entityId:semesterId,newValue:{courses:codes,section:'B'}}});
       console.log(code,'validated');
     }
+    await seedCommittees(tx, departments.map(row => row.split(' ')[0]), passwordHash);
   },{timeout:90000,isolationLevel:'Serializable'}).catch(error=>{
     for (const key of files) removeStoredMaterialQuietly(key);
     throw error;

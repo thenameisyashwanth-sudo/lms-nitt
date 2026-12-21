@@ -117,6 +117,11 @@ const reviewChangeRequestSchema = z.object({
   reviewNote: z.string().trim().max(500).nullable().optional(),
 });
 
+function teachingOfferingId(auth: AuthContext) {
+  const selected = auth.activeAssignment;
+  return selected?.scopeType === ScopeType.COURSE_OFFERING ? selected.scopeId! : undefined;
+}
+
 function hasRole(auth: AuthContext, roleCode: RoleCode): boolean {
   return auth.assignments.some((a) => a.roleCode === roleCode);
 }
@@ -150,7 +155,7 @@ function isAdmin(auth: AuthContext): boolean {
 }
 
 function departmentHod(auth: AuthContext, departmentId: string) {
-  return !isDean(auth) && getHodDepartmentIds(auth).has(departmentId);
+  return !auth.hasDeanAppointment && !isDean(auth) && getHodDepartmentIds(auth).has(departmentId);
 }
 
 function canPublishDraft(auth: AuthContext, draft: {
@@ -291,6 +296,7 @@ async function getScopedPublishedEntries(
     if (auth.user.facultyProfile && hasRole(auth, RoleCode.FACULTY)) {
       scopeOrClauses.push({
         facultyId: auth.user.facultyProfile.id,
+        courseOfferingId: teachingOfferingId(auth),
       });
     }
     if (auth.user.studentProfile && hasRole(auth, RoleCode.STUDENT)) {
@@ -416,10 +422,11 @@ router.get('/meta', authenticate, async (req: Request, res: Response, next) => {
     const hodDepts = getHodDepartmentIds(auth);
     const deanOrAdmin = isDean(auth) || isAdmin(auth) || hasInstituteHod(auth);
 
+    const courseOfferingId = teachingOfferingId(auth);
     const offeringScope: Prisma.CourseOfferingWhereInput = deanOrAdmin ? {} : { OR: [
       { course: { departmentId: { in: [...hodDepts] } } },
       ...(auth.user.studentProfile ? [{ enrolments: { some: { studentId: auth.user.studentProfile.id, isActive: true } } }] : []),
-      ...(auth.user.facultyProfile ? [{ facultyAssignments: { some: { facultyId: auth.user.facultyProfile.id } } }] : []),
+      ...(auth.user.facultyProfile ? [{ id: courseOfferingId, facultyAssignments: { some: { facultyId: auth.user.facultyProfile.id } } }] : []),
       { id: { in: auth.assignments.filter(a => a.scopeType === ScopeType.COURSE_OFFERING && a.permissions.includes('timetable:view_published')).map(a => a.scopeId!).filter(Boolean) } },
     ] };
     const [semesters, departments, courseOfferings, rooms, hodProposalEnabled] =
@@ -438,7 +445,7 @@ router.get('/meta', authenticate, async (req: Request, res: Response, next) => {
                   // A published slot may name a substitute instructor.
                   ...(auth.user.facultyProfile && hasRole(auth, RoleCode.FACULTY)
                     ? [{ timetableDrafts: { some: { status: TimetableStatus.PUBLISHED,
-                        entries: { some: { facultyId: auth.user.facultyProfile.id } } } } }]
+                        entries: { some: { courseOfferingId, facultyId: auth.user.facultyProfile.id } } } } }]
                     : []),
                 ] }),
           },
@@ -1372,7 +1379,7 @@ router.post('/drafts/:id/review', authenticate, async (req: Request, res: Respon
 router.post('/drafts/:id/publish', authenticate, async (req: Request, res: Response, next) => {
   try {
     const auth = req.auth!;
-    if (isDean(auth) || !getHodDepartmentIds(auth).size) {
+    if (auth.hasDeanAppointment || isDean(auth) || !getHodDepartmentIds(auth).size) {
       throw new AppError(403, 'FORBIDDEN', 'Only the department HoD may publish a timetable.');
     }
 
@@ -1618,17 +1625,16 @@ router.get('/change-requests', authenticate, async (req: Request, res: Response,
       throw new AppError(400, 'INVALID_STATUS', 'Invalid change request status filter.');
     }
 
+    const courseOfferingId = teachingOfferingId(auth);
     const scopeWhere: Prisma.TimetableChangeRequestWhereInput =
       deanFlag || instHod
         ? {}
         : hodDepts.size > 0
-        ? {
-            OR: [
-              { draft: { departmentId: { in: Array.from(hodDepts) } } },
-              { requestedById: auth.user.id },
-            ],
-          }
-        : { requestedById: auth.user.id };
+        ? { draft: { departmentId: { in: Array.from(hodDepts) } } }
+        : {
+            requestedById: auth.user.id,
+            ...(courseOfferingId ? { draft: { entries: { some: { courseOfferingId } } } } : {}),
+          };
 
     const semesterId = typeof req.query.semesterId === 'string' ? req.query.semesterId : undefined;
     const departmentId = typeof req.query.departmentId === 'string' ? req.query.departmentId : undefined;
@@ -1681,7 +1687,7 @@ router.post('/change-requests', authenticate, async (req: Request, res: Response
       hasRole(auth, RoleCode.FACULTY) ||
       hasRole(auth, RoleCode.STUDENT);
 
-    if (isDean(auth) || !hasAcademicRole || !auth.permissionSet.has('timetable:request_change')) {
+    if (auth.hasDeanAppointment || isDean(auth) || !hasAcademicRole || !auth.permissionSet.has('timetable:request_change')) {
       throw new AppError(
         403,
         'FORBIDDEN',

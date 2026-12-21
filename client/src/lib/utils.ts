@@ -315,7 +315,6 @@ export function formatMaterialCategory(category: string): string {
 }
 
 const MATERIAL_STATUS_LABELS: Record<MaterialStatus, string> = {
-  DRAFT: 'Draft',
   PUBLISHED: 'Published',
   UNPUBLISHED: 'Unpublished',
   ARCHIVED: 'Archived',

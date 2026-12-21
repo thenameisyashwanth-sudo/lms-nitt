@@ -199,6 +199,54 @@ export async function authenticate(
       return;
     }
 
+    const appointmentId = req.get('X-Active-Assignment');
+    if (appointmentId !== undefined && req.baseUrl !== '/api/v1/auth') {
+      const selected = authContext.assignments.find(a => a.id === appointmentId);
+      if (!selected) {
+        sendError(res, 403, 'INVALID_APPOINTMENT', 'This appointment is no longer available.');
+        return;
+      }
+      const committee = selected.scopeType === ScopeType.PHD_COMMITTEE;
+      const doctoral = req.baseUrl === '/api/v1/phd';
+      if (committee && !doctoral && !['/api/v1/notifications', '/api/v1/profile', '/api/v1/audit-logs'].includes(req.baseUrl)) {
+        sendError(res, 403, 'FORBIDDEN', 'Switch to a teaching or department appointment to access this page.');
+        return;
+      }
+      authContext.activeAssignment = selected;
+      authContext.hasDeanAppointment = authContext.assignments.some(a => a.roleCode === RoleCode.DEAN_ACADEMICS);
+      const assignments = [selected];
+      // Keep independently verified supervision and in-department committee duties.
+      const teaching = selected.roleCode === RoleCode.FACULTY && !committee;
+      const head = selected.roleCode === RoleCode.HOD;
+      if (authContext.user.facultyProfile && ((doctoral && (teaching || head)) ||
+          (teaching && req.baseUrl === '/api/v1/dashboard'))) {
+        const memberships = await prisma.phdScholarCommittee.findMany({
+          where: {
+            facultyId: authContext.user.facultyProfile.id,
+            studentId: { in: activeCommitteeIds(authContext) },
+            ...(head
+              ? { student: { departmentId: selected.scopeId ?? undefined } }
+              : { committeeRole: { in: ['GUIDE', 'CO_GUIDE'] } }),
+          },
+          select: { studentId: true },
+        });
+        assignments.push(...authContext.assignments.filter(a =>
+          a.roleCode === RoleCode.FACULTY && a.scopeType === ScopeType.PHD_COMMITTEE &&
+          memberships.some(s => s.studentId === a.scopeId)));
+      }
+      authContext.assignments = assignments;
+      if (committee) authContext.delegations = [];
+      authContext.permissionSet = new Set([
+        ...selected.permissions,
+        ...authContext.delegations.map(d => d.permissionCode),
+      ]);
+      if (req.baseUrl !== '/api/v1/profile') {
+        if (selected.roleCode !== RoleCode.STUDENT) authContext.user.studentProfile = null;
+        if (selected.roleCode !== RoleCode.FACULTY && !(head && (doctoral || req.baseUrl === '/api/v1/projects'))) {
+          authContext.user.facultyProfile = null;
+        }
+      }
+    }
     req.auth = authContext;
     next();
   } catch (err) {

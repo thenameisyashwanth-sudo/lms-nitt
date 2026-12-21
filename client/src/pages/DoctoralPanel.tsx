@@ -1,3 +1,4 @@
+import { CommitteeStatus } from './CommitteeStatus';
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
@@ -22,14 +23,6 @@ type Details = PhdScholarItem['panel'] & {
   internalIds: string[];
   alliedIds: string[];
   reason?: string;
-};
-const labels = {
-  UNASSIGNED: 'Awaiting guide assignment',
-  ASSIGNED: 'Awaiting supervisor proposal',
-  SUBMITTED: 'Awaiting Dean selection',
-  RETURNED: 'Returned to the supervisor',
-  CONSTITUTED: 'Committee constituted',
-  EXISTING: 'Existing committee',
 };
 
 export function DoctoralPanel({ scholar, refresh }: { scholar: PhdScholarItem; refresh: () => void }) {
@@ -128,10 +121,9 @@ export function DoctoralPanel({ scholar, refresh }: { scholar: PhdScholarItem; r
       </SelectInput>
     </label>
   );
-  if (status === 'EXISTING') return null;
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-y border-border py-3">
-      <p className="text-sm font-medium text-text-secondary">{labels[status]}</p>
+      <CommitteeStatus scholar={scholar} />
       {action && (
         <Button
           size="sm"

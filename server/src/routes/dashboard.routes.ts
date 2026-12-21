@@ -49,7 +49,7 @@ async function getFacultyAssignedOfferingIds(auth: AuthContext): Promise<Set<str
       ids.add(a.scopeId);
     }
   }
-  if (auth.user.facultyProfile) {
+  if (auth.user.facultyProfile && auth.activeAssignment?.scopeType !== ScopeType.COURSE_OFFERING) {
     const dbAssignments = await prisma.facultyCourseAssignment.findMany({
       where: { facultyId: auth.user.facultyProfile.id },
       select: { courseOfferingId: true },
@@ -103,6 +103,8 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
     const instHod = hasInstituteHod(auth);
     const hodDepts = getHodDepartmentIds(auth);
     const facultyProf = auth.user.facultyProfile;
+    const courseOfferingId = auth.activeAssignment?.scopeType === ScopeType.COURSE_OFFERING
+      ? auth.activeAssignment.scopeId! : undefined;
     const studentProf = auth.user.studentProfile;
 
     const isAcademicActor =
@@ -189,6 +191,7 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
         ? prisma.facultyCourseAssignment.findMany({
             where: {
               facultyId: facultyProf.id,
+              courseOfferingId,
               courseOffering: activeSemesterFilter,
             },
             include: {
@@ -330,7 +333,7 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
     const personalScheduleOr: Prisma.TimetableEntryWhereInput[] = [];
     if (!isAdminOnly) {
       if (facultyProf && hasRole(auth, RoleCode.FACULTY)) {
-        personalScheduleOr.push({ facultyId: facultyProf.id });
+        personalScheduleOr.push({ facultyId: facultyProf.id, courseOfferingId });
       }
       if (studentProf && hasRole(auth, RoleCode.STUDENT) && enrolledOfferingIds.length > 0) {
         personalScheduleOr.push({ courseOfferingId: { in: enrolledOfferingIds } });

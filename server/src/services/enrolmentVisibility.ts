@@ -6,6 +6,7 @@ export function enrolmentVisibility(auth: AuthContext): Prisma.EnrolmentWhereInp
   if (auth.user.studentProfile) clauses.push({ studentId: auth.user.studentProfile.id });
   if (
     auth.user.facultyProfile &&
+    auth.activeAssignment?.scopeType !== 'COURSE_OFFERING' &&
     auth.assignments.some((a) => a.roleCode === 'FACULTY' && a.permissions.includes('enrolment:view'))
   ) {
     clauses.push({

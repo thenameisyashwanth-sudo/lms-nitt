@@ -36,7 +36,7 @@ const demoGroups = SHOW_DEV_ACCOUNTS ? [
   { label: 'Institute offices', members: officeAccounts },
   {
     label: 'Ph.D. scholars',
-    members: demoDepartments.flatMap(code => accounts(code, 'phd', code === 'CSE' ? 2 : 1, code)),
+    members: demoDepartments.flatMap(code => accounts(code, 'phd', ['CSE','ARCH','ECE','MECH'].includes(code) ? 2 : 1, code)),
   },
   ...demoDepartments.map(code => ({
     label: code,

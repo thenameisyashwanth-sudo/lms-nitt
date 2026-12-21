@@ -31,7 +31,8 @@ const createMaterialSchema = z.object({
     .nullable()
     .transform((v) => (v ? new Date(v) : null))
     .refine((d) => d === null || !Number.isNaN(d.getTime()), 'Invalid retentionUntil date'),
-  // Never silently publish a private draft requested by an old client.
+  // Reject obsolete private upload requests before publishing.
+  status: z.literal('PUBLISHED').optional(),
   publish: z.union([z.literal(true), z.literal('true')]).optional(),
 });
 
@@ -112,7 +113,7 @@ async function getFacultyAssignedOfferingIds(auth: AuthContext): Promise<Set<str
     }
   }
 
-  if (auth.user.facultyProfile) {
+  if (auth.user.facultyProfile && auth.activeAssignment?.scopeType !== ScopeType.COURSE_OFFERING) {
     const dbAssignments = await prisma.facultyCourseAssignment.findMany({
       where: { facultyId: auth.user.facultyProfile.id },
       select: { courseOfferingId: true },

@@ -6,6 +6,7 @@ import {
   refreshAccessToken,
   registerAuthListeners,
   setAccessToken,
+  setAppointment,
 } from '@/lib/api';
 import { AuthPayload, AuthUser, Delegation, RoleAssignment } from '@/types/lms';
 
@@ -65,19 +66,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setDelegations(payload.delegations);
     setPermissions(payload.permissions);
 
-    setActiveAssignmentIdState((prev) => {
-      if (prev && payload.assignments.some((a) => a.id === prev)) {
-        return prev;
-      }
-      const saved = sessionStorage.getItem('lms_nitt_active_role');
-      if (saved && payload.assignments.some((a) => a.id === saved)) {
-        return saved;
-      }
-      return payload.assignments[0]?.id ?? null;
-    });
+    const saved = sessionStorage.getItem('lms_nitt_active_role');
+    const selected = payload.assignments.find(a => a.id === saved) ??
+      payload.assignments.find(a => a.scopeType !== 'PHD_COMMITTEE') ?? payload.assignments[0];
+    setAppointment(selected?.id ?? null);
+    setActiveAssignmentIdState(selected?.id ?? null);
+    if (selected) sessionStorage.setItem('lms_nitt_active_role', selected.id);
   }, []);
 
   const setActiveAssignmentId = useCallback((id: string) => {
+    setAppointment(id);
     queryClient.clear();
     setActiveAssignmentIdState(id);
     sessionStorage.setItem('lms_nitt_active_role', id);
@@ -139,6 +137,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Ignore network errors on logout
     } finally {
       setAccessToken(null);
+      setAppointment(null);
       queryClient.clear();
       sessionStorage.removeItem('lms_nitt_active_role');
       setUser(null);
@@ -156,6 +155,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const activePermissions = useMemo(() => {
     if (!activeAssignment) return permissions;
+    if (activeAssignment.scopeType === 'PHD_COMMITTEE') {
+      return activeAssignment.permissions.filter(code =>
+        code.startsWith('phd:') || code.startsWith('profile:') || code === 'audit:view_own');
+    }
     const set = new Set<string>(activeAssignment.permissions ?? []);
     for (const d of delegations) {
       set.add(d.permissionCode);

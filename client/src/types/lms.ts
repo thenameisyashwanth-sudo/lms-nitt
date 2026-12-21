@@ -253,7 +253,7 @@ export interface LmsSetting {
   updatedBy: { id: string; fullName: string; email: string } | null;
 }
 
-export type MaterialStatus = 'DRAFT' | 'PUBLISHED' | 'UNPUBLISHED' | 'ARCHIVED';
+export type MaterialStatus = 'PUBLISHED' | 'UNPUBLISHED' | 'ARCHIVED';
 
 export interface MaterialCapabilities {
   canViewAllStatuses: boolean;

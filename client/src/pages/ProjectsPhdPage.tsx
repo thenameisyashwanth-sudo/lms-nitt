@@ -1,5 +1,6 @@
 import { DoctoralPanel } from './DoctoralPanel';
-import { useLocation } from 'react-router-dom';
+import { AcademicDirectory } from './AcademicDirectory';
+import { useSearchParams } from 'react-router-dom';
 import { ResearchRecord, ProgressReviews } from './ResearchRecord';
 import { doctoralLabel } from '@/lib/utils';
 import { useEffect, useState } from 'react';
@@ -60,6 +61,7 @@ export function ProjectsPhdPage() {
   const qc = useQueryClient();
 
   const activeRole = activeAssignment?.roleCode;
+  const committeeView = activeAssignment?.scopeType === 'PHD_COMMITTEE';
   const isAdminOnly = activeRole
     ? activeRole === 'ADMIN'
     : assignments.some((a) => a.roleCode === 'ADMIN') &&
@@ -72,11 +74,11 @@ export function ProjectsPhdPage() {
       !assignments.some((a) => ['FACULTY', 'HOD', 'DEAN_ACADEMICS'].includes(a.roleCode));
   const isPhdScholar = isStudentOnly && user?.programme?.level === 'PHD';
 
-  const location = useLocation();
-  const [tab, setTab] = useState<PageTab>(isPhdScholar ? 'phd' : 'projects');
-  useEffect(() => {
-    if (isPhdScholar || activeAssignment?.scopeType === 'PHD_COMMITTEE' || location.search.includes('tab=phd')) setTab('phd');
-  }, [isPhdScholar, activeAssignment?.scopeType, location.key]);
+  const [params, setParams] = useSearchParams();
+  const requestedTab = params.get('tab');
+  const tab: PageTab = committeeView || (isPhdScholar && requestedTab !== 'projects') ||
+    (!isStudentOnly && requestedTab === 'phd') ? 'phd' : 'projects';
+  const setTab = (value: PageTab) => setParams({ tab: value }, { replace: true });
 
   // Create Project Modal
   const [createProjOpen, setCreateProjOpen] = useState(false);
@@ -118,6 +120,7 @@ export function ProjectsPhdPage() {
   const [evalPublish, setEvalPublish] = useState(true);
   const [confirmPhdOpen, setConfirmPhdOpen] = useState(false);
 
+
   useEffect(() => {
     if (confirmPhdOpen || (!gradeDrawer && !phdDrawer)) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -132,14 +135,16 @@ export function ProjectsPhdPage() {
 
   const projectsQuery = useQuery({
     queryKey: ['projects-list', activeAssignment?.id],
-    enabled: !isAdminOnly,
+    enabled: !isAdminOnly && !committeeView,
     queryFn: async () => (await apiRequest<ProjectsListResponse>('/projects')).data,
   });
 
   const phdQuery = useQuery({
     queryKey: ['phd-scholars', activeAssignment?.id],
-    enabled: !isAdminOnly,
-    queryFn: async () => (await apiRequest<PhdScholarItem[]>('/phd/scholars')).data,
+    enabled: !isAdminOnly && !!activeAssignment,
+    queryFn: async () => (await apiRequest<PhdScholarItem[]>(
+      `/phd/scholars?assignmentId=${activeAssignment!.id}`
+    )).data,
   });
 
   const canManageProjects = Boolean(projectsQuery.data?.canCreateProject) &&
@@ -296,7 +301,7 @@ export function ProjectsPhdPage() {
       <div className="space-y-6">
         <div>
           <h1 className="workspace-title flex items-center gap-2">
-            Projects &amp; Ph.D.
+            {committeeView ? 'Doctoral Committee' : 'Projects & Ph.D.'}
           </h1>
         </div>
         <Card className="max-w-xl rounded-md">
@@ -317,7 +322,7 @@ export function ProjectsPhdPage() {
 
   const projects = projectsQuery.data?.projects ?? [];
   const scholars = phdQuery.data ?? [];
-  const showProjectsTab = !isStudentOnly || !isPhdScholar || projects.length > 0;
+  const showProjectsTab = !committeeView && (!isStudentOnly || !isPhdScholar || projects.length > 0);
   const showPhdTab = !isStudentOnly || isPhdScholar || scholars.length > 0;
 
   const openGradeDrawer = (project: ProjectItem, review: ProjectReviewItem) => {
@@ -352,7 +357,7 @@ export function ProjectsPhdPage() {
             Projects &amp; Ph.D.
           </h1>
           <p className="text-sm text-text-secondary mt-0.5">
-            {isPhdScholar ? 'Research profile, coursework, committee and academic reviews.' : 'Project reviews, doctoral coursework and academic milestones.'}
+            {committeeView ? activeAssignment.scopeLabel : isPhdScholar ? 'Research profile, coursework, committee and academic reviews.' : 'Project reviews, doctoral coursework and academic milestones.'}
           </p>
         </div>
 
@@ -420,7 +425,8 @@ export function ProjectsPhdPage() {
               No student projects assigned in your scope yet.
             </Card>
           ) : (
-            projects.map((proj) => (
+            <AcademicDirectory items={projects} role={activeRole}>
+            {proj => (
               <div
                 key={proj.id}
                 className="rounded-md bg-white dark:bg-canvas-surface border border-slate-200 dark:border-border p-5 space-y-5"
@@ -558,7 +564,8 @@ export function ProjectsPhdPage() {
                   </div>
                 )}
               </div>
-            ))
+            )}
+            </AcademicDirectory>
           )}
         </div>
       )}
@@ -577,10 +584,13 @@ export function ProjectsPhdPage() {
             </Card>
           ) : scholars.length === 0 ? (
             <Card className="p-10 text-center text-sm text-text-muted">
-              No Ph.D. scholar records found in your scope.
+              {activeRole === 'FACULTY' && activeAssignment?.scopeType !== 'PHD_COMMITTEE'
+                ? 'You are currently not assigned as a guide or co-guide to any Ph.D. scholars.'
+                : 'No Ph.D. scholars found for this appointment.'}
             </Card>
           ) : (
-            scholars.map((scholar) => {
+            <AcademicDirectory items={scholars} role={activeRole}>
+            {scholar => {
               const firstSem = scholar.evaluations.find(
                 (e) => e.evaluationType === 'FIRST_SEMESTER'
               );
@@ -698,7 +708,8 @@ export function ProjectsPhdPage() {
                   <ProgressReviews scholar={scholar} />
                 </div>
               );
-            })
+            }}
+            </AcademicDirectory>
           )}
         </div>
       )}

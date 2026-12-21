@@ -89,6 +89,48 @@ describe('LMS-NITT Phase 1 — Zero-Trust Scoped RBAC, Dual-Hatting & Audit Trai
     expect(await prisma.user.findUnique({where:{email:user.email}})).toBeNull();
   });
 
+  it('switches the same account between department oversight, course teaching and committee work', async () => {
+    const { assignments } = (await loadAuthContext(hodCse.userId))!;
+    const head = assignments.find(a => a.roleCode === 'HOD')!;
+    const teacher = assignments.find(a => a.scopeType === 'COURSE_OFFERING')!;
+    const committee = assignments.find(a => a.scopeType === 'PHD_COMMITTEE')!;
+    const get = (id: string, path: string) => request(app).get('/api/v1/' + path)
+      .set('Authorization', 'Bearer ' + hodCse.token).set('X-Active-Assignment', id);
+    const department = await get(head.id, 'assessments/courses-context').expect(200);
+    const other = department.body.data.offerings.find((o: { id: string }) => o.id !== teacher.scopeId);
+    expect(other).toBeDefined();
+    const teaching = await get(teacher.id, 'assessments/courses-context').expect(200);
+    expect(teaching.body.data.offerings).toMatchObject([{
+      id: teacher.scopeId, capabilities: { canEnterMarks: true, canApproveMarks: false },
+    }]);
+    await get(teacher.id, `assessments/courses/${other.id}/marks`).expect(403);
+    const materials = await get(teacher.id, 'materials/contexts').expect(200);
+    expect(materials.body.data.uploadableOfferingIds).toEqual([teacher.scopeId]);
+    expect((await get(head.id, 'materials/contexts')).body.data.uploadableOfferingIds).toEqual([]);
+    expect((await get(teacher.id, 'timetables/meta')).body.data.courseOfferings)
+      .toMatchObject([{ id: teacher.scopeId }]);
+    await get(head.id, 'timetables/drafts').expect(200);
+    await get(teacher.id, 'timetables/drafts').expect(403);
+    await request(app).post('/api/v1/timetables/drafts')
+      .set('Authorization', 'Bearer ' + hodCse.token).set('X-Active-Assignment', teacher.id)
+      .send({ departmentId: cseDeptId, semesterId: other.semester.id, title: 'Forbidden draft' })
+      .expect(403);
+    const personal = await get(teacher.id, 'audit-logs').expect(200);
+    for (const log of personal.body.data) {
+      expect(log).toMatchObject({ ipAddress: null, userAgent: null, entityId: null });
+    }
+    await get(teacher.id, 'reports/administrative').expect(403);
+    expect((await get(teacher.id, 'dashboard/summary')).body.data.timetableGovernance).toBeNull();
+    expect((await get(head.id, 'dashboard/summary')).body.data.timetableGovernance).toBeTruthy();
+    expect((await get(committee.id, 'phd/scholars')).body.data).toMatchObject([{ id: committee.scopeId }]);
+    await get(committee.id, 'materials/contexts').expect(403);
+    await get(committee.id, 'assessments/export').expect(403);
+    await get(committee.id, 'projects').expect(403);
+    await get(committee.id, 'profile').expect(200);
+    const foreign = (await loadAuthContext(dean.userId))!.assignments[0];
+    await get(foreign.id, 'dashboard/summary').expect(403);
+  });
+
   it('limits timetable choices to teaching, enrolment and oversight departments', async () => {
     async function options(token: string) {
       const res = await request(app).get('/api/v1/timetables/meta').set('Authorization', 'Bearer ' + token);

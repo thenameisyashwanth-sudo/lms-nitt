@@ -53,7 +53,6 @@ const CATEGORY_OPTIONS = [
 
 const STATUS_BADGE: Record<MaterialStatus, 'success' | 'warning' | 'default' | 'danger'> = {
   PUBLISHED: 'success',
-  DRAFT: 'warning',
   UNPUBLISHED: 'default',
   ARCHIVED: 'danger',
 };
@@ -474,7 +473,7 @@ export function LearningMaterialsPage() {
               {CATEGORY_OPTIONS.map(c => <option key={c.key} value={c.key}>{c.key ? c.label : 'All types'}</option>)}
             </SelectInput>
           </label>
-          {!isStudentOnly && <label className="grid gap-1.5">Status
+          {contextsQuery.data && !isStudentOnly && <label className="grid gap-1.5">Status
             <SelectInput value={status} onChange={e => { setStatus(e.target.value); setPage(1); }}>
               <option value="">All statuses</option>
               {Object.keys(STATUS_BADGE).map(key => <option key={key} value={key}>{formatMaterialStatus(key as LearningMaterial['status'])}</option>)}

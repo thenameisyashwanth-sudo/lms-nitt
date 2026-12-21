@@ -22,6 +22,8 @@ export interface ActiveDelegation {
 }
 
 export interface AuthContext {
+  activeAssignment?: ActiveRoleAssignment;
+  hasDeanAppointment?: boolean;
   user: {
     id: string;
     email: string;

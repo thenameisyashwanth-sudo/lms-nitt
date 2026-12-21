@@ -84,7 +84,7 @@ export function AssessmentsPage() {
   const requestedTab = searchParams.get('tab');
   const [tab, setTab] = useState<AssessmentsTab>(() => {
     if (requestedTab === 'corrections') return 'corrections';
-    if (requestedTab === 'policies') return 'policies';
+    if (requestedTab === 'policies' && isDean) return 'policies';
     if (requestedTab === 'results') return 'results';
     return 'marks';
   });
