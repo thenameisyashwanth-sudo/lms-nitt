@@ -22,11 +22,18 @@ export interface CalendarVersion { id: string; version: number; note: string; pu
 
 export interface Activity { id: string; userId: string; userName: string; role: string; module: string; action: string; message: string; departmentId: string | null; at: string }
 export interface Notification { id: string; userId: string; kind: string; title: string; body: string; href: string; createdAt: string; readAt: string | null }
+/** Decisions made in the LMS that other teams read. The id is the roll number. */
+export interface GuideAllotment { id: string; guideId: string; guideName: string; projectTitle: string | null; allottedBy: string; updatedAt: string }
+/** A department's classes of one day, moved to another date. */
+export interface Reschedule { id: string; departmentId: string; sourceDate: string; targetDate: string; reason: string; createdBy: string; createdAt: string }
+/** The HOD's latest decision on a class timetable. The id is the class id. */
+export interface TimetableDecision { id: string; revision: number; status: string; note: string | null; decidedBy: string; decidedOn: string; updatedAt: string }
 export interface Setting { id: string; value: unknown }
 
 export interface Tables {
   user: User; material: Material; materialVersion: MaterialVersion; attendanceDraft: AttendanceDraft; crRecord: CrRecord;
   calendarEvent: CalendarEvent; calendarVersion: CalendarVersion; activity: Activity; notification: Notification; setting: Setting;
+  guideAllotment: GuideAllotment; reschedule: Reschedule; timetableDecision: TimetableDecision;
 }
 export type TableName = keyof Tables;
 
@@ -45,4 +52,4 @@ export interface Table<T extends { id: string }> {
   remove(id: string): Promise<void>;
 }
 export type Store = { [K in TableName]: Table<Tables[K]> };
-export const TABLE_NAMES: TableName[] = ["user", "material", "materialVersion", "attendanceDraft", "crRecord", "calendarEvent", "calendarVersion", "activity", "notification", "setting"];
+export const TABLE_NAMES: TableName[] = ["user", "material", "materialVersion", "attendanceDraft", "crRecord", "calendarEvent", "calendarVersion", "activity", "notification", "setting", "guideAllotment", "reschedule", "timetableDecision"];

@@ -1,4 +1,4 @@
-import { mis } from "@/lib/integrations";
+import { campus } from "@/lib/integrations";
 import { can } from "@/lib/permissions";
 import { getViewer, hasRole, myOfferings } from "@/lib/session";
 import { visibleMaterials } from "@/lib/services/materials";
@@ -20,13 +20,13 @@ export async function GET(request: Request) {
   }
   const ownDepartment = hasRole(v, "FACULTY") || hasRole(v, "HOD") || hasRole(v, "STUDENT") ? v.departmentId : null;
   if (ownDepartment || hasRole(v, "DEAN")) {
-    const faculty = await mis.listFaculty(ownDepartment ?? undefined);
+    const faculty = await campus.listFaculty(ownDepartment ?? undefined);
     hits.push(...faculty.filter((f) => has(f.name, f.email)).slice(0, 6).map((f): SearchHit => ({ kind: "People", id: f.id, title: f.name, detail: `${f.designation}, ${f.departmentId}, ${f.cabin}`, href: `/people/${f.id}` })));
   }
   // Student names are only for staff who already see them: own classes for faculty, own department for the HOD.
   if (hasRole(v, "FACULTY") || hasRole(v, "HOD")) {
     const classes = new Set(offerings.filter((o) => o.current).map((o) => o.classId));
-    const students = (await mis.listStudents({ departmentId: v.departmentId ?? "none" })).filter((s) => hasRole(v, "HOD") || (s.classId && classes.has(s.classId)));
+    const students = (await campus.listStudents({ departmentId: v.departmentId ?? "none" })).filter((s) => hasRole(v, "HOD") || (s.classId && classes.has(s.classId)));
     hits.push(...students.filter((s) => has(s.name, s.rollNo)).slice(0, 6).map((s): SearchHit => ({ kind: "People", id: s.rollNo, title: s.name, detail: `${s.rollNo}, semester ${s.semester}`, href: `/people/${s.rollNo}` })));
   }
   if (can(v, "users", "read")) {

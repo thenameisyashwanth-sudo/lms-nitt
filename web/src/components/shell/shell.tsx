@@ -139,7 +139,7 @@ export function Shell({ brand, brandMark, groups, counts, unread, user, view, ch
         <ul className="grid" style={{ gridTemplateColumns: `repeat(${bottom.length}, 1fr)` }}>
           {bottom.map((item) => {
             const Icon = ICONS[item.icon];
-            return <li key={item.href}><Link href={item.href} aria-current={item.href === active ? "page" : undefined} className={cn("flex h-15 flex-col items-center justify-center gap-1 text-xs", item.href === active ? "font-semibold text-primary" : "text-muted-foreground")}><Icon aria-hidden className="size-5" />{item.primary}</Link></li>;
+            return <li key={item.label}><Link href={item.href} aria-current={item.href === active ? "page" : undefined} className={cn("flex h-15 flex-col items-center justify-center gap-1 text-xs", item.href === active ? "font-semibold text-primary" : "text-muted-foreground")}><Icon aria-hidden className="size-5" />{item.primary}</Link></li>;
           })}
         </ul>
       </nav>

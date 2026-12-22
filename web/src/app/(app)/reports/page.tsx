@@ -4,7 +4,7 @@ import { Downloads } from "@/components/lms/downloads";
 import { Filters, type FilterField } from "@/components/lms/filters";
 import { EmptyState, ErrorState, PageHeader, Panel } from "@/components/lms/page";
 import { buildReport, cleanParams, type ReportKind } from "@/lib/exports/reports";
-import { mis } from "@/lib/integrations";
+import { campus, misInLms } from "@/lib/integrations";
 import { can } from "@/lib/permissions";
 import { hasRole, myOfferings, requireViewer } from "@/lib/session";
 import { EVENT_TYPES } from "@/lib/store";
@@ -17,13 +17,13 @@ export default async function Reports({ searchParams }: PageProps<"/reports">) {
   const student = hasRole(v, "STUDENT"), faculty = hasRole(v, "FACULTY"), hod = hasRole(v, "HOD");
   const phd = student && v.programme === "PHD";
   const kinds: { value: ReportKind; label: string }[] = [
-    ...(can(v, "studentAttendance", "read") && !phd ? [{ value: "attendance" as const, label: "Attendance" }] : []), { value: "calendar", label: "Academic calendar" },
+    ...(can(v, "studentAttendance", "read") && !phd && (faculty || misInLms) ? [{ value: "attendance" as const, label: "Attendance" }] : []), { value: "calendar", label: "Academic calendar" },
     ...(phd ? [] : [{ value: "timetable" as const, label: "Timetable" }]), ...(can(v, "facultyAttendance", "read") ? [{ value: "faculty-attendance" as const, label: "Faculty attendance" }] : []),
   ];
   const kind = kinds.find((k) => k.value === q.report)?.value ?? kinds[0].value;
   const loaded = await attempt(async () => {
     const offerings = student || faculty ? (await myOfferings(v)).filter((o) => o.current) : [];
-    const classes = !student && !faculty && (hod || kind === "timetable") ? await mis.listClasses(hod ? v.departmentId ?? "none" : undefined) : [];
+    const classes = !student && !faculty && (hod || kind === "timetable") ? await campus.listClasses(hod ? v.departmentId ?? "none" : undefined) : [];
     // Dean, HOD and super user pick a class; students and faculty have their own timetable.
     const params = kind === "timetable" && classes.length ? { ...q, scope: "class", id: q.class } : q;
     const needsClass = kind === "timetable" && classes.length > 0 && !classes.some((c) => c.id === q.class);

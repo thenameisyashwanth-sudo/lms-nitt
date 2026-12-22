@@ -6,7 +6,7 @@ import { attempt } from "@/components/lms/integrated";
 import { EmptyState, Figures, PageHeader, Panel, StatusOf } from "@/components/lms/page";
 import { fmtDate } from "@/lib/dates";
 import { cleanParams } from "@/lib/exports/reports";
-import { mis } from "@/lib/integrations";
+import { campus } from "@/lib/integrations";
 import { filterCrRecords } from "@/lib/services/queries";
 import { hasRole, requireAccess } from "@/lib/session";
 import { CR_STATUSES } from "@/lib/store";
@@ -19,7 +19,7 @@ export default async function FacultyAttendance({ searchParams }: PageProps<"/fa
   const hod = hasRole(v, "HOD");
   // A Class Representative writes these records on /cr. This overview is for faculty and the HOD.
   if (!hod && !hasRole(v, "FACULTY")) forbidden();
-  const [rows, everything, faculty] = await Promise.all([filterCrRecords(v, q), filterCrRecords(v, {}), hod ? attempt(() => mis.listFaculty(v.departmentId ?? "none")) : null]);
+  const [rows, everything, faculty] = await Promise.all([filterCrRecords(v, q), filterCrRecords(v, {}), hod ? attempt(() => campus.listFaculty(v.departmentId ?? "none")) : null]);
   return (
     <>
       <PageHeader title="Faculty attendance" description={hod ? "What Class Representatives recorded for your department." : "What Class Representatives recorded for your classes. To correct one, speak to the CR."} actions={<Downloads kind="faculty-attendance" formats={["pdf", "xlsx"]} params={q} />} />

@@ -4,7 +4,7 @@ import { IntegratedPanel } from "@/components/lms/integrated";
 import { EmptyState, Meter, PageHeader, Status } from "@/components/lms/page";
 import { advice } from "@/lib/attendance/advice";
 import { fmtDate } from "@/lib/dates";
-import { mis } from "@/lib/integrations";
+import { mis, misInLms } from "@/lib/integrations";
 import { getSettings } from "@/lib/services/settings";
 import { hasRole, requireAccess } from "@/lib/session";
 
@@ -16,7 +16,7 @@ export default async function Attendance() {
   const { lowAttendance: low } = await getSettings();
   return (
     <>
-      <PageHeader title="Attendance" description="This is your official attendance." actions={<Downloads kind="attendance" formats={["pdf", "xlsx"]} />} />
+      <PageHeader title="Attendance" description={misInLms ? "This is your official attendance." : undefined} actions={misInLms && <Downloads kind="attendance" formats={["pdf", "xlsx"]} />} />
       <IntegratedPanel title="This semester" system="MIS" flush load={() => mis.getAttendance(v.misId ?? "")}>
         {(rows) => rows.length ? (
           <ul className="divide-y">

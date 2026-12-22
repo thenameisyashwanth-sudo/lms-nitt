@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { nowIso } from "@/lib/clock";
-import { mis } from "@/lib/integrations";
-import type { Offering } from "@/lib/integrations/mis/types";
+import { campus } from "@/lib/integrations";
+import type { Offering } from "@/lib/integrations/campus/types";
 import { fail, firstIssue, ok, type ActionResult } from "@/lib/result";
 import { logActivity, notify, userIdsFor } from "@/lib/services/activity";
 import { getSettings } from "@/lib/services/settings";
@@ -36,7 +36,7 @@ async function ownMaterial(v: Viewer, id: unknown): Promise<Material | null> {
   return m && m.ownerId === v.id && (await myOfferings(v)).some((o) => o.id === m.offeringId) ? m : null;
 }
 async function tellStudents(m: Pick<Material, "offeringId" | "courseCode" | "title" | "kind">): Promise<void> {
-  const roster = await mis.getRoster(m.offeringId);
+  const roster = await campus.getRoster(m.offeringId);
   await notify(await userIdsFor(roster.map((r) => r.rollNo)), "Material", `New ${m.kind.toLowerCase()} in ${m.courseCode}`, m.title, `/materials?course=${encodeURIComponent(m.courseCode)}`);
 }
 

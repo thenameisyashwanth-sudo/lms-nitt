@@ -37,7 +37,7 @@ export function NavList({ groups, collapsed = false, counts = {}, onNavigate }: 
                   {!!count && <span className={cn("rounded-full bg-brass-line px-1.5 text-xs font-semibold text-[#17202f] tabular-nums", collapsed && "sr-only")}>{count}<span className="sr-only"> pending</span></span>}
                 </Link>
               );
-              return <li key={item.href}>{collapsed ? <Tooltip><TooltipTrigger asChild>{link}</TooltipTrigger><TooltipContent side="right">{item.label}</TooltipContent></Tooltip> : link}</li>;
+              return <li key={item.label}>{collapsed ? <Tooltip><TooltipTrigger asChild>{link}</TooltipTrigger><TooltipContent side="right">{item.label}</TooltipContent></Tooltip> : link}</li>;
             })}
           </ul>
         </div>

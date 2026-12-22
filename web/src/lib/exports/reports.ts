@@ -2,7 +2,7 @@ import "server-only";
 import { forbidden, notFound } from "next/navigation";
 import { nowIst } from "@/lib/clock";
 import { DAY_NAMES, fmtDate, fmtDateTime, fmtRange, isIsoDate } from "@/lib/dates";
-import { mis, timetable } from "@/lib/integrations";
+import { campus, mis, timetable } from "@/lib/integrations";
 import type { Timetable, TimetableTarget } from "@/lib/integrations/timetable/types";
 import { can } from "@/lib/permissions";
 import { filterActivity, filterCrRecords, filterDrafts } from "@/lib/services/queries";
@@ -26,7 +26,7 @@ export async function canSeeTimetable(v: Viewer, t: TimetableTarget): Promise<bo
   if (mine && mine.scope === t.scope && mine.id === t.id) return true;
   if (hasRole(v, "DEAN") || hasRole(v, "SUPER_USER")) return true;
   if (!hasRole(v, "HOD") || !v.departmentId) return false;
-  const list = t.scope === "class" ? await mis.listClasses(v.departmentId) : await mis.listFaculty(v.departmentId);
+  const list = t.scope === "class" ? await campus.listClasses(v.departmentId) : await campus.listFaculty(v.departmentId);
   return list.some((x) => x.id === t.id);
 }
 
@@ -67,7 +67,7 @@ export async function buildReport(v: Viewer, kind: ReportKind, p: Params): Promi
         const rows = await filterDrafts(v, p);
         return { title: "Attendance drafts", subtitle: "Draft. Official attendance is recorded in MIS.", file: "attendance-drafts", sections: [{ columns: ["Date", "Time", "Course", "Class", "Present", "Absent", "Total", "Status"], widths: [1.1, 1.2, 0.9, 2.6, 0.7, 0.7, 0.6, 1.2], rows: rows.map((d) => [fmtDate(d.date), `${d.startTime} to ${d.endTime}`, d.courseCode, d.classLabel, d.total - d.absentees.length, d.absentees.length, d.total, d.status]) }] };
       }
-      const classes = await mis.listClasses(v.departmentId ?? "none");
+      const classes = await campus.listClasses(v.departmentId ?? "none");
       const cls = p.class ? classes.find((c) => c.id === p.class) : classes[0];
       if (!cls) notFound();
       const rows = await mis.getClassAttendance(cls.id, lowAttendance);
@@ -77,7 +77,7 @@ export async function buildReport(v: Viewer, kind: ReportKind, p: Params): Promi
     case "course-plan": {
       allow(can(v, "courses", "read"));
       if (!(await myOfferings(v)).some((o) => o.id === p.id)) notFound();
-      const o = await mis.getOffering(p.id!);
+      const o = await campus.getOffering(p.id!);
       if (!o) notFound();
       const base = { subtitle: `${o.code} ${o.name}, ${o.credits} credits, ${o.classLabel}`, file: `${kind}-${o.code}`.toLowerCase() };
       return kind === "syllabus"
@@ -88,7 +88,7 @@ export async function buildReport(v: Viewer, kind: ReportKind, p: Params): Promi
       allow(can(v, "studentAttendance", "write"));
       const d = p.id ? await store.attendanceDraft.get(p.id) : null;
       if (!d || d.facultyId !== v.misId) notFound();
-      const roster = await mis.getRoster(d.offeringId);
+      const roster = await campus.getRoster(d.offeringId);
       const absent = new Set(d.absentees);
       // TODO(confirm): MIS bulk upload format. Default is roll_no,status.
       return { title: "Draft attendance", subtitle: `${d.courseCode} ${d.courseName}, ${d.classLabel}, ${fmtDate(d.date)}, ${d.startTime} to ${d.endTime}. Draft: official attendance is recorded in MIS.`, file: `attendance-${d.courseCode}-${d.date}-${d.startTime.replace(":", "")}`.toLowerCase(), sections: [{ columns: p.format === "csv" ? ["roll_no", "status"] : ["Roll number", "Register number", "Name", "Status"], rows: roster.map((s) => { const status = absent.has(s.rollNo) ? "Absent" : "Present"; return p.format === "csv" ? [s.rollNo, status] : [s.rollNo, s.registerNo, s.name, status]; }) }] };

@@ -4,10 +4,10 @@ export type IconName = "home" | "user" | "calendar" | "clock" | "book" | "marks"
 export interface NavItem { href: string; label: string; icon: IconName; external?: boolean; /** Shown in the phone's bottom bar */ primary?: string }
 export interface NavGroup { label: string; items: NavItem[] }
 
-export interface NavInput { roles: Role[]; view: RoleView; active: Role[]; programme: Programme | null; misUrl: string }
+export interface NavInput { roles: Role[]; view: RoleView; active: Role[]; programme: Programme | null; misUrl: string; /** False when marks and attendance open the MIS website */ misInLms: boolean }
 
 /** Sidebar for the hat the person is wearing. An item appears only if can() allows it. */
-export function navFor({ roles, view, active, programme, misUrl }: NavInput): NavGroup[] {
+export function navFor({ roles, view, active, programme, misUrl, misInLms }: NavInput): NavGroup[] {
   const allow = (module: Module, item: NavItem, write = false): NavItem[] => (can({ roles, view }, module, write ? "write" : "read") ? [item] : []);
   const has = (r: Role) => active.includes(r);
   const home: NavItem = { href: "/", label: "Dashboard", icon: "home", primary: "Home" };
@@ -22,9 +22,13 @@ export function navFor({ roles, view, active, programme, misUrl }: NavInput): Na
     groups.push(
       { label: "Overview", items: [home, ...(phd ? [{ href: "/phd", label: "PhD workspace", icon: "phd" as const, primary: "PhD" }] : timetable("Timetable")), { ...calendar[0], primary: phd ? "Calendar" : undefined }] },
       { label: "Academics", items: [
-        ...allow("courses", { href: "/courses", label: phd ? "Coursework" : "Courses", icon: "book" }),
+        ...allow("courses", { href: "/courses", label: phd ? "Coursework" : "Courses", icon: "book", primary: phd || misInLms ? undefined : "Courses" }),
         ...allow("courseMaterial", { href: "/materials", label: "Learning materials", icon: "folder", primary: "Materials" }),
-        ...(phd ? [] : [...allow("marks", { href: "/marks", label: "Assessments and marks", icon: "marks" }), ...allow("studentAttendance", { href: "/attendance", label: "Attendance", icon: "check", primary: "Attendance" }), { href: "/projects", label: "Projects", icon: "project" as const }]),
+        ...(phd ? [] : [
+          ...(misInLms
+            ? [...allow("marks", { href: "/marks", label: "Assessments and marks", icon: "marks" }), ...allow("studentAttendance", { href: "/attendance", label: "Attendance", icon: "check", primary: "Attendance" })]
+            : allow("marks", { href: misUrl, label: "Marks and attendance in MIS", icon: "external", external: true })),
+          { href: "/projects", label: "Projects", icon: "project" as const }]),
       ] },
       { label: "Personal", items: [{ href: "/profile", label: "My profile", icon: "user" }, { href: "/advisor", label: phd ? "Guide and committee" : "Faculty advisor", icon: "advisor" }, ...(phd ? [] : [reports]), activity] },
     );

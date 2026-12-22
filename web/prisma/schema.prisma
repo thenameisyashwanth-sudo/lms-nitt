@@ -1,4 +1,5 @@
-// Our own modules only. MIS, Timetable and PhD data is never copied here.
+// The LMS tables. They live in their own PostgreSQL schema, "lms", inside the common database.
+// Prisma manages that schema only and never touches another team's tables.
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -6,6 +7,7 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+  schemas  = ["lms"]
 }
 
 model User {
@@ -13,99 +15,109 @@ model User {
   email        String   @unique
   name         String
   roles        String[]
-  departmentId String?
-  /// Roll number for students, faculty id for staff
-  misId        String?  @unique
+  departmentId String?  @map("department_id")
+  /// Roll number for students, faculty id for staff. The link to the campus views.
+  misId        String?  @unique @map("person_id")
   programme    String?
   /// Class this student represents, when they hold the CR role
-  crClassId    String?
+  crClassId    String?  @map("cr_class_id")
   active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
+  createdAt    DateTime @default(now()) @map("created_at")
 
   @@index([departmentId])
+  @@map("users")
+  @@schema("lms")
 }
 
 model Material {
-  id           String   @id
-  offeringId   String
-  courseCode   String
-  courseName   String
-  classId      String
-  semesterId   String
-  title        String
-  description  String
-  kind         String
-  unit         Int?
-  status       String
-  ownerId      String
-  ownerName    String
-  createdAt    DateTime
-  updatedAt    DateTime
+  id          String   @id
+  offeringId  String   @map("offering_id")
+  courseCode  String   @map("course_code")
+  courseName  String   @map("course_name")
+  classId     String   @map("class_id")
+  semesterId  String   @map("semester_id")
+  title       String
+  description String
+  kind        String
+  unit        Int?
+  status      String
+  ownerId     String   @map("owner_id")
+  ownerName   String   @map("owner_name")
+  createdAt   DateTime @map("created_at")
+  updatedAt   DateTime @map("updated_at")
 
   @@index([offeringId, status])
   @@index([ownerId])
+  @@map("materials")
+  @@schema("lms")
 }
 
 model MaterialVersion {
   id         String   @id
-  materialId String
+  materialId String   @map("material_id")
   version    Int
-  fileName   String
-  mimeType   String
+  fileName   String   @map("file_name")
+  mimeType   String   @map("mime_type")
   size       Int
-  storageKey String
-  uploadedAt DateTime
+  storageKey String   @map("storage_key")
+  uploadedAt DateTime @map("uploaded_at")
 
   @@unique([materialId, version])
+  @@map("material_versions")
+  @@schema("lms")
 }
 
 /// A convenience draft. The official record is in MIS.
 model AttendanceDraft {
-  id          String    @id
-  offeringId  String
-  courseCode  String
-  courseName  String
-  classLabel  String
+  id         String    @id
+  offeringId String    @map("offering_id")
+  courseCode String    @map("course_code")
+  courseName String    @map("course_name")
+  classLabel String    @map("class_label")
   /// YYYY-MM-DD, IST
-  date        String
-  slot        Int
-  startTime   String
-  endTime     String
-  facultyId   String
-  absentees   String[]
-  total       Int
-  status      String
-  createdAt   DateTime
-  updatedAt   DateTime
-  enteredAt   DateTime?
+  date       String
+  slot       Int
+  startTime  String    @map("start_time")
+  endTime    String    @map("end_time")
+  facultyId  String    @map("faculty_id")
+  absentees  String[]
+  total      Int
+  status     String
+  createdAt  DateTime  @map("created_at")
+  updatedAt  DateTime  @map("updated_at")
+  enteredAt  DateTime? @map("entered_at")
 
   @@unique([offeringId, date, slot])
   @@index([facultyId, status])
+  @@map("attendance_drafts")
+  @@schema("lms")
 }
 
 model CrRecord {
   id             String   @id
-  classId        String
-  classLabel     String
-  departmentId   String
-  offeringId     String
-  courseCode     String
-  courseName     String
+  classId        String   @map("class_id")
+  classLabel     String   @map("class_label")
+  departmentId   String   @map("department_id")
+  offeringId     String   @map("offering_id")
+  courseCode     String   @map("course_code")
+  courseName     String   @map("course_name")
   date           String
   slot           Int
-  startTime      String
-  endTime        String
-  facultyId      String
-  facultyName    String
+  startTime      String   @map("start_time")
+  endTime        String   @map("end_time")
+  facultyId      String   @map("faculty_id")
+  facultyName    String   @map("faculty_name")
   status         String
-  substituteName String?
+  substituteName String?  @map("substitute_name")
   remark         String?
-  markedByName   String
-  updatedAt      DateTime
+  markedByName   String   @map("marked_by_name")
+  updatedAt      DateTime @map("updated_at")
 
   @@unique([classId, date, slot])
   @@index([facultyId, date])
   @@index([departmentId, date])
+  @@map("cr_records")
+  @@schema("lms")
 }
 
 /// The Dean's working copy. Everyone else reads the newest CalendarVersion.
@@ -113,53 +125,109 @@ model CalendarEvent {
   id          String   @id
   title       String
   type        String
-  startDate   String
-  endDate     String
+  startDate   String   @map("start_date")
+  endDate     String   @map("end_date")
   description String
-  updatedAt   DateTime
+  updatedAt   DateTime @map("updated_at")
 
   @@index([startDate])
+  @@map("calendar_events")
+  @@schema("lms")
 }
 
 model CalendarVersion {
   id              String   @id
   version         Int      @unique
   note            String
-  publishedByName String
-  publishedAt     DateTime
+  publishedByName String   @map("published_by_name")
+  publishedAt     DateTime @map("published_at")
   snapshot        Json
+
+  @@map("calendar_versions")
+  @@schema("lms")
 }
 
 model Activity {
   id           String   @id
-  userId       String
-  userName     String
+  userId       String   @map("user_id")
+  userName     String   @map("user_name")
   role         String
   module       String
   action       String
   message      String
-  departmentId String?
+  departmentId String?  @map("department_id")
   at           DateTime
 
   @@index([at])
   @@index([userId, at])
   @@index([departmentId, at])
+  @@map("activities")
+  @@schema("lms")
 }
 
 model Notification {
   id        String    @id
-  userId    String
+  userId    String    @map("user_id")
   kind      String
   title     String
   body      String
   href      String
-  createdAt DateTime
-  readAt    DateTime?
+  createdAt DateTime  @map("created_at")
+  readAt    DateTime? @map("read_at")
 
   @@index([userId, createdAt])
+  @@map("notifications")
+  @@schema("lms")
 }
 
 model Setting {
   id    String @id
   value Json
+
+  @@map("settings")
+  @@schema("lms")
+}
+
+/// The guide of a student. The id is the roll number. The PhD team reads this.
+model GuideAllotment {
+  id           String   @id @map("roll_no")
+  guideId      String   @map("guide_id")
+  guideName    String   @map("guide_name")
+  projectTitle String?  @map("project_title")
+  allottedBy   String   @map("allotted_by")
+  updatedAt    DateTime @map("updated_at")
+
+  @@index([guideId])
+  @@map("guide_allotments")
+  @@schema("lms")
+}
+
+/// One department's classes of a day, moved to another date. The Timetable team reads this.
+model Reschedule {
+  id           String   @id
+  departmentId String   @map("department_id")
+  sourceDate   String   @map("source_date")
+  targetDate   String   @map("target_date")
+  reason       String
+  createdBy    String   @map("created_by")
+  createdAt    DateTime @map("created_at")
+
+  @@unique([departmentId, sourceDate])
+  @@unique([departmentId, targetDate])
+  @@map("reschedules")
+  @@schema("lms")
+}
+
+/// The HOD's latest decision on a class timetable. The id is the class id. The Timetable team reads this.
+model TimetableDecision {
+  id        String   @id @map("class_id")
+  revision  Int
+  status    String
+  note      String?
+  decidedBy String   @map("decided_by")
+  decidedOn String   @map("decided_on")
+  updatedAt DateTime @map("updated_at")
+
+  @@map("timetable_decisions")
+  @@schema("lms")
 }

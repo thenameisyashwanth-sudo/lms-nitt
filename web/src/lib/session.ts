@@ -3,8 +3,8 @@ import { cookies } from "next/headers";
 import { forbidden, redirect } from "next/navigation";
 import { cache } from "react";
 import { auth } from "@/auth";
-import { mis } from "@/lib/integrations";
-import type { Offering } from "@/lib/integrations/mis/types";
+import { campus } from "@/lib/integrations";
+import type { Offering } from "@/lib/integrations/campus/types";
 import type { TimetableTarget } from "@/lib/integrations/timetable/types";
 import { activeRoles, can, type Action, type Module, type Programme, type Role, type RoleView } from "@/lib/permissions";
 import { store, type User } from "@/lib/store";
@@ -45,8 +45,8 @@ export const hasRole = (v: Viewer, role: Role): boolean => v.active_roles.includ
 export const ROLE_LABEL: Record<Role, string> = { STUDENT: "Student", FACULTY: "Faculty", HOD: "HOD", DEAN: "Dean", SUPER_USER: "Super user", CR: "CR" };
 export const roleLabel = (v: Viewer): string => (hasRole(v, "CR") ? "Student and CR" : v.active_roles.map((r) => ROLE_LABEL[r]).join(" and "));
 
-/** The student's record, read from MIS once per request. */
-export const getStudentRecord = cache((rollNo: string) => mis.getStudent(rollNo));
+/** The student's record, read once per request. */
+export const getStudentRecord = cache((rollNo: string) => campus.getStudent(rollNo));
 
 /** Whose timetable is "mine": the class for a student, the person for teaching staff. */
 export async function myTimetable(v: Viewer): Promise<TimetableTarget | null> {
@@ -59,8 +59,8 @@ export async function myTimetable(v: Viewer): Promise<TimetableTarget | null> {
 
 /** Courses inside the viewer's scope: own class, own teaching, or own department. */
 export const myOfferings = cache(async (v: Viewer): Promise<Offering[]> => {
-  if (hasRole(v, "STUDENT") && v.misId) return mis.listOfferings({ rollNo: v.misId });
-  if (hasRole(v, "FACULTY") && v.misId) return mis.listOfferings({ facultyId: v.misId });
-  if (hasRole(v, "HOD") && v.departmentId) return mis.listOfferings({ departmentId: v.departmentId });
+  if (hasRole(v, "STUDENT") && v.misId) return campus.listOfferings({ rollNo: v.misId });
+  if (hasRole(v, "FACULTY") && v.misId) return campus.listOfferings({ facultyId: v.misId });
+  if (hasRole(v, "HOD") && v.departmentId) return campus.listOfferings({ departmentId: v.departmentId });
   return [];
 });

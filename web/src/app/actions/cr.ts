@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { nowIso, nowIst } from "@/lib/clock";
 import { fmtDate } from "@/lib/dates";
-import { mis, timetable } from "@/lib/integrations";
+import { campus, timetable } from "@/lib/integrations";
 import { fail, firstIssue, ok, type ActionResult } from "@/lib/result";
 import { logActivity } from "@/lib/services/activity";
 import { requireAccess } from "@/lib/session";
@@ -23,7 +23,7 @@ export async function markFacultyAttendance(raw: z.infer<typeof input>): Promise
     const session = (await timetable.getSessions({ scope: "class", id: v.crClassId }, date)).find((s) => s.slot === p.data.slot && s.offeringId === p.data.offeringId);
     if (!session) return fail("This class is not on today’s timetable");
     if (session.start > time) return fail(`You can mark this class after it starts at ${session.start}`);
-    const cls = (await mis.listClasses()).find((c) => c.id === v.crClassId);
+    const cls = (await campus.listClasses()).find((c) => c.id === v.crClassId);
     const id = `${v.crClassId}_${date}_${session.slot}`;
     const before = await store.crRecord.get(id);
     await store.crRecord.put({

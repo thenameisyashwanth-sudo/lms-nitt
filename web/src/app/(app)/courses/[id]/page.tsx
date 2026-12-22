@@ -6,7 +6,7 @@ import { Details, EmptyState, ErrorState, PageHeader, Panel, Status, StatusOf, T
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { today } from "@/lib/clock";
 import { addDays, fmtDate } from "@/lib/dates";
-import { mis } from "@/lib/integrations";
+import { campus } from "@/lib/integrations";
 import { can } from "@/lib/permissions";
 import { hasRole, myOfferings, requireAccess } from "@/lib/session";
 
@@ -18,16 +18,16 @@ export default async function Course({ params }: PageProps<"/courses/[id]">) {
   const staff = !hasRole(v, "STUDENT");
   const loaded = await attempt(async () => {
     if (!(await myOfferings(v)).some((o) => o.id === id)) return null;
-    return { course: await mis.getOffering(id), roster: staff ? await mis.getRoster(id) : [] };
+    return { course: await campus.getOffering(id), roster: staff ? await campus.getRoster(id) : [] };
   });
   const crumbs = [{ label: "Courses", href: "/courses" }];
-  if (loaded.error) return <><PageHeader title="Course" crumbs={crumbs} /><Panel><ErrorState system="MIS" /></Panel></>;
+  if (loaded.error) return <><PageHeader title="Course" crumbs={crumbs} /><Panel><ErrorState system="Common database" /></Panel></>;
   const c = loaded.data?.course;
   if (!c) notFound();
   const day = today();
   return (
     <>
-      <PageHeader title={`${c.code} ${c.name}`} crumbs={crumbs} source="MIS" description={`${c.classLabel}. ${c.semesterLabel}.`} actions={can(v, "courseMaterial", "read") && <TextLink href={`/materials?course=${c.code}`}>Learning materials</TextLink>} />
+      <PageHeader title={`${c.code} ${c.name}`} crumbs={crumbs} source="Common database" description={`${c.classLabel}. ${c.semesterLabel}.`} actions={can(v, "courseMaterial", "read") && <TextLink href={`/materials?course=${c.code}`}>Learning materials</TextLink>} />
       <Panel className="mb-5"><Details columns={3} items={[["Faculty", c.facultyName], ["Credits", c.credits], ["Type", c.type]]} /></Panel>
       <Tabs defaultValue="syllabus">
         <TabsList className="mb-3 h-auto max-w-full flex-wrap justify-start"><TabsTrigger value="syllabus">Syllabus</TabsTrigger><TabsTrigger value="plan">Course plan</TabsTrigger><TabsTrigger value="log">Course log</TabsTrigger>{staff && <TabsTrigger value="students">Students</TabsTrigger>}</TabsList>
@@ -45,7 +45,7 @@ export default async function Course({ params }: PageProps<"/courses/[id]">) {
         </TabsContent>
         <TabsContent value="log">
           <Panel title="Day-by-day course log" flush>
-            <DataTable caption="Course log" search="Search the log" columns={[{ key: "date", header: "Date" }, { key: "hour", header: "Hour", wide: true }, { key: "topic", header: "Topic covered" }, { key: "status", header: "Class" }]} rows={c.courseLog.map((l, i) => ({ id: String(i), values: { date: l.date, status: l.status }, cells: { date: <span className="whitespace-nowrap">{fmtDate(l.date)}</span>, hour: l.hour, topic: l.topic, status: <StatusOf value={l.status} /> } }))} empty={<EmptyState title="No entries yet" body="The log fills up as classes are recorded in MIS." />} />
+            <DataTable caption="Course log" search="Search the log" columns={[{ key: "date", header: "Date" }, { key: "hour", header: "Hour", wide: true }, { key: "topic", header: "Topic covered" }, { key: "status", header: "Class" }]} rows={c.courseLog.map((l, i) => ({ id: String(i), values: { date: l.date, status: l.status }, cells: { date: <span className="whitespace-nowrap">{fmtDate(l.date)}</span>, hour: l.hour, topic: l.topic, status: <StatusOf value={l.status} /> } }))} empty={<EmptyState title="No entries yet" body="The log fills up as attendance is taken in the LMS." />} />
           </Panel>
         </TabsContent>
         {staff && <TabsContent value="students"><Panel title={`Students (${loaded.data!.roster.length})`} flush><DataTable caption="Students" search="Search by name or number" pageSize={60} columns={[{ key: "roll", header: "Roll number" }, { key: "reg", header: "Register number", wide: true }, { key: "name", header: "Name" }]} rows={loaded.data!.roster.map((s) => ({ id: s.rollNo, cells: { roll: s.rollNo, reg: s.registerNo, name: s.name } }))} empty={<EmptyState title="No students on this course" />} /></Panel></TabsContent>}

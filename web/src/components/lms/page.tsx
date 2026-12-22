@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RetryButton } from "./retry-button";
 
-export type Source = "MIS" | "Timetable" | "PhD system";
+export type Source = "Common database" | "MIS" | "Timetable" | "PhD system";
 
 export function SourceLabel({ system }: { system: Source }) {
   return <span className="rounded-sm bg-secondary px-1.5 py-0.5 text-xs whitespace-nowrap text-secondary-foreground">Source: {system}</span>;

@@ -1,6 +1,7 @@
 import { Brand, BrandMark } from "@/components/brand";
 import { attempt } from "@/components/lms/integrated";
 import { Shell } from "@/components/shell/shell";
+import { misInLms, portals } from "@/lib/integrations";
 import { navFor } from "@/lib/nav";
 import { can } from "@/lib/permissions";
 import { getStudentRecord, hasRole, requireViewer, roleLabel } from "@/lib/session";
@@ -14,7 +15,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     can(v, "studentAttendance", "write") && v.misId ? store.attendanceDraft.find({ facultyId: v.misId, status: "Not yet in MIS" }) : [],
     isStudent ? attempt(() => getStudentRecord(v.misId!)) : null,
   ]);
-  const groups = navFor({ roles: v.roles, view: v.view, active: v.active_roles, programme: record?.data?.programme ?? v.programme, misUrl: process.env.MIS_PORTAL_URL ?? "https://misnew.nitt.edu/" });
+  const groups = navFor({ roles: v.roles, view: v.view, active: v.active_roles, programme: record?.data?.programme ?? v.programme, misUrl: portals.mis, misInLms });
   return (
     <Shell brand={<Brand />} brandMark={<span className="mx-auto text-white"><BrandMark /></span>} groups={groups} counts={{ "/pending-mis": pending.length }} unread={unread.length} user={{ name: v.name, email: v.email, role: roleLabel(v) }} view={v.canSwitch ? v.view : null}>
       {children}

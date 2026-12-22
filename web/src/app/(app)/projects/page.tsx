@@ -1,8 +1,9 @@
 import { forbidden } from "next/navigation";
-import { attempt } from "@/components/lms/integrated";
-import { Details, EmptyState, ErrorState, PageHeader, Panel, Status, StatusOf } from "@/components/lms/page";
+import { IntegratedPanel, attempt } from "@/components/lms/integrated";
+import { Details, EmptyState, PageHeader, Panel, Status, StatusOf } from "@/components/lms/page";
+import { MisPortal } from "@/components/lms/mis-portal";
 import { fmtDate } from "@/lib/dates";
-import { mis } from "@/lib/integrations";
+import { campus, mis } from "@/lib/integrations";
 import type { Project } from "@/lib/integrations/mis/types";
 import { getStudentRecord, hasRole, requireAccess } from "@/lib/session";
 
@@ -42,8 +43,20 @@ function MtechExtras({ p }: { p: Project }) {
 export default async function Projects() {
   const v = await requireAccess("guideAllotment");
   if (!hasRole(v, "STUDENT") || v.programme === "PHD") forbidden();
-  const loaded = await attempt(async () => ({ record: await getStudentRecord(v.misId ?? ""), p: await mis.getProject(v.misId ?? "") }));
-  if (loaded.error) return <><PageHeader title="Projects" source="MIS" /><Panel><ErrorState system="MIS" /></Panel></>;
+  const loaded = await attempt(async () => ({ p: await mis.getProject(v.misId ?? ""), record: await getStudentRecord(v.misId ?? "") }));
+  if (loaded.error) {
+    return (
+      <>
+        <PageHeader title="Projects" />
+        <div className="space-y-5">
+          <IntegratedPanel title="Your guide" system="Common database" load={async () => { const s = await getStudentRecord(v.misId ?? ""); return s && (await campus.listAllotments({ departmentId: s.departmentId, programme: s.programme })).find((a) => a.rollNo === s.rollNo); }}>
+            {(a) => a ? <Details columns={3} items={[["Project", a.projectTitle ?? "Title not set yet"], ["Guide", a.guideName ?? "Not allotted yet"], ["Allotted on", a.updatedOn ? fmtDate(a.updatedOn) : null]]} /> : <EmptyState title="No project yet" body="Your guide appears here when your project phase starts." />}
+          </IntegratedPanel>
+          <Panel title="Reviews and submissions"><MisPortal what="Review marks and submissions are" /></Panel>
+        </div>
+      </>
+    );
+  }
   const { p, record } = loaded.data;
   if (!p) return <><PageHeader title="Projects" /><Panel source="MIS"><EmptyState title="No project assigned yet" body={record?.programme === "MTECH" ? "MTech projects start in semester 3, after a guide is allotted." : "Projects start in the pre-final or final year. Your title, guide and review dates appear here."} /></Panel></>;
   const mtech = p.kind === "MTech project";

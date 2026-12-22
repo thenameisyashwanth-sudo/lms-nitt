@@ -3,7 +3,7 @@ import { Filters } from "@/components/lms/filters";
 import { attempt } from "@/components/lms/integrated";
 import { EmptyState, ErrorState, PageHeader, Panel } from "@/components/lms/page";
 import { cleanParams } from "@/lib/exports/reports";
-import type { Offering } from "@/lib/integrations/mis/types";
+import type { Offering } from "@/lib/integrations/campus/types";
 import { hasRole, myOfferings, requireAccess } from "@/lib/session";
 
 export const metadata = { title: "Courses" };
@@ -29,15 +29,15 @@ export default async function Courses({ searchParams }: PageProps<"/courses">) {
   const student = hasRole(v, "STUDENT");
   const title = student ? (v.programme === "PHD" ? "Coursework" : "Courses") : hasRole(v, "HOD") ? "Department courses" : "My courses";
   const loaded = await attempt(() => myOfferings(v));
-  if (loaded.error) return <><PageHeader title={title} source="MIS" /><Panel><ErrorState system="MIS" /></Panel></>;
+  if (loaded.error) return <><PageHeader title={title} source="Common database" /><Panel><ErrorState system="Common database" /></Panel></>;
   const all = loaded.data;
   const year = (o: Offering) => o.semesterId.split("-").slice(0, 2).join("-");
   const past = all.filter((o) => !o.current && (!q.year || year(o) === q.year) && (!q.semester || o.semesterId === q.semester));
   const old = all.filter((o) => !o.current);
   return (
     <>
-      <PageHeader title={title} source="MIS" />
-      <Panel title="This semester" flush>{all.some((o) => o.current) ? <CourseTable student={student} list={all.filter((o) => o.current)} /> : <EmptyState title="No courses this semester" body={v.programme === "PHD" ? "If your committee assigns coursework, it appears here." : "Courses appear after registration in MIS."} />}</Panel>
+      <PageHeader title={title} source="Common database" />
+      <Panel title="This semester" flush>{all.some((o) => o.current) ? <CourseTable student={student} list={all.filter((o) => o.current)} /> : <EmptyState title="No courses this semester" body={v.programme === "PHD" ? "If your committee assigns coursework, it appears here." : "Your courses appear here once your registration is recorded."} />}</Panel>
       {old.length > 0 && (
         <section className="mt-8">
           <div className="mb-3 flex flex-wrap items-end justify-between gap-3"><h2 className="text-lg font-semibold">Past courses</h2><Filters fields={[{ name: "year", label: "Academic year", type: "select", options: [...new Set(old.map(year))].map((y) => ({ value: y, label: y })) }, { name: "semester", label: "Semester", type: "select", options: [...new Map(old.map((o) => [o.semesterId, o.semesterLabel]))].map(([value, label]) => ({ value, label })) }]} /></div>

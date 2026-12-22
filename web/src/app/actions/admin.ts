@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { nowIso } from "@/lib/clock";
-import { mis } from "@/lib/integrations";
+import { campus } from "@/lib/integrations";
 import { PROGRAMMES, ROLES } from "@/lib/permissions";
 import { fail, firstIssue, ok, type ActionResult } from "@/lib/result";
 import { logActivity } from "@/lib/services/activity";
@@ -24,7 +24,7 @@ const userSchema = z.object({
   if (has("CR") && !u.crClassId) issue("Choose the class this CR represents");
   if (has("STUDENT") && u.roles.some((r) => r !== "STUDENT" && r !== "CR")) issue("A student account cannot hold a staff role");
   if (has("STUDENT") && !u.misId) issue("Enter the student’s roll number");
-  if (has("FACULTY") && !u.misId) issue("Enter the faculty id from MIS");
+  if (has("FACULTY") && !u.misId) issue("Enter the faculty id");
   if ((has("HOD") || has("FACULTY") || has("STUDENT")) && !u.departmentId) issue("Choose a department");
 });
 export type UserInput = z.input<typeof userSchema>;
@@ -39,8 +39,8 @@ export async function saveUser(raw: UserInput): Promise<ActionResult> {
   if (id === v.id && !data.roles.includes("SUPER_USER")) return fail("You cannot remove your own super user role");
   const others = await store.user.find();
   if (others.some((u) => u.id !== id && u.email === data.email)) return fail("Another user already has this email");
-  if (data.misId && others.some((u) => u.id !== id && u.misId === data.misId)) return fail("Another user already has this MIS id");
-  if (data.crClassId && !(await mis.listClasses()).some((c) => c.id === data.crClassId)) return fail("That class does not exist in MIS");
+  if (data.misId && others.some((u) => u.id !== id && u.misId === data.misId)) return fail("Another user already has this number");
+  if (data.crClassId && !(await campus.listClasses()).some((c) => c.id === data.crClassId)) return fail("That class does not exist");
   const user: User = { ...data, crClassId: data.roles.includes("CR") ? data.crClassId : null, id: id ?? randomUUID(), active: existing?.active ?? true, createdAt: existing?.createdAt ?? nowIso() };
   await store.user.put(user);
   const roles = user.roles.map((r) => ROLE_LABEL[r]).join(", ");

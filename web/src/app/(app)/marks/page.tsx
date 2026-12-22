@@ -1,7 +1,8 @@
 import { forbidden } from "next/navigation";
 import { Filters } from "@/components/lms/filters";
 import { attempt } from "@/components/lms/integrated";
-import { EmptyState, ErrorState, PageHeader, Panel, Status } from "@/components/lms/page";
+import { EmptyState, PageHeader, Panel, Status } from "@/components/lms/page";
+import { MisPortal } from "@/components/lms/mis-portal";
 import { fmtDate } from "@/lib/dates";
 import { mis } from "@/lib/integrations";
 import { requireAccess } from "@/lib/session";
@@ -13,7 +14,7 @@ export default async function Marks({ searchParams }: PageProps<"/marks">) {
   if (v.programme === "PHD") forbidden();
   const asked = (await searchParams).semester;
   const loaded = await attempt(() => mis.getMarks(v.misId ?? ""));
-  if (loaded.error) return <><PageHeader title="Assessments and marks" source="MIS" /><Panel><ErrorState system="MIS" /></Panel></>;
+  if (loaded.error) return <><PageHeader title="Assessments and marks" source="MIS" /><Panel><MisPortal what="Your marks are" /></Panel></>;
   const semesters = [...new Map(loaded.data.map((m) => [m.semesterId, m.semesterLabel]))];
   const list = loaded.data.filter((m) => (typeof asked === "string" && asked ? m.semesterId === asked : m.current));
   return (

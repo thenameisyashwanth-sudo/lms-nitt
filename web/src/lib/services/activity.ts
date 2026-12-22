@@ -18,7 +18,7 @@ export async function notify(userIds: string[], kind: Kind, title: string, body:
   await store.notification.insert(...[...new Set(userIds)].map((userId): Notification => ({ id: randomUUID(), userId, kind, title, body, href, createdAt, readAt: null })));
 }
 
-/** LMS accounts for people identified by MIS ids (roll numbers or faculty ids). */
+/** LMS accounts for people identified by roll number or faculty id. */
 export async function userIdsFor(misIds: string[]): Promise<string[]> {
   return (await store.user.find({ misId: { in: misIds }, active: true })).map((u) => u.id);
 }

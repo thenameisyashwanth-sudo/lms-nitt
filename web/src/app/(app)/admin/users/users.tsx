@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 
 type Option = { id: string; label: string };
 interface Refs { roleLabels: Record<Role, string>; departments: Option[]; classes: Option[] }
-const COLUMNS = [{ key: "name", header: "Name" }, { key: "roles", header: "Roles" }, { key: "department", header: "Department", wide: true }, { key: "misId", header: "MIS id", wide: true }, { key: "status", header: "Status", wide: true }, { key: "action", header: "", sortable: false }];
+const COLUMNS = [{ key: "name", header: "Name" }, { key: "roles", header: "Roles" }, { key: "department", header: "Department", wide: true }, { key: "misId", header: "Roll no. or faculty id", wide: true }, { key: "status", header: "Status", wide: true }, { key: "action", header: "", sortable: false }];
 
 function UserForm({ user, refs, onClose }: { user: User | null; refs: Refs; onClose: () => void }) {
   const [f, setF] = useState({ name: user?.name ?? "", email: user?.email ?? "", roles: user?.roles ?? ([] as Role[]), departmentId: user?.departmentId ?? "", misId: user?.misId ?? "", programme: user?.programme ?? ("" as Programme | ""), crClassId: user?.crClassId ?? "" });
@@ -59,7 +59,7 @@ export function UsersTable({ users, header, filters, ...refs }: Refs & { users: 
     <>
       <PageHeader {...header} actions={<Button onClick={() => setOpen("new")}><Plus /> Add user</Button>} />
       {filters}
-      <Panel flush><DataTable caption="Users" search="Search by name, email or MIS id" columns={COLUMNS} rows={rows} empty={<EmptyState title="No users match" body="Clear the filters to see everyone." />} /></Panel>
+      <Panel flush><DataTable caption="Users" search="Search by name, email or number" columns={COLUMNS} rows={rows} empty={<EmptyState title="No users match" body="Clear the filters to see everyone." />} /></Panel>
       <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)}><DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl"><DialogHeader><DialogTitle>{open === "new" ? "Add user" : "Edit user"}</DialogTitle><DialogDescription>They sign in with their institute account. No password is stored here.</DialogDescription></DialogHeader>{open && <UserForm user={open === "new" ? null : open} refs={refs} onClose={() => setOpen(null)} />}</DialogContent></Dialog>
     </>
   );

@@ -1,7 +1,8 @@
 import { WorkflowList } from "./workflows";
 import { attempt } from "@/components/lms/integrated";
+import { PortalLink } from "@/components/lms/portal-link";
 import { ErrorState, PageHeader, Panel, TextLink } from "@/components/lms/page";
-import { mis, timetable } from "@/lib/integrations";
+import { campus, portals, timetable } from "@/lib/integrations";
 import { requireAccess } from "@/lib/session";
 
 export const metadata = { title: "Department timetables" };
@@ -10,8 +11,8 @@ export const metadata = { title: "Department timetables" };
 export default async function DepartmentTimetables() {
   const v = await requireAccess("timetable", "write");
   const dept = v.departmentId ?? "none";
-  const loaded = await attempt(async () => ({ workflows: await timetable.listWorkflows(dept), faculty: await mis.listFaculty(dept) }));
-  const head = <PageHeader title="Department timetables" source="Timetable" description="The Timetable team prepares them. You approve and publish." />;
+  const loaded = await attempt(async () => ({ workflows: await timetable.listWorkflows(dept), faculty: await campus.listFaculty(dept) }));
+  const head = <PageHeader title="Department timetables" source="Timetable" description="The Timetable team prepares them. You approve and publish." actions={<PortalLink href={portals.timetable} label="Open the Timetable app" />} />;
   if (loaded.error) return <>{head}<Panel><ErrorState system={loaded.error.system} /></Panel></>;
   return (
     <>

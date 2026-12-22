@@ -2,11 +2,12 @@ import { notFound } from "next/navigation";
 import { attempt } from "@/components/lms/integrated";
 import { Downloads } from "@/components/lms/downloads";
 import { Filters } from "@/components/lms/filters";
+import { PortalLink } from "@/components/lms/portal-link";
 import { EmptyState, ErrorState, PageHeader, Panel, TextLink } from "@/components/lms/page";
 import { TimetableGrid } from "@/components/lms/timetable-grid";
 import { today } from "@/lib/clock";
 import { fmtDate, weekday } from "@/lib/dates";
-import { mis, timetable } from "@/lib/integrations";
+import { campus, portals, timetable } from "@/lib/integrations";
 import type { TimetableTarget } from "@/lib/integrations/timetable/types";
 import { canSeeTimetable } from "@/lib/exports/reports";
 import { hasRole, myTimetable, requireAccess } from "@/lib/session";
@@ -25,10 +26,10 @@ export default async function TimetablePage({ searchParams }: PageProps<"/timeta
   if (target && !(await canSeeTimetable(v, target))) forbidden();
 
   const loaded = await attempt(async () => ({
-    classes: browse ? await mis.listClasses(one(q.department)) : [], departments: browse ? await mis.listDepartments() : [],
+    classes: browse ? await campus.listClasses(one(q.department)) : [], departments: browse ? await campus.listDepartments() : [],
     current: target && (await timetable.getTimetable(target)),
   }));
-  const header = (actions?: React.ReactNode) => <PageHeader title="Timetable" source="Timetable" description={loaded.data?.current ? `${loaded.data.current.title}. In force from ${fmtDate(loaded.data.current.version.effectiveFrom)}.` : undefined} actions={actions} />;
+  const header = (actions?: React.ReactNode) => <PageHeader title="Timetable" source="Timetable" description={loaded.data?.current ? `${loaded.data.current.title}. In force from ${fmtDate(loaded.data.current.version.effectiveFrom)}.` : undefined} actions={<>{actions}<PortalLink href={portals.timetable} label="Open the Timetable app" /></>} />;
   if (loaded.error) return <>{header()}<Panel><ErrorState system="Timetable" /></Panel></>;
   const { current, classes, departments } = loaded.data;
   if (target && id && !current) notFound();

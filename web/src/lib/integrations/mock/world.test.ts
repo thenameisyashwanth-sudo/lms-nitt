@@ -2,6 +2,8 @@ import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/store/json-file", () => { let s: unknown; return { readJson: () => (s ? structuredClone(s) : undefined), writeJson: (_: string, v: unknown) => { s = v; } }; });
 vi.stubEnv("DEMO_DATE", "2026-10-13T10:40");
+import { mockCampus } from "../campus/mock";
+import * as campusTypes from "../campus/types";
 import { mockMis } from "../mis/mock";
 import * as misTypes from "../mis/types";
 import { mockTimetable } from "../timetable/mock";
@@ -26,11 +28,11 @@ describe("mock institute", () => {
 
   it("matches the published contracts", async () => {
     const offering = "CSPC51-CSE-BTECH-2024-A";
-    misTypes.offeringDetailSchema.parse(await mockMis.getOffering(offering));
-    z.array(misTypes.rosterEntrySchema).parse(await mockMis.getRoster(offering));
+    campusTypes.offeringDetailSchema.parse(await mockCampus.getOffering(offering));
+    z.array(campusTypes.rosterEntrySchema).parse(await mockCampus.getRoster(offering));
     z.array(misTypes.markSchema).parse(await mockMis.getMarks("106124007"));
     misTypes.projectSchema.parse(await mockMis.getProject("206125004"));
-    z.array(misTypes.allotmentSchema).parse(await mockMis.listAllotments({}));
+    z.array(campusTypes.allotmentSchema).parse(await mockCampus.listAllotments({}));
     timetableSchema.parse(await mockTimetable.getTimetable({ scope: "class", id: "CSE-BTECH-2024-A" }));
   });
 });

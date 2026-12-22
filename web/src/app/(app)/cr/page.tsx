@@ -3,7 +3,7 @@ import { attempt } from "@/components/lms/integrated";
 import { EmptyState, ErrorState, PageHeader, Panel, StatusOf } from "@/components/lms/page";
 import { nowIst } from "@/lib/clock";
 import { fmtDate, fmtLongDate } from "@/lib/dates";
-import { mis, timetable } from "@/lib/integrations";
+import { campus, timetable } from "@/lib/integrations";
 import { requireAccess } from "@/lib/session";
 import { store } from "@/lib/store";
 
@@ -13,7 +13,7 @@ export default async function CrPage() {
   const v = await requireAccess("facultyAttendance", "write");
   const { date, time } = nowIst();
   const classId = v.crClassId ?? "none";
-  const loaded = await attempt(async () => ({ sessions: await timetable.getSessions({ scope: "class", id: classId }, date), faculty: await mis.listFaculty(v.departmentId ?? undefined) }));
+  const loaded = await attempt(async () => ({ sessions: await timetable.getSessions({ scope: "class", id: classId }, date), faculty: await campus.listFaculty(v.departmentId ?? undefined) }));
   const records = await store.crRecord.find({ classId }, { orderBy: "id", desc: true, limit: 60 });
   const header = <PageHeader title="Mark today’s classes" description={`${fmtLongDate(date)}. Faculty and the HOD can read these records.`} source="Timetable" />;
   if (loaded.error) return <>{header}<Panel><ErrorState system={loaded.error.system} /></Panel></>;

@@ -2,7 +2,7 @@ import "server-only";
 import { addDays, weekday } from "@/lib/dates";
 import type { Programme } from "@/lib/permissions";
 import { readJson, writeJson } from "@/lib/store/json-file";
-import type { ClassGroup, Faculty, Offering, Semester, Student } from "../mis/types";
+import type { ClassGroup, Faculty, Offering, Semester, Student } from "../campus/types";
 import type { Reschedule, Slot, TimetableEntry, TimetableVersion, TimetableWorkflow } from "../timetable/types";
 import { BATCHES, CURRICULUM, DEPARTMENTS, FACULTY_NAMES, FIRST_NAMES, HOLIDAYS, LAST_NAMES, NAMED_STUDENTS, type DeptId } from "./curriculum";
 
@@ -58,12 +58,9 @@ function student(dept: DeptId, programme: Programme, year: number, n: number, cl
   const name = NAMED_STUDENTS[rollNo] ?? `${pick(FIRST_NAMES, `${rollNo}f`)} ${pick(LAST_NAMES, `${rollNo}l`)}`;
   return {
     rollNo, registerNo: `${{ BTECH: "BT", MTECH: "MT", PHD: "PH" }[programme]}${String(year).slice(2)}${dept}${serial}`, name, email: `${rollNo}@nitt.edu`,
-    programme, departmentId: dept, classId, semester: semesterOf(year), batch: String(year), phone: `90000 ${String(10000 + (hash(rollNo) % 89999))}`,
-    dateOfBirth: `${year - 18}-0${1 + (hash(rollNo) % 9)}-1${hash(`${rollNo}d`) % 10}`, bloodGroup: pick(["O+", "A+", "B+", "AB+", "O-"], rollNo),
-    hostel: pick(["Garnet A", "Opal B", "Zircon C", "Amber A", "Day scholar"], rollNo), address: pick(["Tiruchirappalli, Tamil Nadu", "Chennai, Tamil Nadu", "Kochi, Kerala", "Hyderabad, Telangana", "Pune, Maharashtra", "Kolkata, West Bengal"], rollNo),
-    guardian: `${pick(["Suresh", "Geetha", "Mahesh", "Radha", "Vijay"], rollNo)} ${name.split(" ").at(-1)}`,
+    programme, departmentId: dept, classId, semester: semesterOf(year), batch: String(year),
     advisorId: FACULTY.filter((f) => f.departmentId === dept)[1 + (n % 2)].id,
-    cgpa: programme === "BTECH" && year === CURRENT_YEAR ? null : Math.round((6.4 + (hash(`${rollNo}g`) % 330) / 100) * 100) / 100, photoUrl: null,
+    photoUrl: null,
   };
 }
 export const STUDENTS: Student[] = [

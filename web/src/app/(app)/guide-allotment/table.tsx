@@ -8,7 +8,7 @@ import { useAction } from "@/components/lms/use-action";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import type { Allotment } from "@/lib/integrations/mis/types";
+import type { Allotment } from "@/lib/integrations/campus/types";
 import { cn } from "@/lib/utils";
 
 interface Guide { id: string; name: string; departmentId: string; specialisation: string; load: number }

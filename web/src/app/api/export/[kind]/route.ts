@@ -1,4 +1,4 @@
-import { IntegrationError } from "@/lib/integrations";
+import { IntegrationError, portals } from "@/lib/integrations";
 import { renderPdf } from "@/lib/exports/pdf";
 import { REPORT_KINDS, buildReport, cleanParams, stamp, type ReportKind } from "@/lib/exports/reports";
 import { toCsv, toXlsx } from "@/lib/exports/sheet";
@@ -26,6 +26,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/expor
     if (format === "pdf") return new Response(new Uint8Array(await renderPdf(report, at, v.name)), { headers: { ...headers, "Content-Type": TYPES.pdf } });
     return new Response("Unknown format", { status: 400 });
   } catch (e) {
+    if (e instanceof IntegrationError && e.system === "MIS") return new Response(`This report is in MIS: ${portals.mis}`, { status: 503 });
     if (e instanceof IntegrationError) return new Response(`${e.system} is not responding. Try again in a minute.`, { status: 503 });
     throw e;
   }

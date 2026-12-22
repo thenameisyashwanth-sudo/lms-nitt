@@ -16,7 +16,7 @@ export default async function Materials({ searchParams }: PageProps<"/materials"
   const manage = can(v, "courseMaterial", "write");
   const q = cleanParams(Object.entries(await searchParams).filter((e): e is [string, string] => typeof e[1] === "string"));
   const loaded = await attempt(async () => ({ offerings: await myOfferings(v), all: await visibleMaterials(v) }));
-  if (loaded.error) return <><PageHeader title="Learning materials" /><Panel><ErrorState system="MIS" message="We need MIS to know your courses. Try again in a minute." /></Panel></>;
+  if (loaded.error) return <><PageHeader title="Learning materials" /><Panel><ErrorState system="Common database" message="We need it to know your courses. Try again in a minute." /></Panel></>;
   const { offerings, all } = loaded.data;
   const byId = new Map(offerings.map((o) => [o.id, o]));
   const term = q.q?.toLowerCase();

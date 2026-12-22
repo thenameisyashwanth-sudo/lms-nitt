@@ -4,7 +4,7 @@ import { Filters } from "@/components/lms/filters";
 import { attempt } from "@/components/lms/integrated";
 import { EmptyState, ErrorState, Figures, PageHeader, Panel } from "@/components/lms/page";
 import { cleanParams } from "@/lib/exports/reports";
-import { mis } from "@/lib/integrations";
+import { campus } from "@/lib/integrations";
 import { can } from "@/lib/permissions";
 import { hasRole, requireAccess } from "@/lib/session";
 import { forbidden } from "next/navigation";
@@ -20,11 +20,11 @@ export default async function GuideAllotment({ searchParams }: PageProps<"/guide
   const write = can(v, "guideAllotment", "write");
   const title = !write ? "My project students" : dean ? "PhD guide allotment" : "Guide and project allotment";
   const loaded = await attempt(async () => ({
-    all: !write ? await mis.listAllotments({ guideId: v.misId ?? "none" }) : dean ? await mis.listAllotments({ programme: "PHD" }) : (await mis.listAllotments({ departmentId: v.departmentId ?? "none" })).filter((a) => a.programme !== "PHD"),
-    faculty: write ? await mis.listFaculty(dean ? undefined : v.departmentId ?? "none") : [],
+    all: !write ? await campus.listAllotments({ guideId: v.misId ?? "none" }) : dean ? await campus.listAllotments({ programme: "PHD" }) : (await campus.listAllotments({ departmentId: v.departmentId ?? "none" })).filter((a) => a.programme !== "PHD"),
+    faculty: write ? await campus.listFaculty(dean ? undefined : v.departmentId ?? "none") : [],
   }));
-  const head = <PageHeader title={title} source="MIS" description={!write ? "Students who have you as guide." : dean ? "Allot a guide to a PhD scholar. The change is saved in MIS and the PhD system is told." : "BTech and MTech students in the project phase. PhD guides are allotted by the Dean."} />;
-  if (loaded.error) return <>{head}<Panel><ErrorState system="MIS" /></Panel></>;
+  const head = <PageHeader title={title} source="Common database" description={!write ? "Students who have you as guide." : dean ? "Allot a guide to a PhD scholar. The PhD system sees the change." : "BTech and MTech students in the project phase. PhD guides are allotted by the Dean."} />;
+  if (loaded.error) return <>{head}<Panel><ErrorState system="Common database" /></Panel></>;
   const { all, faculty } = loaded.data;
   if (!write) return <>{head}<Panel flush><DataTable caption={title} search="Search students" columns={[{ key: "name", header: "Student" }, { key: "roll", header: "Roll number" }, { key: "programme", header: "Programme" }, { key: "project", header: "Project", wide: true }]} rows={all.map((a) => ({ id: a.rollNo, cells: { name: a.studentName, roll: a.rollNo, programme: LABEL[a.programme], project: a.projectTitle } }))} empty={<EmptyState title="No students allotted to you" body="Students appear here once your HOD or the Dean allots them." />} /></Panel></>;
   const list = all.filter((a) => (!q.programme || a.programme === q.programme) && (!q.department || a.departmentId === q.department) && (!q.guide || a.guideId === q.guide) && (!q.status || (q.status === "waiting") === !a.guideId));

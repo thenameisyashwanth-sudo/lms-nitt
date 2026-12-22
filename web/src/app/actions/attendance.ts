@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { nowIso } from "@/lib/clock";
 import { fmtDate } from "@/lib/dates";
-import { mis } from "@/lib/integrations";
+import { campus } from "@/lib/integrations";
 import { fail, firstIssue, ok, type ActionResult } from "@/lib/result";
 import { logActivity } from "@/lib/services/activity";
 import { editWindow, findOwnSession } from "@/lib/services/attendance";
@@ -23,7 +23,7 @@ export async function saveDraft(raw: z.infer<typeof input>): Promise<ActionResul
     if (!window.open) return fail(window.reason);
     const existing = await store.attendanceDraft.get(p.data.key);
     if (existing?.status === "Entered in MIS") return fail("This session is already marked as entered in MIS. Move it back to pending first.");
-    const roster = await mis.getRoster(session.offeringId);
+    const roster = await campus.getRoster(session.offeringId);
     const known = new Set(roster.map((r) => r.rollNo));
     const absentees = [...new Set(p.data.absentees)].sort();
     if (absentees.some((r) => !known.has(r))) return fail("The class list has changed. Reload the page and check your marks.");

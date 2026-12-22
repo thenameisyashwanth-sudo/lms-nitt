@@ -7,7 +7,7 @@ import { EmptyState, ErrorState, Figures, Meter, PageHeader, Panel, Status, Stat
 import { Button } from "@/components/ui/button";
 import { nowIst, today } from "@/lib/clock";
 import { fmtDate, fmtDateTime, fmtLongDate } from "@/lib/dates";
-import { integrationModes, mis, phd, timetable } from "@/lib/integrations";
+import { campus, integrationModes, mis, misInLms, phd, timetable } from "@/lib/integrations";
 import { getCalendar } from "@/lib/services/calendar";
 import { visibleMaterials } from "@/lib/services/materials";
 import { getSettings } from "@/lib/services/settings";
@@ -16,6 +16,7 @@ import { dayTitle, nextTeachingDay, sessionKey, toDayItem } from "@/lib/sessions
 import { store } from "@/lib/store";
 
 type P = { v: Viewer };
+const MODE_LABEL = { mock: "Mock data", database: "Database", http: "Live" } as const;
 const greet = () => { const h = Number(nowIst().time.slice(0, 2)); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
 const shortName = (v: Viewer) => (/^(Dr|Prof)\./.test(v.name) ? v.name : v.name === "LMS Administrator" ? v.name : v.name.split(" ")[0]);
 const Hello = ({ v, actions }: P & { actions?: React.ReactNode }) => <PageHeader title={`${greet()}, ${shortName(v)}`} description={fmtLongDate(today())} actions={actions} />;
@@ -25,7 +26,7 @@ async function Upcoming() {
   return <Panel title="Coming up" action={<TextLink href="/calendar">Full calendar</TextLink>}><EventList compact events={events.filter((e) => e.endDate >= today()).slice(0, 4)} /></Panel>;
 }
 const Announcements = () => (
-  <IntegratedPanel title="Announcements" system="MIS" load={() => mis.listAnnouncements()}>
+  <IntegratedPanel title="Announcements" system="Common database" load={() => campus.listAnnouncements()}>
     {(list) => list.length ? <ul className="divide-y">{list.map((a) => <li key={a.id} className="py-3 text-sm first:pt-0 last:pb-0"><p className="font-medium">{a.title}</p><p className="mt-0.5 text-muted-foreground">{a.body}</p><p className="mt-1 text-xs text-muted-foreground">{a.from}, {fmtDate(a.date)}</p></li>)}</ul> : <EmptyState title="No announcements" />}
   </IntegratedPanel>
 );
@@ -67,7 +68,7 @@ async function DayBody({ next, faculty, v }: P & { next: Awaited<ReturnType<type
 
 export async function StudentHome({ v }: P) {
   const record = await attempt(() => getStudentRecord(v.misId ?? ""));
-  if (record.error) return <><Hello v={v} /><Panel className="mb-5"><ErrorState system="MIS" message="We need MIS to know your programme. Your calendar still works." /></Panel><Upcoming /></>;
+  if (record.error) return <><Hello v={v} /><Panel className="mb-5"><ErrorState system="Common database" message="We need it to know your programme. Your calendar still works." /></Panel><Upcoming /></>;
   const isPhd = (record.data?.programme ?? v.programme) === "PHD";
   const { lowAttendance } = await getSettings();
   const materials = (await visibleMaterials(v)).slice(0, 5);
@@ -77,13 +78,13 @@ export async function StudentHome({ v }: P) {
       {isPhd ? (
         <div className="mb-5 grid gap-5 lg:grid-cols-2">
           <Panel title="PhD workspace" source="PhD system"><p className="text-sm text-muted-foreground">Your milestones, reviews, reports and thesis forms are in the PhD system. It opens here, inside the LMS.</p><Button asChild className="mt-4"><Link href="/phd">Open PhD workspace</Link></Button></Panel>
-          <IntegratedPanel title="Guide" system="MIS" load={() => mis.getDoctoralCommittee(v.misId ?? "")}>{(c) => <><p className="text-lg font-semibold">{c?.guide ?? "Not allotted yet"}</p><p className="mb-3 text-sm text-muted-foreground">{c ? `${c.committee.length} doctoral committee members` : "The Dean's office allots guides."}</p><TextLink href="/advisor">Guide and committee</TextLink></>}</IntegratedPanel>
+          <IntegratedPanel title="Guide" system="Common database" load={() => campus.getDoctoralCommittee(v.misId ?? "")}>{(c) => <><p className="text-lg font-semibold">{c?.guide ?? "Not allotted yet"}</p><p className="mb-3 text-sm text-muted-foreground">{c ? `${c.committee.length} doctoral committee members` : "The Dean's office allots guides."}</p><TextLink href="/advisor">Guide and committee</TextLink></>}</IntegratedPanel>
         </div>
       ) : <Day v={v} />}
       <div className="grid items-start gap-5 lg:grid-cols-[3fr_2fr]">
         <div className="space-y-5">
           {!isPhd && (
-            <IntegratedPanel title="Attendance" system="MIS" action={<TextLink href="/attendance">Details</TextLink>} load={() => mis.getAttendance(v.misId ?? "")}>
+            <IntegratedPanel title={misInLms ? "Attendance" : "Marks and attendance"} system="MIS" action={misInLms && <TextLink href="/attendance">Details</TextLink>} load={() => mis.getAttendance(v.misId ?? "")}>
               {(rows) => {
                 const list = rows.map((r) => ({ ...r, pct: r.held ? Math.round((r.attended / r.held) * 100) : 100 })).sort((a, b) => a.pct - b.pct);
                 const low = list.filter((r) => r.pct < lowAttendance);
@@ -123,7 +124,7 @@ export async function FacultyHome({ v }: P) {
             ) : <EmptyState title="All caught up" body="Drafts you save in the attendance assistant wait here until you enter them in MIS." />}
           </Panel>
           <Panel title="Recent uploads" action={<TextLink href="/materials">Learning materials</TextLink>}>
-            {materials.length ? <ul className="divide-y">{materials.map((m) => <li key={m.id} className="flex items-start justify-between gap-3 py-2.5 text-sm first:pt-0 last:pb-0"><span><span className="font-medium">{m.title}</span><span className="block text-muted-foreground">{m.courseCode}, section {m.classId.at(-1)}, {fmtDate(m.updatedAt)}</span></span><StatusOf value={m.status} /></li>)}</ul> : <EmptyState title="No uploads yet" body="Share notes, slides or assignments with your classes." action={{ label: "Upload material", href: "/materials" }} />}
+            {materials.length ? <ul className="divide-y">{materials.map((m) => <li key={m.id} className="flex items-start justify-between gap-3 py-2.5 text-sm first:pt-0 last:pb-0"><span><span className="font-medium">{m.title}</span><span className="block text-muted-foreground">{m.courseCode}, {fmtDate(m.updatedAt)}</span></span><StatusOf value={m.status} /></li>)}</ul> : <EmptyState title="No uploads yet" body="Share notes, slides or assignments with your classes." action={{ label: "Upload material", href: "/materials" }} />}
           </Panel>
         </div>
         <div className="space-y-5"><Upcoming /><Announcements /></div>
@@ -148,8 +149,8 @@ export async function HodHome({ v }: P) {
           </Panel>
         </div>
         <div className="space-y-5">
-          <IntegratedPanel title="Department" system="MIS" action={<TextLink href="/department">Overview</TextLink>} load={async () => (await mis.listDepartmentStats()).find((d) => d.departmentId === dept)}>
-            {(d) => d ? <dl className="grid grid-cols-2 gap-4 text-sm">{([["Faculty", d.faculty], ["BTech students", d.btech], ["MTech students", d.mtech], ["PhD scholars", d.phd], ["Courses", d.courses], ["Average attendance", `${d.averageAttendance}%`]] as const).map(([k, x]) => <div key={k}><dt className="text-muted-foreground">{k}</dt><dd className="text-xl font-semibold tabular-nums">{x}</dd></div>)}</dl> : <EmptyState title="No figures for this department" />}
+          <IntegratedPanel title="Department" system="Common database" action={<TextLink href="/department">Overview</TextLink>} load={async () => (await campus.listDepartmentStats()).find((d) => d.departmentId === dept)}>
+            {(d) => d ? <dl className="grid grid-cols-2 gap-4 text-sm">{([["Faculty", d.faculty], ["BTech students", d.btech], ["MTech students", d.mtech], ["PhD scholars", d.phd], ["Courses", d.courses]] as const).map(([k, x]) => <div key={k}><dt className="text-muted-foreground">{k}</dt><dd className="text-xl font-semibold tabular-nums">{x}</dd></div>)}</dl> : <EmptyState title="No figures for this department" />}
           </IntegratedPanel>
           <Upcoming />
         </div>
@@ -163,12 +164,12 @@ export async function DeanHome({ v }: P) {
   return (
     <>
       <Hello v={v} actions={<Button asChild><Link href="/calendar/edit">Edit calendar</Link></Button>} />
-      <IntegratedPanel title="Institute" system="MIS" className="mb-5" action={<TextLink href="/institute">By department</TextLink>} load={() => mis.listDepartmentStats()}>
+      <IntegratedPanel title="Institute" system="Common database" className="mb-5" action={<TextLink href="/institute">By department</TextLink>} load={() => campus.listDepartmentStats()}>
         {(list) => { const sum = (k: "faculty" | "btech" | "mtech" | "phd" | "courses") => list.reduce((t, d) => t + d[k], 0); return <Figures items={[{ label: "Departments", value: list.length }, { label: "Faculty", value: sum("faculty") }, { label: "BTech students", value: sum("btech") }, { label: "MTech students", value: sum("mtech") }, { label: "PhD scholars", value: sum("phd") }, { label: "Courses", value: sum("courses") }]} />; }}
       </IntegratedPanel>
       <div className="grid items-start gap-5 lg:grid-cols-[3fr_2fr]">
         <div className="space-y-5">
-          <IntegratedPanel title="PhD scholars without a guide" system="MIS" action={<TextLink href="/guide-allotment">Allot guides</TextLink>} load={() => mis.listAllotments({ programme: "PHD" })}>
+          <IntegratedPanel title="PhD scholars without a guide" system="Common database" action={<TextLink href="/guide-allotment">Allot guides</TextLink>} load={() => campus.listAllotments({ programme: "PHD" })}>
             {(all) => { const list = all.filter((a) => !a.guideId); return list.length ? <ul className="divide-y">{list.slice(0, 6).map((a) => <li key={a.rollNo} className="flex justify-between gap-3 py-2.5 text-sm first:pt-0 last:pb-0"><span className="font-medium">{a.studentName}</span><span className="text-muted-foreground">{a.rollNo}, {a.departmentId}</span></li>)}</ul> : <EmptyState title="Every scholar has a guide" />; }}
           </IntegratedPanel>
           <Panel title="Calendar status" action={<TextLink href="/calendar/edit">Open editor</TextLink>}><p className="text-sm">{version ? <>Version {version.version} is live, published {fmtDateTime(version.publishedAt)}. <span className="text-muted-foreground">{version.note}</span></> : "No version is published yet."}</p></Panel>
@@ -180,7 +181,7 @@ export async function DeanHome({ v }: P) {
 }
 
 export async function AdminHome({ v }: P) {
-  const [users, recent, health] = await Promise.all([store.user.find(), store.activity.find({}, { orderBy: "at", desc: true, limit: 8 }), Promise.all(([["MIS", mis, integrationModes.mis], ["Timetable", timetable, integrationModes.timetable], ["PhD system", phd, integrationModes.phd]] as const).map(async ([name, a, mode]) => ({ name, mode, ok: (await attempt(() => a.health())).data?.ok ?? false })))]);
+  const [users, recent, health] = await Promise.all([store.user.find(), store.activity.find({}, { orderBy: "at", desc: true, limit: 8 }), Promise.all(([["Common database", campus, integrationModes.campus], ["Timetable", timetable, integrationModes.timetable], ["PhD system", phd, integrationModes.phd]] as const).map(async ([name, a, mode]) => ({ name, mode, ok: (await attempt(() => a.health())).data?.ok ?? false })))]);
   const count = (role: string) => users.filter((u) => u.active && u.roles.includes(role as never)).length;
   return (
     <>
@@ -189,7 +190,7 @@ export async function AdminHome({ v }: P) {
       <div className="grid items-start gap-5 lg:grid-cols-[3fr_2fr]">
         <Panel title="Latest activity" action={<TextLink href="/admin/activity">Full log</TextLink>}><ul className="divide-y">{recent.map((a) => <li key={a.id} className="py-2.5 text-sm first:pt-0 last:pb-0"><span className="font-medium">{a.userName}</span> {a.message}<span className="block text-xs text-muted-foreground">{fmtDateTime(a.at)}</span></li>)}</ul></Panel>
         <div className="space-y-5">
-          <Panel title="Connected systems" action={<TextLink href="/admin/integrations">Details</TextLink>}><ul className="divide-y">{health.map((h) => <li key={h.name} className="flex items-center justify-between py-2.5 text-sm first:pt-0 last:pb-0"><span className="font-medium">{h.name}</span><span className="flex gap-2"><Status>{h.mode === "mock" ? "Mock data" : "Live"}</Status><Status tone={h.ok ? "success" : "danger"}>{h.ok ? "Responding" : "Not responding"}</Status></span></li>)}</ul></Panel>
+          <Panel title="Connected systems" action={<TextLink href="/admin/integrations">Details</TextLink>}><ul className="divide-y">{health.map((h) => <li key={h.name} className="flex items-center justify-between py-2.5 text-sm first:pt-0 last:pb-0"><span className="font-medium">{h.name}</span><span className="flex gap-2"><Status>{MODE_LABEL[h.mode]}</Status><Status tone={h.ok ? "success" : "danger"}>{h.ok ? "Responding" : "Not responding"}</Status></span></li>)}{!misInLms && <li className="flex items-center justify-between py-2.5 text-sm last:pb-0"><span className="font-medium">MIS</span><Status>Website link</Status></li>}</ul></Panel>
           <Upcoming />
         </div>
       </div>

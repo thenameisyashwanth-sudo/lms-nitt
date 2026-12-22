@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { today } from "@/lib/clock";
 import { fmtDate, isIsoDate } from "@/lib/dates";
-import { mis, phd, timetable } from "@/lib/integrations";
+import { campus, phd, timetable } from "@/lib/integrations";
 import type { ClassSession } from "@/lib/integrations/timetable/types";
 import { can } from "@/lib/permissions";
 import { fail, firstIssue, ok, type ActionResult } from "@/lib/result";
@@ -13,7 +13,7 @@ import { requireAccess } from "@/lib/session";
 /** Everyone in the classes concerned, plus the people who teach them. */
 async function audience(departmentId: string, sessions: Pick<ClassSession, "classId" | "facultyId">[]): Promise<string[]> {
   const classes = new Set(sessions.map((s) => s.classId));
-  const students = (await mis.listStudents({ departmentId })).filter((s) => s.classId && classes.has(s.classId));
+  const students = (await campus.listStudents({ departmentId })).filter((s) => s.classId && classes.has(s.classId));
   return userIdsFor([...students.map((s) => s.rollNo), ...new Set(sessions.map((s) => s.facultyId))]);
 }
 
@@ -52,7 +52,7 @@ export async function actOnTimetable(raw: { classId: string; action: "approve" |
   const p = z.object({ classId: z.string().max(80), action: z.enum(["approve", "request-changes", "publish"]), note: z.string().trim().max(500).optional() }).refine((x) => x.action !== "request-changes" || !!x.note, { message: "Say what should change" }).safeParse(raw);
   if (!p.success) return firstIssue(p.error);
   try {
-    const cls = (await mis.listClasses(v.departmentId ?? "none")).find((c) => c.id === p.data.classId);
+    const cls = (await campus.listClasses(v.departmentId ?? "none")).find((c) => c.id === p.data.classId);
     if (!cls) return fail("This class is not in your department");
     await timetable.actOnWorkflow({ ...p.data, by: v.name });
     const verb = { approve: "approved", "request-changes": "asked for changes to", publish: "published" }[p.data.action];
@@ -71,13 +71,13 @@ export async function allotGuide(raw: { rollNo: string; guideId: string }): Prom
   const p = z.object({ rollNo: z.string().max(30), guideId: z.string().min(1, "Choose a guide").max(30) }).safeParse(raw);
   if (!p.success) return firstIssue(p.error);
   try {
-    const student = await mis.getStudent(p.data.rollNo);
+    const student = await campus.getStudent(p.data.rollNo);
     // HOD: BTech and MTech of the own department. Dean: PhD everywhere.
     if (!student || !can(v, "guideAllotment", "write", student.programme) || (student.programme !== "PHD" && student.departmentId !== v.departmentId)) return fail("You cannot allot a guide for this student");
-    const guide = await mis.getFaculty(p.data.guideId);
+    const guide = await campus.getFaculty(p.data.guideId);
     if (!guide || guide.departmentId !== student.departmentId) return fail("Choose a guide from the student’s department");
-    await mis.setAllotment({ ...p.data, by: v.name });
-    // TODO(confirm): MIS holds the record and the PhD system is told about it.
+    await campus.setAllotment({ ...p.data, by: v.name });
+    // TODO(confirm): the LMS keeps the record, and the PhD team reads it.
     if (student.programme === "PHD") await phd.notifyGuideChange(p.data);
     await logActivity(v, "Guide allotment", "Allot", `allotted ${guide.name} as guide to ${student.name} (${student.rollNo})`, student.departmentId);
     await notify(await userIdsFor([student.rollNo]), "Guide", "Your guide is allotted", guide.name, student.programme === "PHD" ? "/advisor" : "/projects");

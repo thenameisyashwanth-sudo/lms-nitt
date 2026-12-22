@@ -1,7 +1,7 @@
 import "server-only";
 import type { z } from "zod";
 
-export type IntegrationSystem = "MIS" | "Timetable" | "PhD system";
+export type IntegrationSystem = "Common database" | "MIS" | "Timetable" | "PhD system";
 
 /** Thrown when an external system cannot answer. Panels turn it into a friendly message with a retry. */
 export class IntegrationError extends Error {

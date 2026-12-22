@@ -4,7 +4,7 @@ import { DraftNote } from "@/components/lms/draft-note";
 import { attempt } from "@/components/lms/integrated";
 import { ErrorState, PageHeader, Panel } from "@/components/lms/page";
 import { fmtLongDate } from "@/lib/dates";
-import { mis } from "@/lib/integrations";
+import { campus } from "@/lib/integrations";
 import { editWindow, findOwnSession } from "@/lib/services/attendance";
 import { requireAccess } from "@/lib/session";
 import { store } from "@/lib/store";
@@ -14,7 +14,7 @@ export const metadata = { title: "Take attendance" };
 export default async function AttendanceSheet({ params }: PageProps<"/attendance-assistant/[session]">) {
   const v = await requireAccess("studentAttendance", "write");
   const key = decodeURIComponent((await params).session);
-  const loaded = await attempt(async () => { const session = await findOwnSession(v, key); return { session, roster: session ? await mis.getRoster(session.offeringId) : [] }; });
+  const loaded = await attempt(async () => { const session = await findOwnSession(v, key); return { session, roster: session ? await campus.getRoster(session.offeringId) : [] }; });
   const crumbs = [{ label: "Attendance assistant", href: "/attendance-assistant" }];
   if (loaded.error) return <><PageHeader title="Take attendance" crumbs={crumbs} /><Panel><ErrorState system={loaded.error.system} message="The class list is not available. Note absentees on paper and try again shortly." /></Panel></>;
   const { session, roster } = loaded.data;
@@ -23,7 +23,7 @@ export default async function AttendanceSheet({ params }: PageProps<"/attendance
   const locked = !window.open ? window.reason : draft?.status === "Entered in MIS" ? "You marked this session as entered in MIS, so it is locked here. To change it, move it back to pending." : null;
   return (
     <>
-      <PageHeader title={`${session.code} ${session.name}`} crumbs={crumbs} source="MIS" description={`${session.classLabel}. ${fmtLongDate(session.date)}, ${session.start} to ${session.end}, ${session.room}.`} />
+      <PageHeader title={`${session.code} ${session.name}`} crumbs={crumbs} source="Common database" description={`${session.classLabel}. ${fmtLongDate(session.date)}, ${session.start} to ${session.end}, ${session.room}.`} />
       <DraftNote />
       <Sheet sessionKey={key} userId={v.id} roster={roster} saved={draft ? { absentees: draft.absentees, updatedAt: draft.updatedAt } : null} locked={locked} />
     </>

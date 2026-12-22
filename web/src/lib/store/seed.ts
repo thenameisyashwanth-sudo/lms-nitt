@@ -2,10 +2,11 @@ import "server-only";
 import { today } from "@/lib/clock";
 import { addDays, fmtDate, weekday } from "@/lib/dates";
 import { CLASSES, FACULTY, OFFERINGS, SLOTS, STUDENTS, hodOf, isHoliday, scheduleFor, versionOn } from "@/lib/integrations/mock/world";
+import { guideOf, needsGuide, projectTitleOf } from "@/lib/integrations/campus/mock";
 import { HOLIDAYS } from "@/lib/integrations/mock/curriculum";
 import { putLocalSync } from "@/lib/storage";
 import type { Role } from "@/lib/permissions";
-import type { Activity, AttendanceDraft, CalendarEvent, CrRecord, Material, MaterialVersion, Notification, Setting, Tables, User } from "./types";
+import type { Activity, AttendanceDraft, CalendarEvent, CrRecord, Material, MaterialVersion, Notification, Setting, Tables, User, GuideAllotment, Reschedule } from "./types";
 
 /** A tiny, valid one-page PDF so seeded materials really open. */
 function samplePdf(lines: string[]): Uint8Array {
@@ -114,10 +115,16 @@ export function buildSeed(): { [K in keyof Tables]: Tables[K][] } {
     note(meena, "Calendar", "Academic calendar updated", "Cycle test 2 runs from 26 Oct to 30 Oct 2026", "/calendar", 12), note(hod, "Timetable", "Timetables are waiting for approval", "The Timetable team sent new revisions for CSE", "/department/timetables", 1),
   ];
   const snapshot = calendarEvents.map(({ id, title, type, startDate, endDate, description }) => ({ id, title, type, startDate, endDate, description }));
+  const guideAllotments: GuideAllotment[] = STUDENTS.filter(needsGuide).flatMap((s) => {
+    const guide = FACULTY.find((f) => f.id === guideOf(s));
+    return guide ? [{ id: s.rollNo, guideId: guide.id, guideName: guide.name, projectTitle: projectTitleOf(s), allottedBy: s.programme === "PHD" ? dean.name : named(`u-${hodOf(s.departmentId)}`).name, updatedAt: at("2026-08-03", "11:00") }] : [];
+  });
+  const reschedules: Reschedule[] = [{ id: "rs-1", departmentId: "CSE", sourceDate: "2026-10-02", targetDate: "2026-10-10", reason: "Gandhi Jayanti", createdBy: hod.name, createdAt: "2026-09-25T05:30:00.000Z" }];
   const settings: Setting[] = [{ id: "global", value: DEFAULT_SETTINGS }];
   return {
     user: users, material: materials, materialVersion: materialVersions, attendanceDraft: attendanceDrafts, crRecord: crRecords, calendarEvent: [...calendarEvents, ev("Industry connect week", "Event", "2026-11-17", "2026-11-20", "Dates to be confirmed with departments.")],
     calendarVersion: [{ id: "cv-1", version: 1, note: "First issue for 2026-27", publishedByName: dean.name, publishedAt: "2026-07-10T10:00:00.000Z", snapshot: snapshot.filter((e) => e.type !== "Event") }, { id: "cv-2", version: 2, note: "Added institute events and revised cycle test 2", publishedByName: dean.name, publishedAt: at(addDays(day, -12), "15:40"), snapshot }],
     activity, notification: notifications, setting: settings,
+    guideAllotment: guideAllotments, reschedule: reschedules, timetableDecision: [],
   };
 }
