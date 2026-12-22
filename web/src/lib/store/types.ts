@@ -1,0 +1,47 @@
+import type { Programme, Role } from "@/lib/permissions";
+
+export interface User { id: string; email: string; name: string; roles: Role[]; departmentId: string | null; misId: string | null; programme: Programme | null; crClassId: string | null; active: boolean; createdAt: string }
+
+export const MATERIAL_KINDS = ["Notes", "Slides", "Assignment", "Question paper", "Reference"] as const;
+export type MaterialStatus = "Draft" | "Published" | "Archived";
+export interface Material { id: string; offeringId: string; courseCode: string; courseName: string; classId: string; semesterId: string; title: string; description: string; kind: string; unit: number | null; status: MaterialStatus; ownerId: string; ownerName: string; createdAt: string; updatedAt: string }
+export interface MaterialVersion { id: string; materialId: string; version: number; fileName: string; mimeType: string; size: number; storageKey: string; uploadedAt: string }
+
+export interface AttendanceDraft { id: string; offeringId: string; courseCode: string; courseName: string; classLabel: string; date: string; slot: number; startTime: string; endTime: string; facultyId: string; absentees: string[]; total: number; status: "Not yet in MIS" | "Entered in MIS"; createdAt: string; updatedAt: string; enteredAt: string | null }
+
+export const CR_STATUSES = ["Taken", "Not taken", "Substitute", "Rescheduled"] as const;
+export type CrStatus = (typeof CR_STATUSES)[number];
+export interface CrRecord { id: string; classId: string; classLabel: string; departmentId: string; offeringId: string; courseCode: string; courseName: string; date: string; slot: number; startTime: string; endTime: string; facultyId: string; facultyName: string; status: CrStatus; substituteName: string | null; remark: string | null; markedByName: string; updatedAt: string }
+
+export const EVENT_TYPES = ["Semester", "Exam", "Holiday", "Event"] as const;
+export type EventType = (typeof EVENT_TYPES)[number];
+export interface CalendarEvent { id: string; title: string; type: EventType; startDate: string; endDate: string; description: string; published: boolean; removed: boolean; updatedAt: string }
+export type EventSnapshot = Pick<CalendarEvent, "id" | "title" | "type" | "startDate" | "endDate" | "description">;
+export interface CalendarVersion { id: string; version: number; note: string; publishedByName: string; publishedAt: string; snapshot: EventSnapshot[] }
+
+export interface Activity { id: string; userId: string; userName: string; role: string; module: string; action: string; message: string; departmentId: string | null; at: string }
+export interface Notification { id: string; userId: string; kind: string; title: string; body: string; href: string; createdAt: string; readAt: string | null }
+export interface Setting { id: string; value: unknown }
+
+export interface Tables {
+  user: User; material: Material; materialVersion: MaterialVersion; attendanceDraft: AttendanceDraft; crRecord: CrRecord;
+  calendarEvent: CalendarEvent; calendarVersion: CalendarVersion; activity: Activity; notification: Notification; setting: Setting;
+}
+export type TableName = keyof Tables;
+
+/** The part of Prisma's filter language both stores understand. */
+type Condition<V> = V | { in: V[] } | { gte?: V; lte?: V } | (V extends (infer E)[] ? { has: E } : never);
+export type Where<T> = { [K in keyof T]?: Condition<T[K]> };
+export interface FindOptions<T> { orderBy?: keyof T & string; desc?: boolean; limit?: number }
+
+export interface Table<T extends { id: string }> {
+  find(where?: Where<T>, options?: FindOptions<T>): Promise<T[]>;
+  get(id: string): Promise<T | null>;
+  insert(...rows: T[]): Promise<void>;
+  update(id: string, patch: Partial<T>): Promise<T>;
+  /** Insert, or replace the row with the same id. */
+  put(row: T): Promise<T>;
+  remove(id: string): Promise<void>;
+}
+export type Store = { [K in TableName]: Table<Tables[K]> };
+export const TABLE_NAMES: TableName[] = ["user", "material", "materialVersion", "attendanceDraft", "crRecord", "calendarEvent", "calendarVersion", "activity", "notification", "setting"];

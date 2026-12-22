@@ -1,0 +1,168 @@
+// Our own modules only. MIS, Timetable and PhD data is never copied here.
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String   @id
+  email        String   @unique
+  name         String
+  roles        String[]
+  departmentId String?
+  /// Roll number for students, faculty id for staff
+  misId        String?  @unique
+  programme    String?
+  /// Class this student represents, when they hold the CR role
+  crClassId    String?
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  @@index([departmentId])
+}
+
+model Material {
+  id           String   @id
+  offeringId   String
+  courseCode   String
+  courseName   String
+  classId      String
+  semesterId   String
+  title        String
+  description  String
+  kind         String
+  unit         Int?
+  status       String
+  ownerId      String
+  ownerName    String
+  createdAt    DateTime
+  updatedAt    DateTime
+
+  @@index([offeringId, status])
+  @@index([ownerId])
+}
+
+model MaterialVersion {
+  id         String   @id
+  materialId String
+  version    Int
+  fileName   String
+  mimeType   String
+  size       Int
+  storageKey String
+  uploadedAt DateTime
+
+  @@unique([materialId, version])
+}
+
+/// A convenience draft. The official record is in MIS.
+model AttendanceDraft {
+  id          String    @id
+  offeringId  String
+  courseCode  String
+  courseName  String
+  classLabel  String
+  /// YYYY-MM-DD, IST
+  date        String
+  slot        Int
+  startTime   String
+  endTime     String
+  facultyId   String
+  absentees   String[]
+  total       Int
+  status      String
+  createdAt   DateTime
+  updatedAt   DateTime
+  enteredAt   DateTime?
+
+  @@unique([offeringId, date, slot])
+  @@index([facultyId, status])
+}
+
+model CrRecord {
+  id             String   @id
+  classId        String
+  classLabel     String
+  departmentId   String
+  offeringId     String
+  courseCode     String
+  courseName     String
+  date           String
+  slot           Int
+  startTime      String
+  endTime        String
+  facultyId      String
+  facultyName    String
+  status         String
+  substituteName String?
+  remark         String?
+  markedByName   String
+  updatedAt      DateTime
+
+  @@unique([classId, date, slot])
+  @@index([facultyId, date])
+  @@index([departmentId, date])
+}
+
+model CalendarEvent {
+  id          String   @id
+  title       String
+  type        String
+  startDate   String
+  endDate     String
+  description String
+  /// Draft events are visible to the Dean only
+  published   Boolean
+  /// A deletion that takes effect at the next publish
+  removed     Boolean  @default(false)
+  updatedAt   DateTime
+
+  @@index([startDate])
+}
+
+model CalendarVersion {
+  id              String   @id
+  version         Int      @unique
+  note            String
+  publishedByName String
+  publishedAt     DateTime
+  snapshot        Json
+}
+
+model Activity {
+  id           String   @id
+  userId       String
+  userName     String
+  role         String
+  module       String
+  action       String
+  message      String
+  departmentId String?
+  at           DateTime
+
+  @@index([at])
+  @@index([userId, at])
+  @@index([departmentId, at])
+}
+
+model Notification {
+  id        String    @id
+  userId    String
+  kind      String
+  title     String
+  body      String
+  href      String
+  createdAt DateTime
+  readAt    DateTime?
+
+  @@index([userId, createdAt])
+}
+
+model Setting {
+  id    String @id
+  value Json
+}
