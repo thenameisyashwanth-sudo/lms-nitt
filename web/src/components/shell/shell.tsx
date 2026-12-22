@@ -4,7 +4,7 @@ import { useTheme } from "next-themes";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
+import { Suspense, useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { setView, signOutAction } from "@/app/actions/session";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -100,7 +100,8 @@ export function Shell({ brand, brandMark, groups, counts, unread, user, view, ch
       <aside className={cn("no-print sticky top-0 hidden h-dvh shrink-0 flex-col bg-sidebar text-sidebar-foreground md:flex", collapsed ? "w-17" : "w-66")}>
         <Link href="/" className="flex h-16 items-center border-b border-sidebar-border px-4 focus-visible:outline-white">{collapsed ? brandMark : brand}<span className="sr-only">{collapsed ? "NIT Tiruchirappalli LMS, dashboard" : ", dashboard"}</span></Link>
         {view && !collapsed && <RoleSwitch view={view} />}
-        <NavList groups={groups} collapsed={collapsed} counts={counts} />
+        {/* Suspense lets React start each part of the frame separately, so a slow phone never freezes on all of it at once. */}
+        <Suspense><NavList groups={groups} collapsed={collapsed} counts={counts} /></Suspense>
         <button type="button" onClick={toggle} aria-expanded={!collapsed} className={cn("m-3 flex min-h-9 items-center gap-3 rounded-md px-2.5 text-sm text-sidebar-muted hover:bg-sidebar-active/60 hover:text-white focus-visible:outline-white", collapsed && "justify-center px-0")}>
           {collapsed ? <ChevronsRight aria-hidden className="size-4.5" /> : <ChevronsLeft aria-hidden className="size-4.5" />}
           <span className={cn(collapsed && "sr-only")}>{collapsed ? "Expand sidebar" : "Collapse sidebar"}</span>
@@ -128,7 +129,7 @@ export function Shell({ brand, brandMark, groups, counts, unread, user, view, ch
             <Button variant="ghost" size="icon" className="relative" onClick={() => router.push("/notifications")} aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}>
               <Bell />{unread > 0 && <span aria-hidden className="absolute top-1 right-1 grid h-4 min-w-4 place-items-center rounded-full bg-brass-line px-1 text-[0.65rem] font-bold text-[#17202f]">{unread > 9 ? "9+" : unread}</span>}
             </Button>
-            <UserMenu user={user} />
+            <Suspense><UserMenu user={user} /></Suspense>
           </div>
         </header>
         <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[86rem] flex-1 px-4 pt-5 pb-28 outline-none sm:px-6 md:pt-7 md:pb-12">{children}</main>
