@@ -3,7 +3,7 @@ import { signIn, type UserKey } from "./helpers";
 
 const ADMIN = ["/admin/users", "/admin/integrations", "/admin/settings", "/admin/activity"];
 const DEPARTMENT = ["/department", "/department/timetables", "/department/reschedule", "/department/activity"];
-const DEAN_ONLY = ["/calendar/edit", "/institute", "/institute/CSE"];
+const DEAN_ONLY = ["/calendar/edit", "/calendar/upload", "/institute", "/institute/CSE"];
 const TEACHING = ["/attendance-assistant", "/attendance-assistant/CSPC51-CSE-BTECH-2024-A_2026-10-15_2", "/pending-mis"];
 const STUDENT_ONLY = ["/marks", "/attendance", "/projects", "/phd"];
 const NOT_FOR_STUDENTS = [...ADMIN, ...DEPARTMENT, ...DEAN_ONLY, ...TEACHING, "/guide-allotment", "/faculty-attendance"];

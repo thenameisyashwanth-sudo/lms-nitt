@@ -60,6 +60,17 @@ describe.skipIf(!url)("the common database", async () => {
     expect((await timetable.getSessions(cls, move.targetDate)).map((s) => s.movedFrom)).toEqual(before.map(() => move.sourceDate));
     await expect(timetable.rescheduleDay(move)).rejects.toThrow(/already part/);
   });
+  it("keeps an uploaded calendar, and its holidays stop classes only once it is published", async () => {
+    const cls = { scope: "class", id: "CSE-BTECH-2024-A" } as const, date = "2026-10-15", id = "test-sheet";
+    const days = [{ date, workingDay: null, title: "Test holiday", type: "Holiday" as const }];
+    await store.calendarSheet.insert({ id, programmes: "B.Tech.", session: "July 2026", status: "Draft", days, fileName: "a.pdf", size: 1, storageKey: "k", uploadedByName: "Dean", createdAt: "2026-10-15T05:00:00.000Z", publishedAt: null });
+    try {
+      expect(await store.calendarSheet.get(id)).toMatchObject({ days, publishedAt: null });
+      expect((await timetable.getSessions(cls, date)).length).toBeGreaterThan(0);
+      await store.calendarSheet.update(id, { status: "Published", publishedAt: "2026-10-15T06:00:00.000Z" });
+      expect(await timetable.getSessions(cls, date)).toEqual([]);
+    } finally { await store.calendarSheet.remove(id); }
+  });
   it("approves, then publishes, and keeps the decision", async () => {
     const classId = "CSE-BTECH-2024-A", by = "HOD";
     await expect(timetable.actOnWorkflow({ classId, action: "publish", by })).rejects.toThrow(/already awaiting approval/);

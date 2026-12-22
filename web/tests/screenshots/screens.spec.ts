@@ -8,7 +8,7 @@ const SCREENS: [UserKey, "department" | undefined, string, Record<string, string
   ["cr", undefined, "cr", { "mark-classes": "/cr" }],
   ["faculty", undefined, "faculty", { dashboard: "/", "attendance-assistant": "/attendance-assistant", "attendance-sheet": "/attendance-assistant/CSPC51-CSE-BTECH-2024-A_2026-10-15_2", "pending-mis": "/pending-mis", materials: "/materials", "project-students": "/guide-allotment", "faculty-attendance": "/faculty-attendance" }],
   ["hod", "department", "hod", { dashboard: "/", overview: "/department", timetables: "/department/timetables", reschedule: "/department/reschedule", "guide-allotment": "/guide-allotment", activity: "/department/activity" }],
-  ["dean", undefined, "dean", { dashboard: "/", institute: "/institute", department: "/institute/CSE", "calendar-editor": "/calendar/edit", "phd-guides": "/guide-allotment" }],
+  ["dean", undefined, "dean", { dashboard: "/", institute: "/institute", department: "/institute/CSE", "calendar-editor": "/calendar/edit", "calendar-upload": "/calendar/upload", "phd-guides": "/guide-allotment" }],
   ["admin", undefined, "admin", { dashboard: "/", users: "/admin/users", integrations: "/admin/integrations", settings: "/admin/settings", "activity-log": "/admin/activity" }],
 ];
 test.describe.configure({ mode: "parallel" });

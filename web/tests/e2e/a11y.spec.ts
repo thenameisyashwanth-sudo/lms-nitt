@@ -7,7 +7,7 @@ const PAGES: [UserKey, "department" | undefined, string[]][] = [
   ["mtech", undefined, ["/projects", "/advisor", "/notifications", "/activity"]],
   ["faculty", undefined, ["/", "/attendance-assistant", "/attendance-assistant/CSPC51-CSE-BTECH-2024-A_2026-10-15_2", "/pending-mis", "/courses/CSPC51-CSE-BTECH-2024-A", "/guide-allotment"]],
   ["hod", "department", ["/", "/department", "/department/timetables", "/department/reschedule", "/guide-allotment", "/faculty-attendance"]],
-  ["dean", undefined, ["/", "/institute", "/calendar/edit"]],
+  ["dean", undefined, ["/", "/institute", "/calendar/edit", "/calendar/upload"]],
   ["admin", undefined, ["/", "/admin/users", "/admin/integrations", "/admin/settings", "/admin/activity"]],
   ["cr", undefined, ["/cr"]],
   ["phd", undefined, ["/", "/phd"]],
