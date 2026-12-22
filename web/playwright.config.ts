@@ -8,7 +8,8 @@ export default defineConfig({
   outputDir: "test-results",
   timeout: 120_000,
   expect: { timeout: 15_000 },
-  workers: 3,
+  // Two keeps the dev server steady on a laptop with 8 GB of memory.
+  workers: 2,
   reporter: [["list"]],
   use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, baseURL: `http://localhost:${PORT}`, screenshot: "only-on-failure" },
   webServer: {
