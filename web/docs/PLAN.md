@@ -10,7 +10,7 @@ Each phase ends with lint, type check, tests, a build and screenshots at 1440px 
 | 4. Learning materials | Upload, versions, publish, archive, filters, class-only downloads | Done |
 | 5. Academics | Courses, marks, official attendance, projects, PhD workspace | Done |
 | 6. Governance | HOD department view and rescheduling, Dean overview and guide allotment, CR marking, administration | Done |
-| 7. Polish | End-to-end and accessibility tests, performance, README, demo script | Done |
+| 7. Polish | End-to-end and accessibility tests, performance, README, demo script | Done, except that the student dashboard scores 84 in Lighthouse on a simulated phone (goal 90) |
 
 ## Decisions made with a default
 
