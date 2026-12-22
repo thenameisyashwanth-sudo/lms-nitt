@@ -6,7 +6,7 @@ The LMS uses two PostgreSQL schemas:
 
 | Schema | Whose | What the LMS may do |
 |---|---|---|
-| `lms` | Ours. 13 tables, listed in [`database/lms-tables.sql`](../database/lms-tables.sql) | Read and write |
+| `lms` | Ours. 14 tables, listed in [`database/lms-tables.sql`](../database/lms-tables.sql) | Read and write |
 | `campus` | Yours. The views below, over your own tables | Read only |
 
 Your tables can have any names and any shape. Only the views must match. If you rename a table later, change the view and the LMS keeps working.

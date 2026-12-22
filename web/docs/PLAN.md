@@ -5,7 +5,7 @@ Each phase ends with lint, type check, tests, a build and screenshots at 1440px 
 | Phase | What it covers | State |
 |---|---|---|
 | 1. Foundation | Design tokens, shell, demo login, permission matrix with tests, adapters with mock data, contracts | Done |
-| 2. Common features | Dashboards, calendar and editor, timetable, reports, activity, notifications, search | Done |
+| 2. Common features | Dashboards, calendar (PDF upload with working days, and institute events), timetable, reports, activity, notifications, search | Done |
 | 3. Attendance assistant | Four ways to mark, autosave, drafts, pending MIS list, exports | Done |
 | 4. Learning materials | Upload, versions, publish, archive, filters, class-only downloads | Done |
 | 5. Academics | Courses, marks, official attendance, projects, PhD workspace | Done |

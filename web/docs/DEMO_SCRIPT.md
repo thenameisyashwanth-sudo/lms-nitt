@@ -7,7 +7,7 @@ About 13 minutes. Run `npm run dev`, open http://localhost:3000 and use the demo
 3. **Student, Ananya Krishnan (2 minutes).** The bell shows the new material. **Marks and attendance in MIS** opens the MIS website, because the LMS has no access to those records. Press Ctrl+K and search for "subnetting".
 4. **Class Representative, Rahul Verma (1 minute).** **Mark today's classes** shows only classes that have started. Mark one as taken by a substitute.
 5. **HOD, Dr. S. Venkatesh (2 minutes).** Switch from **My Teaching** to **Department**. Open **Reschedule a working day**, move Friday 23 Oct to Sunday 25 Oct, preview, and confirm. Approve a timetable under **Department timetables**.
-6. **Dean, Prof. Lakshmi Narayanan (1 minute).** Edit the academic calendar draft and publish it. Allot a guide to a PhD scholar.
+6. **Dean, Prof. Lakshmi Narayanan (1 minute).** Upload the academic calendar PDF, check the days the LMS read from it, and publish. Sign in as a student to see it and download the PDF. Allot a guide to a PhD scholar.
 7. **PhD scholar, Arvind Ramanathan (1 minute).** **PhD workspace** shows the milestones from the PhD team.
 8. **Super user (1 minute).** The **Full activity log** lists everything you just did. **Integration status** shows where each system's data comes from.
 

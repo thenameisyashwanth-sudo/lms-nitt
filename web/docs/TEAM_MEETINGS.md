@@ -20,7 +20,7 @@ Meet the database team first. Their answers decide how the other two connect.
 **Give them**
 
 - `docs/COMMON_DATABASE.md`: the steps, and every view we read
-- `database/lms-tables.sql`: our 13 tables, ready to run
+- `database/lms-tables.sql`: our 14 tables, ready to run
 - `database/campus-views.template.sql`: views to fill in with their column names
 - `database/lms-login.sql`: a login that can change only our schema
 
