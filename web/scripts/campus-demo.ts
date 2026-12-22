@@ -1,7 +1,12 @@
 /** Creates a stand-in "campus" schema with fictional data. It refuses to run where that schema already exists. */
 import { config } from "dotenv";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import pg from "pg";
 config({ path: [".env.local", ".env"], quiet: true });
+// Start from the original demo data, not from what someone clicked in the JSON demo on this computer.
+process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "lms-demo-"));
 
 async function main() {
   const { CAMPUS_VIEWS } = await import("../src/lib/integrations/campus/contract");

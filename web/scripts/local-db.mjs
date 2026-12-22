@@ -47,7 +47,7 @@ if (psql("nitt_common", "select count(*) from lms.users") === "0") run("db:seed"
 
 if (process.argv.includes("--print")) { console.log(url); process.exit(0); }
 // Point the app at it. Only blank or demo values in .env.local are replaced.
-const FILE = ".env.local";
+const FILE = process.env.ENV_FILE ?? ".env.local";
 let text = readFileSync(existsSync(FILE) ? FILE : ".env.example", "utf8");
 const set = (key, value, replaceable) => {
   const line = new RegExp(`^${key}=(.*)$`, "m"), found = line.exec(text);
@@ -57,5 +57,8 @@ const set = (key, value, replaceable) => {
 };
 set("DATABASE_URL", url, /^$|@127\.0\.0\.1:5433\/nitt_common$/);
 for (const k of ["CAMPUS_MODE", "TIMETABLE_MODE", "PHD_MODE"]) set(k, "database", /^(|mock)$/);
+// Settings from before MIS became a link
+set("MIS_MODE", "portal", /^(|mock)$/);
+set("MIS_PORTAL_URL", "https://misreg.nitt.edu/STUDENTREG", /^(|https:\/\/misnew\.nitt\.edu\/)$/);
 writeFileSync(FILE, text);
 console.log(`\nThe local database is running and ${FILE} points at it. Start the app with: npm run dev`);
