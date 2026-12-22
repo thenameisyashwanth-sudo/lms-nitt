@@ -124,6 +124,23 @@ CREATE TABLE "lms"."calendar_versions" (
 );
 
 -- CreateTable
+CREATE TABLE "lms"."calendar_sheets" (
+    "id" TEXT NOT NULL,
+    "programmes" TEXT NOT NULL,
+    "session" TEXT NOT NULL,
+    "status" TEXT NOT NULL,
+    "days" JSONB NOT NULL,
+    "file_name" TEXT NOT NULL,
+    "size" INTEGER NOT NULL,
+    "storage_key" TEXT NOT NULL,
+    "uploaded_by_name" TEXT NOT NULL,
+    "created_at" TIMESTAMP(3) NOT NULL,
+    "published_at" TIMESTAMP(3),
+
+    CONSTRAINT "calendar_sheets_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "lms"."activities" (
     "id" TEXT NOT NULL,
     "user_id" TEXT NOT NULL,
@@ -236,6 +253,9 @@ CREATE INDEX "calendar_events_start_date_idx" ON "lms"."calendar_events"("start_
 
 -- CreateIndex
 CREATE UNIQUE INDEX "calendar_versions_version_key" ON "lms"."calendar_versions"("version");
+
+-- CreateIndex
+CREATE INDEX "calendar_sheets_status_idx" ON "lms"."calendar_sheets"("status");
 
 -- CreateIndex
 CREATE INDEX "activities_at_idx" ON "lms"."activities"("at");

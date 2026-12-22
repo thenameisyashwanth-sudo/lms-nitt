@@ -20,6 +20,11 @@ export interface CalendarEvent { id: string; title: string; type: EventType; sta
 export type EventSnapshot = Pick<CalendarEvent, "id" | "title" | "type" | "startDate" | "endDate" | "description">;
 export interface CalendarVersion { id: string; version: number; note: string; publishedByName: string; publishedAt: string; snapshot: EventSnapshot[] }
 
+/** One date of an uploaded calendar. */
+export interface CalendarDay { date: string; workingDay: number | null; title: string; type: EventType | null }
+/** A calendar PDF from the Academic Office, with the days read from it. Only Published ones leave the Dean's screens. */
+export interface CalendarSheet { id: string; programmes: string; session: string; status: "Draft" | "Published" | "Replaced"; days: CalendarDay[]; fileName: string; size: number; storageKey: string; uploadedByName: string; createdAt: string; publishedAt: string | null }
+
 export interface Activity { id: string; userId: string; userName: string; role: string; module: string; action: string; message: string; departmentId: string | null; at: string }
 export interface Notification { id: string; userId: string; kind: string; title: string; body: string; href: string; createdAt: string; readAt: string | null }
 /** Decisions made in the LMS that other teams read. The id is the roll number. */
@@ -32,7 +37,7 @@ export interface Setting { id: string; value: unknown }
 
 export interface Tables {
   user: User; material: Material; materialVersion: MaterialVersion; attendanceDraft: AttendanceDraft; crRecord: CrRecord;
-  calendarEvent: CalendarEvent; calendarVersion: CalendarVersion; activity: Activity; notification: Notification; setting: Setting;
+  calendarEvent: CalendarEvent; calendarVersion: CalendarVersion; calendarSheet: CalendarSheet; activity: Activity; notification: Notification; setting: Setting;
   guideAllotment: GuideAllotment; reschedule: Reschedule; timetableDecision: TimetableDecision;
 }
 export type TableName = keyof Tables;
@@ -52,4 +57,4 @@ export interface Table<T extends { id: string }> {
   remove(id: string): Promise<void>;
 }
 export type Store = { [K in TableName]: Table<Tables[K]> };
-export const TABLE_NAMES: TableName[] = ["user", "material", "materialVersion", "attendanceDraft", "crRecord", "calendarEvent", "calendarVersion", "activity", "notification", "setting", "guideAllotment", "reschedule", "timetableDecision"];
+export const TABLE_NAMES: TableName[] = ["user", "material", "materialVersion", "attendanceDraft", "crRecord", "calendarEvent", "calendarVersion", "calendarSheet", "activity", "notification", "setting", "guideAllotment", "reschedule", "timetableDecision"];

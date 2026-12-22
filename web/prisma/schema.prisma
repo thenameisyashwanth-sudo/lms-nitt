@@ -147,6 +147,24 @@ model CalendarVersion {
   @@schema("lms")
 }
 
+model CalendarSheet {
+  id             String    @id
+  programmes     String
+  session        String
+  status         String
+  days           Json
+  fileName       String    @map("file_name")
+  size           Int
+  storageKey     String    @map("storage_key")
+  uploadedByName String    @map("uploaded_by_name")
+  createdAt      DateTime  @map("created_at")
+  publishedAt    DateTime? @map("published_at")
+
+  @@index([status])
+  @@map("calendar_sheets")
+  @@schema("lms")
+}
+
 model Activity {
   id           String   @id
   userId       String   @map("user_id")

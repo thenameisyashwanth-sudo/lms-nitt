@@ -124,7 +124,7 @@ export function buildSeed(): { [K in keyof Tables]: Tables[K][] } {
   return {
     user: users, material: materials, materialVersion: materialVersions, attendanceDraft: attendanceDrafts, crRecord: crRecords, calendarEvent: [...calendarEvents, ev("Industry connect week", "Event", "2026-11-17", "2026-11-20", "Dates to be confirmed with departments.")],
     calendarVersion: [{ id: "cv-1", version: 1, note: "First issue for 2026-27", publishedByName: dean.name, publishedAt: "2026-07-10T10:00:00.000Z", snapshot: snapshot.filter((e) => e.type !== "Event") }, { id: "cv-2", version: 2, note: "Added institute events and revised cycle test 2", publishedByName: dean.name, publishedAt: at(addDays(day, -12), "15:40"), snapshot }],
-    activity, notification: notifications, setting: settings,
+    calendarSheet: [], activity, notification: notifications, setting: settings,
     guideAllotment: guideAllotments, reschedule: reschedules, timetableDecision: [],
   };
 }
