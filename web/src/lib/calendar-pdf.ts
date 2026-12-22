@@ -19,7 +19,8 @@ const capital = (w: string) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCas
 export function tidyTitle(raw: string): string {
   const text = raw.replace(/\s*[–—]\s*(?=[IVX]+\b)/g, " ").replace(/\s*\/\s*/g, " / ").replace(/\s+/g, " ").trim();
   const name = HOLIDAY.test(text) || FEST.test(text);
-  const words = text.replace(/[A-Za-z.]+/g, (w, at: number) => {
+  const words = text.replace(/[A-Za-z.’']+/g, (w, at: number) => {
+    if (/^(UN|UL)$/.test(w)) return w.toLowerCase();
     if (KEEP.test(w) || /[a-z]/.test(w)) return w;
     return name || PROPER.has(w) || !/[A-Za-z0-9]/.test(text.slice(0, at)) ? capital(w) : w.toLowerCase();
   });
@@ -104,20 +105,6 @@ export function readCalendarText(all: TextItem[]): ReadCalendar | null {
   const [first, last] = [counted[0]?.date ?? "9", counted.at(-1)?.date ?? "0"];
   for (const d of days) if (d.title) d.type = typeOf(d.title, !d.workingDay && d.date > first && d.date < last && weekday(d.date) % 6 !== 0);
   return { programmes: named?.[1].trim() ?? "", session: named ? capital(named[2].split(/\s+/)[0]) + " " + named[2].split(/\s+/)[1] : "", days };
-}
-
-export async function readCalendarPdf(data: Uint8Array): Promise<ReadCalendar | null> {
-  const { getDocumentProxy } = await import("unpdf");
-  // The reader takes over the bytes it is given, so it gets a copy.
-  const pdf = await getDocumentProxy(data.slice());
-  try {
-    for (let n = 1; n <= Math.min(pdf.numPages, 4); n++) {
-      const { items } = await (await pdf.getPage(n)).getTextContent();
-      const found = readCalendarText(items.flatMap((i) => ("str" in i ? [{ text: i.str, x: i.transform[4] as number, y: i.transform[5] as number, width: i.width, height: i.height }] : [])));
-      if (found) return found;
-    }
-    return null;
-  } finally { await pdf.destroy(); }
 }
 
 /** Things the Dean should look at before publishing. */

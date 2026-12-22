@@ -2,18 +2,19 @@ import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { addDays, fmtLongDate, fmtRange, monthLabel, weekday } from "@/lib/dates";
-import type { EventSnapshot, EventType } from "@/lib/store";
+import type { ShownEvent } from "@/lib/services/calendar-sheets";
+import type { CalendarDay, EventSnapshot } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { EmptyState, StatusOf } from "./page";
+import { TINT } from "./event-tint";
+import { EmptyState, RowLink, StatusOf } from "./page";
 
-const TINT: Record<EventType, string> = { Semester: "bg-secondary text-secondary-foreground", Exam: "bg-danger-soft text-destructive", Holiday: "bg-success-soft text-success", Event: "bg-brass-soft text-brass" };
-
-export function MonthView({ month, today, events, hrefFor }: { month: string; today: string; events: EventSnapshot[]; hrefFor: (month: string) => string }) {
+export function MonthView({ month, today, events, days, hrefFor }: { month: string; today: string; events: EventSnapshot[]; /** Working day numbers, when the calendar has them */ days?: CalendarDay[]; hrefFor: (month: string) => string }) {
   const first = `${month}-01`;
   const start = addDays(first, -((weekday(first) + 6) % 7));
   const cells = Array.from({ length: 42 }, (_, i) => addDays(start, i));
   const weeks = [0, 1, 2, 3, 4, 5].map((w) => cells.slice(w * 7, w * 7 + 7)).filter((w) => w.some((d) => d.startsWith(month)));
   const on = (d: string) => events.filter((e) => e.startDate <= d && d <= e.endDate);
+  const numbers = new Map(days?.map((d) => [d.date, d.workingDay]));
   const inMonth = events.filter((e) => e.startDate.slice(0, 7) <= month && month <= e.endDate.slice(0, 7));
   return (
     <div>
@@ -34,8 +35,9 @@ export function MonthView({ month, today, events, hrefFor }: { month: string; to
               {week.map((d) => {
                 const list = on(d);
                 return (
-                  <td key={d} className={cn("h-14 border-b border-l p-1 align-top first:border-l-0 sm:h-24", !d.startsWith(month) && "bg-muted/60 text-muted-foreground")}>
-                    <time dateTime={d} aria-label={fmtLongDate(d)} className={cn("inline-grid size-6 place-items-center rounded-full text-xs", d === today && "bg-brass-line font-bold text-[#17202f]")}>{Number(d.slice(8))}</time>
+                  <td key={d} className={cn("h-14 border-b border-l p-1 align-top first:border-l-0 sm:h-24", (!d.startsWith(month) || (days && weekday(d) % 6 === 0)) && "bg-muted/60", !d.startsWith(month) && "text-muted-foreground")}>
+                    <time dateTime={d} aria-label={fmtLongDate(d)} className={cn("inline-grid size-6 align-top place-items-center rounded-full text-xs", d === today && "bg-brass-line font-bold text-[#17202f]")}>{Number(d.slice(8))}</time>
+                    {numbers.get(d) && d.startsWith(month) && <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums max-sm:block max-sm:pl-1 max-sm:text-[0.6875rem] sm:float-right sm:pt-1 sm:pr-1"><span className="sr-only">Working </span>Day {numbers.get(d)}</span>}
                     {list.slice(0, 3).map((e) => <span key={e.id} title={e.title} className={cn("mt-0.5 block truncate rounded-sm px-1 text-xs max-sm:h-1.5 max-sm:text-[0px]", TINT[e.type])}>{e.title}</span>)}
                     {list.length > 3 && <span className="text-xs text-muted-foreground">{list.length - 3} more</span>}
                   </td>
@@ -50,13 +52,14 @@ export function MonthView({ month, today, events, hrefFor }: { month: string; to
   );
 }
 
-export function EventList({ events, compact }: { events: EventSnapshot[]; compact?: boolean }) {
+export function EventList({ events, compact }: { events: ShownEvent[]; /** For dashboards: short rows that open the calendar */ compact?: boolean }) {
   if (!events.length) return <EmptyState title="Nothing to show" body="No events match. Clear the filters to see the full calendar." />;
+  if (compact) return <ul className="divide-y">{events.map((e) => <RowLink key={e.id} href={`/calendar?${new URLSearchParams({ c: e.calendarId ?? "events", month: e.startDate.slice(0, 7) })}`} end={<StatusOf value={e.type} />}><span className="block font-medium">{e.title}</span><span className="block text-muted-foreground tabular-nums">{fmtRange(e.startDate, e.endDate)}{e.audience && `, ${e.audience}`}</span></RowLink>)}</ul>;
   return (
     <ul className="divide-y">
       {events.map((e) => (
-        <li key={e.id} className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-1 text-sm", compact ? "py-2.5 first:pt-0 last:pb-0" : "px-4 py-3 sm:px-5")}>
-          <span className="min-w-0"><span className="block font-medium">{e.title}</span><span className="block text-muted-foreground tabular-nums">{fmtRange(e.startDate, e.endDate)}</span>{e.description && !compact && <span className="mt-0.5 block text-muted-foreground">{e.description}</span>}</span>
+        <li key={e.id} className={"flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-4 py-3 text-sm sm:px-5"}>
+          <span className="min-w-0"><span className="block font-medium">{e.title}</span><span className="block text-muted-foreground tabular-nums">{fmtRange(e.startDate, e.endDate)}</span>{e.description && <span className="mt-0.5 block text-muted-foreground">{e.description}</span>}</span>
           <StatusOf value={e.type} />
         </li>
       ))}

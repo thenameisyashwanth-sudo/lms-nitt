@@ -48,6 +48,16 @@ export function Panel({ title, source, action, children, className, flush }: { t
 
 export const TextLink = ({ href, children }: { href: string; children: React.ReactNode }) => <Link href={href} className="text-sm font-medium text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary">{children}</Link>;
 
+/** A list row that opens the thing it describes. The whole row is the link. */
+export const RowLink = ({ href, end, children }: { href: string; end?: React.ReactNode; children: React.ReactNode }) => (
+  <li className="py-1 first:pt-0 last:pb-0">
+    <Link href={href} className="group -mx-2 flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
+      <span className="min-w-0 flex-1">{children}</span>{end}
+      <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" />
+    </Link>
+  </li>
+);
+
 export function EmptyState({ title, body, action }: { title: string; body?: string; action?: { label: string; href: string } }) {
   return (
     <div className="flex flex-col items-center px-4 py-9 text-center">
@@ -78,7 +88,7 @@ const TONES: Record<Tone, string> = {
 export const Status = ({ tone = "neutral", children }: { tone?: Tone; children: React.ReactNode }) => <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap", TONES[tone])}>{children}</span>;
 
 const STATUS_TONE: Record<string, Tone> = {
-  Published: "success", Draft: "warning", Archived: "neutral", "Not yet in MIS": "warning", "Entered in MIS": "success", Completed: "success", Taken: "success", "Not taken": "danger", Substitute: "info", Rescheduled: "brass",
+  Published: "success", Draft: "warning", Archived: "neutral", Replaced: "neutral", "Not yet in MIS": "warning", "Entered in MIS": "success", Completed: "success", Taken: "success", "Not taken": "danger", Substitute: "info", Rescheduled: "brass",
   "Awaiting approval": "warning", "Changes requested": "danger", Approved: "info", Submitted: "success", Due: "warning", "Not started": "neutral", "In progress": "info", Held: "success", "Not held": "danger",
   Semester: "info", Exam: "danger", Holiday: "success", Event: "brass", "Guide allotted": "success", "Awaiting allotment": "warning",
 };

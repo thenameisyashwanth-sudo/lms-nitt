@@ -28,7 +28,8 @@ const entriesOf = (versionId: string, f: Filter, day: number | null = null) => r
 const publicVersion = (v: VersionRow): t.TimetableVersion => t.versionSchema.parse(v);
 const publicEntry = (e: EntryRow): t.TimetableEntry => t.entrySchema.parse(e);
 const versionOn = async (date: string): Promise<VersionRow | undefined> => (await read(versionRow, `${VERSIONS} where v.effective_from <= $1::date and $1::date <= coalesce(v.effective_to, s.end_date) order by v.effective_from desc limit 1`, [date]))[0];
-const isHoliday = async (date: string) => (await getCalendar()).events.some((e) => e.type === "Holiday" && e.startDate <= date && date <= e.endDate);
+// TODO(confirm): a holiday on any published calendar is a holiday for every class.
+const isHoliday = async (date: string) => (await getCalendar()).events.some((e) => e.type === "Holiday" && e.startDate <= date && date <= e.endDate) || (await store.calendarSheet.find({ status: "Published" })).some((s) => s.days.some((d) => d.date === date && d.type === "Holiday"));
 const isWeekend = (date: string) => weekday(date) === 0 || weekday(date) === 6;
 const toSession = (e: EntryRow, date: string, movedFrom: string | null): t.ClassSession => ({ ...publicEntry(e), date, start: e.start, end: e.end, movedFrom });
 

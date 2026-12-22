@@ -20,7 +20,7 @@ describe("reading the July 2026 calendar", () => {
   it.each([
     ["2026-08-27", 1, "Institute opens for July 2026 session", "Semester"], ["2026-09-08", 8, "1st CCM and course plan approval", "Semester"],
     ["2026-10-12", 29, "1st assessment", "Exam"], ["2026-10-15", 32, "", null], ["2026-10-20", null, "Dussehra (Vijayadashmi)", "Holiday"],
-    ["2026-11-06", 47, "", null], ["2026-12-04", 66, "3rd CCM", "Semester"], ["2026-12-10", 70, "Closure of all class work & final attendance submission in MIS", "Semester"],
+    ["2026-10-02", null, "Mahatma Gandhi’s Birthday", "Holiday"], ["2026-08-26", null, "Milad-un-Nabi *", "Holiday"], ["2026-11-06", 47, "", null], ["2026-12-04", 66, "3rd CCM", "Semester"], ["2026-12-10", 70, "Closure of all class work & final attendance submission in MIS", "Semester"],
     ["2026-12-11", 71, "Compilation of attendance & display of prevented list", "Semester"], ["2026-12-14", 72, "Final assessment (laboratory)", "Exam"],
     ["2026-09-25", null, "Festember", "Event"], ["2026-12-31", null, "PAC meeting (B.Tech./B.Arch.)", "Semester"], ["2027-01-01", null, "Last date for submission of control sheet", "Semester"],
   ])("%s", (date, workingDay, title, type) => {

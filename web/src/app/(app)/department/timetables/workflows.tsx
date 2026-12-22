@@ -9,9 +9,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { fmtDate } from "@/lib/dates";
+import { cn } from "@/lib/utils";
 import type { TimetableWorkflow } from "@/lib/integrations/timetable/types";
 
-export function WorkflowList({ items }: { items: TimetableWorkflow[] }) {
+export function WorkflowList({ items, opened }: { items: TimetableWorkflow[]; /** The class someone came here for */ opened?: string }) {
   const [pending, run] = useAction();
   const [asking, setAsking] = useState<TimetableWorkflow | null>(null);
   const [note, setNote] = useState("");
@@ -19,7 +20,7 @@ export function WorkflowList({ items }: { items: TimetableWorkflow[] }) {
     <Panel title="Class timetables" flush>
       <ul className="divide-y">
         {items.map((w) => (
-          <li key={w.classId} className="px-4 py-3.5 text-sm sm:px-5">
+          <li key={w.classId} id={w.classId} className={cn("scroll-mt-24 px-4 py-3.5 text-sm sm:px-5", w.classId === opened && "bg-brass-soft/60 ring-2 ring-brass-line ring-inset")}>
             <div className="flex flex-wrap items-start justify-between gap-2"><span><span className="font-medium">{w.classLabel}</span><span className="block text-muted-foreground">Revision {w.revision}, updated {fmtDate(w.updatedOn)}</span>{w.note && <span className="mt-1 block">You asked: {w.note}</span>}</span><StatusOf value={w.status} /></div>
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               {(w.status === "Awaiting approval" || w.status === "Changes requested") && <Button size="sm" disabled={pending} onClick={() => run(() => actOnTimetable({ classId: w.classId, action: "approve" }))}>Approve</Button>}
