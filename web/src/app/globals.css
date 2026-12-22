@@ -1,26 +1,137 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/inter";
 
+@custom-variant dark (&:is(.dark *));
+
+/* Navy is authority, brass is attention. Brass marks one thing per screen: "now". */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --radius: 0.5rem;
+  --background: #f3f5f9;
+  --foreground: #17202f;
+  --card: #ffffff;
+  --card-foreground: #17202f;
+  --popover: #ffffff;
+  --popover-foreground: #17202f;
+  --primary: #17335f;
+  --primary-foreground: #ffffff;
+  --secondary: #e6ebf3;
+  --secondary-foreground: #17335f;
+  --muted: #edf0f5;
+  --muted-foreground: #55617a;
+  --accent: #e6ebf3;
+  --accent-foreground: #17335f;
+  --brass: #8a5a00;
+  --brass-soft: #fbf0d7;
+  --brass-line: #d99a1c;
+  --success: #17693f;
+  --success-soft: #e0f3e8;
+  --warning: #8a4b00;
+  --warning-soft: #fdeed6;
+  --destructive: #b3261e;
+  --danger-soft: #fbe6e4;
+  --border: #d8dee9;
+  --input: #8390a8;
+  --ring: #2f62b5;
+  --sidebar: #12284b;
+  --sidebar-foreground: #d5deed;
+  --sidebar-muted: #9fb0cc;
+  --sidebar-active: #234270;
+  --sidebar-border: #26436f;
+}
+
+.dark {
+  --background: #0f1724;
+  --foreground: #e4e9f2;
+  --card: #172133;
+  --card-foreground: #e4e9f2;
+  --popover: #1c283d;
+  --popover-foreground: #e4e9f2;
+  --primary: #a9c5f5;
+  --primary-foreground: #10213d;
+  --secondary: #24324a;
+  --secondary-foreground: #dbe5f6;
+  --muted: #1f2b40;
+  --muted-foreground: #a3b0c6;
+  --accent: #26354f;
+  --accent-foreground: #e4e9f2;
+  --brass: #f2c464;
+  --brass-soft: #3a2f17;
+  --brass-line: #d99a1c;
+  --success: #7bd3a2;
+  --success-soft: #16382a;
+  --warning: #f3b76a;
+  --warning-soft: #3d2c14;
+  --destructive: #ff9b92;
+  --danger-soft: #45201f;
+  --border: #2c3a53;
+  --input: #64748f;
+  --ring: #8db4f5;
+  --sidebar: #0b1322;
+  --sidebar-foreground: #d5deed;
+  --sidebar-muted: #93a3bf;
+  --sidebar-active: #1f3354;
+  --sidebar-border: #22304a;
 }
 
 @theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-brass: var(--brass);
+  --color-brass-soft: var(--brass-soft);
+  --color-brass-line: var(--brass-line);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-destructive: var(--destructive);
+  --color-danger-soft: var(--danger-soft);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-border: var(--sidebar-border);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  * { @apply border-border; }
+  body { @apply bg-background font-sans text-foreground antialiased; }
+  h1, h2, h3 { text-wrap: balance; letter-spacing: -0.012em; }
+  table, time, .tnum { font-variant-numeric: tabular-nums; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]) { cursor: pointer; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@media print {
+  .no-print { display: none !important; }
+  body { background: white; }
 }

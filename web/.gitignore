@@ -39,3 +39,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# LMS local data, uploads, generated client, test output
+/.data/
+/src/generated/
+/test-results/
+/playwright-report/
+!.env.example
