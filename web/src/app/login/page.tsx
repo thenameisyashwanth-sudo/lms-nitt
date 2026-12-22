@@ -1,10 +1,15 @@
 import Image from "next/image";
 import { redirect } from "next/navigation";
 import building from "@/assets/administrative-building.jpg";
-import library from "@/assets/old-library.jpg";
+import library from "@/assets/central-library.jpg";
+import sign from "@/assets/institute-sign.jpg";
+import lectureHall from "@/assets/logos-lecture-hall.jpg";
+import gate from "@/assets/main-gate.jpg";
 import { demoLoginEnabled, ssoEnabled } from "@/auth";
 import { signInAsDemo, signInWithGoogle } from "@/app/actions/session";
 import { BrandMark } from "@/components/brand";
+import { CampusSlider, type Slide } from "@/components/campus-slider";
+import { SiteFooter } from "@/components/site-footer";
 import { Button } from "@/components/ui/button";
 import { portals } from "@/lib/integrations";
 import { getViewer } from "@/lib/session";
@@ -16,15 +21,12 @@ const DEMO = [
   ["206125004@nitt.edu", "Sneha Kulkarni", "MTech student, project phase"], ["406124002@nitt.edu", "Arvind Ramanathan", "PhD scholar"], ["meena.raghavan@nitt.edu", "Dr. Meena Raghavan", "Faculty, CSE"],
   ["s.venkatesh@nitt.edu", "Dr. S. Venkatesh", "HOD and faculty, CSE"], ["dean.academics@nitt.edu", "Prof. Lakshmi Narayanan", "Dean (Academics)"], ["lms.admin@nitt.edu", "LMS Administrator", "Super user"],
 ];
-const INSIDE = [
-  ["Students", "Today’s classes, notes and slides from your courses, your faculty advisor, and the academic calendar with its working days."],
-  ["Class Representatives", "Record whether each class was taken, moved or handled by a substitute."],
-  ["Faculty", "Take attendance on your phone, share materials with a class, and keep track of what still has to go into MIS."],
-  ["Heads of Department", "Approve timetables, move a working day, and allot project guides."],
-  ["PhD scholars", "Milestones, guide and doctoral committee in one view."],
-  ["Dean’s office", "Publish the academic calendar and allot guides to PhD scholars."],
+const CAMPUS: Slide[] = [
+  { src: library, name: "Central Library", alt: "The Central Library, behind its fountain and garden", crop: "object-[50%_30%]" },
+  { src: gate, name: "Main gate", alt: "The main gate with the institute’s name in Tamil, Hindi and English, and the road to the clock tower", crop: "object-[50%_60%]" },
+  { src: lectureHall, name: "Logos lecture hall complex", alt: "The entrance of the Logos lecture hall complex, among trees", crop: "object-[48%_50%]" },
+  { src: sign, name: "Institute entrance", alt: "The institute’s name on the entrance wall, with the clock tower behind", crop: "object-[50%_62%]" },
 ];
-const footerLink = "underline decoration-white/40 underline-offset-4 hover:decoration-white focus-visible:outline-white";
 
 /** The front page of the LMS. Signed-out visitors land here, so signing in is part of the first screen. */
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
@@ -32,7 +34,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const { next, error } = await searchParams;
   const target = typeof next === "string" ? next : "/";
   return (
-    <div className="flex min-h-dvh flex-col bg-card">
+    <div className="flex min-h-dvh flex-col border-t-4 border-t-institute bg-card">
       <a href="#sign-in" className="sr-only z-50 rounded-md bg-primary px-4 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3">Skip to sign in</a>
       <header className="border-b">
         <div className="mx-auto flex max-w-[90rem] items-center gap-4 px-4 py-3 sm:px-8 lg:py-4">
@@ -50,63 +52,53 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       </header>
 
       <main className="flex-1">
-        <div className="mx-auto grid max-w-[90rem] lg:grid-cols-[minmax(0,1fr)_29rem]">
-          <section className="relative flex flex-col lg:min-h-[40rem]">
-            <Image src={building} alt="The administrative building of NIT Tiruchirappalli and its clock tower" priority placeholder="blur" sizes="(min-width: 1440px) 61rem, (min-width: 1024px) 65vw, 100vw" className="h-60 w-full object-cover object-[45%_40%] sm:h-80 lg:absolute lg:inset-0 lg:h-full" />
-            <div className="relative bg-institute px-5 py-7 text-white sm:px-8 lg:mt-auto lg:max-w-[35rem] lg:px-10 lg:py-9">
-              <h1 className="text-3xl leading-[1.12] font-semibold sm:text-4xl lg:text-[2.75rem]">Learning Management System</h1>
-              <p className="mt-3 max-w-md text-base leading-relaxed text-white/90">Classes, materials, attendance and the academic calendar for everyone who studies and teaches here.</p>
-            </div>
-          </section>
-
-          <section id="sign-in" aria-labelledby="sign-in-title" className="flex flex-col justify-center px-5 py-10 sm:px-8 lg:border-l lg:px-10">
-            <h2 id="sign-in-title" className="font-display text-2xl font-semibold">Sign in</h2>
-            <p className="mt-1 text-muted-foreground">Use your institute account, which ends in @nitt.edu.</p>
-            {error && <p role="alert" className="mt-4 rounded-md bg-danger-soft px-4 py-3 text-sm text-destructive">That account cannot sign in here. Use your @nitt.edu account, or ask the LMS administrator to add you.</p>}
+        <div className="mx-auto grid max-w-[90rem] gap-x-14 gap-y-8 px-5 py-6 sm:px-8 lg:grid-cols-[minmax(0,1fr)_25rem] lg:items-center lg:py-10">
+          <div className="relative h-56 overflow-hidden rounded-2xl shadow-photo sm:h-88 lg:h-[34rem]">
+            <Image src={building} alt="The administrative building of NIT Tiruchirappalli and its clock tower" priority placeholder="blur" sizes="(min-width: 1440px) 56rem, (min-width: 1024px) 62vw, 100vw" fill className="object-cover object-[45%_36%]" />
+            <div aria-hidden className="vignette absolute inset-0" />
+          </div>
+          <section id="sign-in" aria-labelledby="page-title">
+            <h1 id="page-title" className="text-[2rem] leading-[1.15] font-semibold sm:text-[2.5rem]">Learning Management System</h1>
+            <p className="mt-3 text-muted-foreground">For students, faculty and departments of the institute.</p>
+            {error && <p role="alert" className="mt-5 rounded-md bg-danger-soft px-4 py-3 text-sm text-destructive">That account cannot sign in here. Use your @nitt.edu account, or ask the LMS administrator to add you.</p>}
             {ssoEnabled ? (
-              <form action={signInWithGoogle} className="mt-6"><input type="hidden" name="next" value={target} /><Button size="lg" className="h-12 w-full text-base">Continue with your institute account</Button></form>
+              <form action={signInWithGoogle} className="mt-7">
+                <input type="hidden" name="next" value={target} />
+                <Button size="lg" className="h-12 w-full bg-institute text-base text-white hover:bg-institute/90">Sign in with your institute account</Button>
+                <p className="mt-3 text-sm text-muted-foreground">Your account ends in @nitt.edu. Other accounts are not accepted.</p>
+              </form>
             ) : (
-              <p className="mt-5 rounded-md bg-muted px-4 py-3 text-sm text-muted-foreground">Institute sign-in is not set up on this server yet.</p>
-            )}
-            {demoLoginEnabled && (
-              <div className="mt-7">
-                <h3 className="font-semibold">Demo users</h3>
-                <p className="mt-0.5 text-sm text-muted-foreground">Fictional people, for development only.</p>
-                <ul className="mt-3 divide-y border-y">
-                  {DEMO.map(([email, name, role]) => (
-                    <li key={email}>
-                      <form action={signInAsDemo}>
-                        <input type="hidden" name="email" value={email} /><input type="hidden" name="next" value={target} />
-                        <button className="-mx-2 flex min-h-11 w-[calc(100%+1rem)] flex-wrap items-center justify-between gap-x-3 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"><span className="font-medium">{name}</span><span className="text-muted-foreground">{role}</span></button>
-                      </form>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+              <p className="mt-7 border-l-4 border-institute bg-muted px-4 py-3 text-sm">Institute sign-in is not connected on this server yet.{demoLoginEnabled && <> <a href="#demo" className="font-medium underline underline-offset-4">Choose a demo user</a></>}</p>
             )}
           </section>
         </div>
 
-        <section aria-labelledby="inside-title" className="border-t bg-background">
-          <div className="mx-auto grid max-w-[90rem] gap-10 px-5 py-14 sm:px-8 lg:grid-cols-[1fr_26rem] lg:gap-16 lg:py-20">
-            <div>
-              <h2 id="inside-title" className="font-display text-2xl font-semibold sm:text-3xl">What you will find inside</h2>
-              <dl className="mt-7 border-t">
-                {INSIDE.map(([who, what]) => <div key={who} className="grid gap-x-8 gap-y-1 border-b py-4 sm:grid-cols-[13rem_1fr]"><dt className="font-semibold">{who}</dt><dd className="max-w-prose text-muted-foreground">{what}</dd></div>)}
-              </dl>
-              <p className="mt-6 max-w-prose text-sm text-muted-foreground">Marks and official attendance stay in MIS. The LMS takes you there when you need them.</p>
+        {demoLoginEnabled && (
+          <section id="demo" aria-labelledby="demo-title" className="border-y bg-background">
+            <div className="mx-auto max-w-[90rem] px-5 py-8 sm:px-8">
+              <h2 id="demo-title" className="font-semibold">Demo users</h2>
+              <p className="mt-0.5 text-sm text-muted-foreground">Fictional people, shown during development only.</p>
+              <ul className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {DEMO.map(([email, name, role]) => (
+                  <li key={email}>
+                    <form action={signInAsDemo}>
+                      <input type="hidden" name="email" value={email} /><input type="hidden" name="next" value={target} />
+                      <button className="flex min-h-14 w-full flex-col justify-center rounded-md border bg-card px-4 py-2 text-left text-sm hover:border-institute"><span className="font-medium">{name}</span><span className="text-muted-foreground">{role}</span></button>
+                    </form>
+                  </li>
+                ))}
+              </ul>
             </div>
-            <Image src={library} alt="The old library building on campus, among trees" placeholder="blur" sizes="(min-width: 1024px) 26rem, 100vw" className="h-64 w-full rounded-lg object-cover object-[70%_60%] lg:h-full lg:max-h-[30rem]" />
-          </div>
-        </section>
+          </section>
+        )}
+
+        <div className="overflow-hidden py-14 lg:py-20">
+          <CampusSlider slides={CAMPUS} />
+          <p className="mx-auto mt-14 max-w-2xl px-5 text-center font-display text-xl leading-relaxed text-balance sm:text-2xl sm:leading-relaxed">Your classes, course files and academic calendar, in one place. Marks and official attendance stay in MIS.</p>
+        </div>
       </main>
 
-      <footer className="bg-[#12284b] text-sm text-white/85">
-        <div className="mx-auto flex max-w-[90rem] flex-wrap justify-between gap-x-12 gap-y-6 px-5 py-9 sm:px-8">
-          <address className="not-italic"><span className="block font-medium text-white">National Institute of Technology</span>Tiruchirappalli 620 015, Tamil Nadu, India</address>
-          <p className="max-w-md text-white/75">Photographs: administrative building, <a href="https://www.nitt.edu/" className={footerLink}>nitt.edu</a>. Old library, <a href="https://commons.wikimedia.org/wiki/File:Old_library_at_NIT_Trichy.jpg" className={footerLink}>fakepunju</a>, resized, <a href="https://creativecommons.org/licenses/by-sa/2.0" className={footerLink}>CC BY-SA 2.0</a>.</p>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

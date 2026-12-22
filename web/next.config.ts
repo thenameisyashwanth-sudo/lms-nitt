@@ -14,6 +14,8 @@ const nextConfig: NextConfig = {
     proxyClientMaxBodySize: "26mb",
   },
   serverExternalPackages: ["@react-pdf/renderer", "pg"],
+  // 90 is for the campus photographs, which are small originals.
+  images: { qualities: [75, 90] },
   poweredByHeader: false,
   devIndicators: false,
   async headers() {

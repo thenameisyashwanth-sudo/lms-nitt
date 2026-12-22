@@ -48,3 +48,28 @@ for (const [user, view, paths] of PAGES) {
     expect(problems).toEqual([]);
   });
 }
+
+test("the campus photographs move on, stop when focused, and stay still when motion is reduced", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/login");
+  const slider = page.getByRole("region", { name: "Campus photographs" });
+  const front = slider.locator('[aria-hidden="false"] img');
+  await page.mouse.move(0, 0);
+  await expect(front).toHaveAttribute("alt", /main gate/);
+  await page.getByRole("button", { name: /LMS Administrator/ }).focus();
+  await page.keyboard.press("Tab");
+  await expect(slider).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  const held = (await front.getAttribute("alt"))!;
+  await page.waitForTimeout(6000);
+  await expect(front).toHaveAttribute("alt", held);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(6000);
+  await expect(front).toHaveAttribute("alt", /Central Library/);
+  await slider.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(front).toHaveAttribute("alt", /main gate/);
+});
