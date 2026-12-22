@@ -2,7 +2,7 @@ import "server-only";
 import { nowIso, today } from "@/lib/clock";
 import { addDays } from "@/lib/dates";
 import { DEPARTMENTS } from "../mock/curriculum";
-import { CLASSES, CURRENT_SEMESTER, FACULTY, OFFERINGS, SEMESTERS, SLOTS, STUDENTS, facultyById, hash, heldDates, hodOf, mockState, offeringById, studentByRoll, updateMockState } from "../mock/world";
+import { CLASSES, FACULTY, OFFERINGS, SEMESTERS, SLOTS, STUDENTS, facultyById, hash, heldDates, hodOf, mockState, offeringById, studentByRoll, updateMockState } from "../mock/world";
 import type { Allotment, MisAdapter, Offering, OfferingDetail, Project, Student } from "./types";
 
 const UNITS: Record<string, [string, string][]> = {
@@ -171,7 +171,7 @@ export const mockMis: MisAdapter = {
     return { departmentId: d.id, name: d.name, faculty: FACULTY.filter((f) => f.departmentId === d.id).length, btech: count("BTECH"), mtech: count("MTECH"), phd: count("PHD"), courses: OFFERINGS.filter((o) => o.departmentId === d.id && o.current).length, averageAttendance: 81 + (hash(d.id) % 11), belowThreshold: 2 + (hash(`${d.id}b`) % 9) };
   }),
   listAnnouncements: async () => [
-    { id: "a1", title: "Cycle test 2 timetable is out", body: `Tests run in the week of ${CURRENT_SEMESTER.label.toLowerCase()} week 11. Check your hall before the day.`, date: "2026-10-09", from: "Office of the Dean (Academics)" },
+    { id: "a1", title: "Cycle test 2 timetable is out", body: "Tests run from 26 to 30 Oct. Check your hall before the day.", date: "2026-10-09", from: "Office of the Dean (Academics)" },
     { id: "a2", title: "Course feedback closes on 23 Oct", body: "Feedback is anonymous and takes about five minutes for each course.", date: "2026-10-07", from: "Office of the Dean (Academics)" },
     { id: "a3", title: "Central library open until midnight", body: "Extended hours apply on working days until the end semester exams finish.", date: "2026-10-05", from: "Central Library" },
   ],

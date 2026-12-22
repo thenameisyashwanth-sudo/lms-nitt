@@ -60,7 +60,7 @@ async function DayBody({ next, faculty, v }: P & { next: Awaited<ReturnType<type
         </div>
         {faculty && now && <Button asChild size="lg"><Link href={`/attendance-assistant/${sessionKey(now)}`}>{drafts.has(sessionKey(now)) ? "Edit attendance" : "Take attendance"}</Link></Button>}
       </div>
-      <DayLine nowTime={time} live={live} items={next.sessions.map((s) => toDayItem(s, faculty ? s.classLabel.replace(", Semester ", " sem ").replace(", Section ", " ") : s.room, faculty && live ? { href: `/attendance-assistant/${sessionKey(s)}`, action: "Take attendance", status: drafts.has(sessionKey(s)) ? "Saved" : undefined } : {}))} />
+      <DayLine nowTime={time} live={live} items={next.sessions.map((s) => toDayItem(s, faculty ? s.classLabel.replace(", Semester ", " sem ").replace(", Section ", " ") : s.room, faculty && live ? { href: `/attendance-assistant/${sessionKey(s)}`, action: "Attendance", status: drafts.has(sessionKey(s)) ? "Saved" : undefined } : {}))} />
     </>
   );
 }
@@ -123,7 +123,7 @@ export async function FacultyHome({ v }: P) {
             ) : <EmptyState title="All caught up" body="Drafts you save in the attendance assistant wait here until you enter them in MIS." />}
           </Panel>
           <Panel title="Recent uploads" action={<TextLink href="/materials">Learning materials</TextLink>}>
-            {materials.length ? <ul className="divide-y">{materials.map((m) => <li key={m.id} className="flex items-start justify-between gap-3 py-2.5 text-sm first:pt-0 last:pb-0"><span><span className="font-medium">{m.title}</span><span className="block text-muted-foreground">{m.courseCode}, {fmtDate(m.updatedAt)}</span></span><StatusOf value={m.status} /></li>)}</ul> : <EmptyState title="No uploads yet" body="Share notes, slides or assignments with your classes." action={{ label: "Upload material", href: "/materials" }} />}
+            {materials.length ? <ul className="divide-y">{materials.map((m) => <li key={m.id} className="flex items-start justify-between gap-3 py-2.5 text-sm first:pt-0 last:pb-0"><span><span className="font-medium">{m.title}</span><span className="block text-muted-foreground">{m.courseCode}, section {m.classId.at(-1)}, {fmtDate(m.updatedAt)}</span></span><StatusOf value={m.status} /></li>)}</ul> : <EmptyState title="No uploads yet" body="Share notes, slides or assignments with your classes." action={{ label: "Upload material", href: "/materials" }} />}
           </Panel>
         </div>
         <div className="space-y-5"><Upcoming /><Announcements /></div>

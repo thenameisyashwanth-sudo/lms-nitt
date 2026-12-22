@@ -45,7 +45,7 @@ export function DayLine({ items, nowTime, live = true }: { items: DayLineItem[];
             );
           })}
         </ol>
-        {inDay && <div aria-hidden className="absolute top-0 bottom-6 w-0.5 bg-brass-line" style={{ left: `${at(current)}%` }}><span className="absolute top-0 left-1/2 -translate-x-1/2 rounded-sm bg-brass-line px-1.5 text-xs font-semibold text-[#17202f] tabular-nums">{label}</span></div>}
+        {inDay && <div aria-hidden className="absolute top-0 h-6 w-0.5 bg-brass-line" style={{ left: `${at(current)}%` }}><span className="absolute top-31 left-0 h-2.5 w-0.5 bg-brass-line" /><span className="absolute top-0 left-1/2 -translate-x-1/2 rounded-sm bg-brass-line px-1.5 text-xs font-semibold text-[#17202f] tabular-nums">{label}</span></div>}
       </div>
 
       <ol className="space-y-1.5 lg:hidden">

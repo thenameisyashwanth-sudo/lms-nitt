@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
   },
   serverExternalPackages: ["@react-pdf/renderer", "pg"],
   poweredByHeader: false,
+  devIndicators: false,
   async headers() {
     return [
       {
