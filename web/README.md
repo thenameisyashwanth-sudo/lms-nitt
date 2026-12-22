@@ -89,4 +89,12 @@ Set `DATABASE_URL`, `AUTH_SECRET`, `AUTH_URL` and the Google variables. Run `npm
 - [`docs/PLAN.md`](docs/PLAN.md): phases, decisions to confirm, and what is needed before going live
 - [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md): folder layout and conventions
 
-The institute logo is not included. Place the official file at `public/brand/nitt-logo.svg`.
+## Images
+
+| File | Source |
+|---|---|
+| `public/brand/nitt-logo.png`, `src/app/icon.png` | Official emblem, from nitt.edu |
+| `src/assets/administrative-building.jpg` | nitt.edu |
+| `src/assets/old-library.jpg` | [Old library at NIT Trichy](https://commons.wikimedia.org/wiki/File:Old_library_at_NIT_Trichy.jpg) by fakepunju, resized, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0) |
+
+The emblem and the nitt.edu photograph belong to the institute. Get its approval before going live. To change the emblem everywhere, replace the two emblem files.

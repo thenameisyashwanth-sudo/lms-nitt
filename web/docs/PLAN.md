@@ -34,7 +34,7 @@ These are marked `TODO(confirm)` in the code.
 
 ## Before going live
 
-1. The institute logo file, placed at `public/brand/nitt-logo.svg`. Until then a neutral slot shows.
+1. The institute's approval to use its emblem and the nitt.edu photograph, and a larger emblem file if it has one. Sources are listed in `README.md`.
 2. A Google Workspace OAuth client, from the institute's IT team.
 3. A login to the common database, and a place for uploads. Local disk works for one server; use another `StorageAdapter` for more.
 4. The `campus` views from the database, Timetable and PhD teams. What to ask is in `docs/TEAM_MEETINGS.md`.
