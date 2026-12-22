@@ -166,13 +166,13 @@ function Marks({ sessionKey, userId, roster, saved, locked }: Props) {
 
       <div className="fixed inset-x-0 bottom-15 z-20 border-t bg-card px-4 py-2.5 shadow-[0_-4px_16px_rgb(18_40_75/0.08)] sm:px-6 md:sticky md:bottom-0 md:mt-5 md:rounded-lg md:border">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <p aria-live="polite" aria-atomic className="flex gap-5 text-sm tabular-nums"><span><strong className="text-lg text-success">{present}</strong> present</span><span><strong className="text-lg text-destructive">{absent.size}</strong> absent</span><span className="text-muted-foreground"><strong className="text-lg">{roster.length}</strong> total</span></p>
+          <p aria-live="polite" aria-atomic className="flex gap-2.5 text-xs whitespace-nowrap tabular-nums sm:gap-5 sm:text-sm"><span><strong className="text-base text-success sm:text-lg">{present}</strong> present</span><span><strong className="text-base text-destructive sm:text-lg">{absent.size}</strong> absent</span><span className="text-muted-foreground"><strong className="text-base sm:text-lg">{roster.length}</strong> total</span></p>
           {!locked && absent.size === roster.length && <p className="text-sm font-medium text-warning">Everyone is marked absent.</p>}
           {found.issues.length > 0 && <p className="text-sm font-medium text-warning">{found.issues.length} {found.issues.length === 1 ? "number needs" : "numbers need"} checking.</p>}
           <span className="ml-auto flex items-center gap-3">
             <span className="text-sm text-muted-foreground max-sm:hidden">{dirty ? "Kept on this device, not saved yet" : saved ? "Saved" : "Nothing saved yet"}</span>
-            {saved && !dirty && <Downloads kind="attendance-draft" formats={["csv"]} params={{ id: sessionKey }} />}
-            {!locked && <Button onClick={save} disabled={pending} size="lg">{pending ? "Saving" : "Save draft"}</Button>}
+            {saved && !dirty && <span className="max-sm:hidden"><Downloads kind="attendance-draft" formats={["csv"]} params={{ id: sessionKey }} /></span>}
+            {!locked && <Button onClick={save} disabled={pending} className="h-10 sm:px-6">{pending ? "Saving" : "Save draft"}</Button>}
           </span>
         </div>
       </div>

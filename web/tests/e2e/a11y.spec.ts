@@ -1,0 +1,39 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+import { signIn, type UserKey } from "./helpers";
+
+const PAGES: [UserKey, "department" | undefined, string[]][] = [
+  ["btech", undefined, ["/", "/calendar", "/timetable", "/courses", "/materials", "/marks", "/attendance", "/profile", "/reports"]],
+  ["mtech", undefined, ["/projects", "/advisor", "/notifications", "/activity"]],
+  ["faculty", undefined, ["/", "/attendance-assistant", "/attendance-assistant/CSPC51-CSE-BTECH-2024-A_2026-10-15_2", "/pending-mis", "/courses/CSPC51-CSE-BTECH-2024-A", "/guide-allotment"]],
+  ["hod", "department", ["/", "/department", "/department/timetables", "/department/reschedule", "/guide-allotment", "/faculty-attendance"]],
+  ["dean", undefined, ["/", "/institute", "/calendar/edit"]],
+  ["admin", undefined, ["/", "/admin/users", "/admin/integrations", "/admin/settings", "/admin/activity"]],
+  ["cr", undefined, ["/cr"]],
+  ["phd", undefined, ["/", "/phd"]],
+];
+test.describe.configure({ mode: "parallel" });
+for (const [user, view, paths] of PAGES) {
+  test(`${user} pages meet WCAG 2.2 AA in light and dark, and fit a phone`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+    await signIn(page, user, view);
+    const problems: string[] = [];
+    for (const path of paths) {
+      await page.goto(path);
+      await expect(page.locator("main h1").first(), path).toBeVisible();
+      await expect(page.locator("[data-slot=skeleton]"), path).toHaveCount(0);
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${colorScheme}\\b`));
+        const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+        problems.push(...violations.map((v) => `${path} ${colorScheme} ${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`));
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      if (over > 0) problems.push(`${path} is ${over}px too wide on a phone`);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.emulateMedia({ colorScheme: "light" });
+    }
+    expect(problems).toEqual([]);
+  });
+}

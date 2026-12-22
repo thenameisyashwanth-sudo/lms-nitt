@@ -33,7 +33,7 @@ export function DataTable({ columns, rows, caption, search, pageSize = 25, empty
           <input type="search" aria-label={search} placeholder={search} value={query} onChange={(e) => { setQuery(e.target.value); table.setPageIndex(0); }} className="h-9 w-full max-w-sm rounded-md border border-input bg-card pr-3 pl-9 text-sm" />
         </div>
       )}
-      <div className="max-h-[70vh] overflow-auto" role="region" aria-label={caption} tabIndex={0}>
+      <div className="overflow-auto md:max-h-[70vh]" role="region" aria-label={caption} tabIndex={0}>
         <table className="w-full border-separate border-spacing-0 text-sm">
           <caption className="sr-only">{caption}</caption>
           <thead>
@@ -44,7 +44,7 @@ export function DataTable({ columns, rows, caption, search, pageSize = 25, empty
                   const dir = h.column.getIsSorted();
                   const Icon = dir === "asc" ? ArrowUp : dir === "desc" ? ArrowDown : ChevronsUpDown;
                   return (
-                    <th key={h.id} scope="col" aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : undefined} className={cn("sticky top-0 z-10 border-b bg-muted px-4 py-2 text-left font-medium text-muted-foreground", c.align && "text-right", c.wide && "max-md:hidden")}>
+                    <th key={h.id} scope="col" aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : undefined} className={cn("sticky top-0 z-10 border-b bg-muted px-3 py-2 sm:px-4 text-left font-medium text-muted-foreground", c.align && "text-right", c.wide && "max-md:hidden")}>
                       {h.column.getCanSort() ? <button type="button" onClick={h.column.getToggleSortingHandler()} className="inline-flex items-center gap-1 hover:text-foreground">{c.header}<Icon aria-hidden className={cn("size-3.5", !dir && "opacity-50")} /></button> : c.header || <span className="sr-only">Actions</span>}
                     </th>
                   );
@@ -55,7 +55,7 @@ export function DataTable({ columns, rows, caption, search, pageSize = 25, empty
           <tbody>
             {table.getRowModel().rows.map((r) => (
               <tr key={r.id} className="hover:bg-muted/50 [&:last-child>td]:border-b-0">
-                {columns.map((c) => <td key={c.key} className={cn("border-b px-4 py-2.5 align-middle", c.align && "text-right tabular-nums", c.wide && "max-md:hidden", c.className)}>{r.original.cells[c.key]}</td>)}
+                {columns.map((c) => <td key={c.key} className={cn("border-b px-3 py-2.5 align-middle sm:px-4", c.align && "text-right tabular-nums", c.wide && "max-md:hidden", c.className)}>{r.original.cells[c.key]}</td>)}
               </tr>
             ))}
           </tbody>

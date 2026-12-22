@@ -1,3 +1,4 @@
+import { forbidden } from "next/navigation";
 import { DataTable } from "@/components/lms/data-table";
 import { Downloads } from "@/components/lms/downloads";
 import { Filters } from "@/components/lms/filters";
@@ -16,6 +17,8 @@ export default async function FacultyAttendance({ searchParams }: PageProps<"/fa
   const v = await requireAccess("facultyAttendance");
   const q = cleanParams(Object.entries(await searchParams).filter((e): e is [string, string] => typeof e[1] === "string"));
   const hod = hasRole(v, "HOD");
+  // A Class Representative writes these records on /cr. This overview is for faculty and the HOD.
+  if (!hod && !hasRole(v, "FACULTY")) forbidden();
   const [rows, everything, faculty] = await Promise.all([filterCrRecords(v, q), filterCrRecords(v, {}), hod ? attempt(() => mis.listFaculty(v.departmentId ?? "none")) : null]);
   return (
     <>

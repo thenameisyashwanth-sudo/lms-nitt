@@ -24,7 +24,7 @@ export default async function AttendanceAssistant({ searchParams }: PageProps<"/
     <>
       <PageHeader title="Attendance assistant" description="Mark attendance in class now, and enter it in MIS later in one go." actions={<TextLink href="/pending-mis">Pending MIS updates</TextLink>} />
       <DraftNote />
-      <Filters className="mb-5" fields={[{ name: "date", label: "Class date", type: "date" }]} />
+      <Filters className="mb-5" fields={[{ name: "date", label: "Class date", type: "date", fallback: today() }]} />
       <IntegratedPanel title={fmtLongDate(date)} system="Timetable" flush load={() => timetable.getSessions({ scope: "faculty", id: v.misId ?? "" }, date)}>
         {(list) => list.length ? (
           <ul className="divide-y">

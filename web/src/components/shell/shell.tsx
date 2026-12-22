@@ -50,9 +50,10 @@ function UserMenu({ user }: { user: ShellProps["user"] }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" className="flex items-center gap-2 rounded-md p-1 hover:bg-accent" aria-label={`Account menu for ${user.name}`}>
-          <Avatar className="size-8"><AvatarFallback className="bg-primary text-xs font-semibold text-primary-foreground">{initials(user.name)}</AvatarFallback></Avatar>
+        <button type="button" className="flex items-center gap-2 rounded-md p-1 hover:bg-accent">
+          <Avatar aria-hidden className="size-8"><AvatarFallback className="bg-primary text-xs font-semibold text-primary-foreground">{initials(user.name)}</AvatarFallback></Avatar>
           <span className="hidden pr-1 text-left leading-tight lg:block"><span className="block text-sm font-medium">{user.name}</span><span className="block text-xs text-muted-foreground">{user.role}</span></span>
+          <span className="sr-only">Account menu<span className="lg:hidden"> for {user.name}</span></span>
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
@@ -87,7 +88,7 @@ export function Shell({ brand, brandMark, groups, counts, unread, user, view, ch
       <a href="#main" className="sr-only z-50 rounded-md bg-primary px-4 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3">Skip to content</a>
 
       <aside className={cn("no-print sticky top-0 hidden h-dvh shrink-0 flex-col bg-sidebar text-sidebar-foreground md:flex", collapsed ? "w-17" : "w-66")}>
-        <Link href="/" className="flex h-16 items-center border-b border-sidebar-border px-4 focus-visible:outline-white" aria-label="NIT Tiruchirappalli LMS, dashboard">{collapsed ? brandMark : brand}</Link>
+        <Link href="/" className="flex h-16 items-center border-b border-sidebar-border px-4 focus-visible:outline-white">{collapsed ? brandMark : brand}<span className="sr-only">{collapsed ? "NIT Tiruchirappalli LMS, dashboard" : ", dashboard"}</span></Link>
         {view && !collapsed && <RoleSwitch view={view} />}
         <NavList groups={groups} collapsed={collapsed} counts={counts} />
         <button type="button" onClick={toggle} aria-expanded={!collapsed} className={cn("m-3 flex min-h-9 items-center gap-3 rounded-md px-2.5 text-sm text-sidebar-muted hover:bg-sidebar-active/60 hover:text-white focus-visible:outline-white", collapsed && "justify-center px-0")}>

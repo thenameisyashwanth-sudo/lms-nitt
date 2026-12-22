@@ -1,4 +1,5 @@
 "use server";
+import { AuthError } from "next-auth";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -28,5 +29,11 @@ export async function signInWithGoogle(form: FormData) {
 
 export async function signInAsDemo(form: FormData) {
   if (!demoLoginEnabled) throw new Error("Demo sign-in is off");
-  await signIn("demo", { email: z.email().parse(form.get("email")), redirectTo: safeNext(form.get("next")) });
+  try {
+    await signIn("demo", { email: z.email().parse(form.get("email")), redirectTo: safeNext(form.get("next")) });
+  } catch (e) {
+    // A deactivated or unknown account. Anything else, including the redirect after success, passes through.
+    if (e instanceof AuthError) redirect("/login?error=AccessDenied");
+    throw e;
+  }
 }

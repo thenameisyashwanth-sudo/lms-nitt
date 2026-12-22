@@ -56,7 +56,7 @@ export default async function Projects() {
           <Details columns={3} items={[["Guide", p.guide], ["Guide email", p.guideEmail], ["Allotment", <StatusOf key="s" value={p.allotmentStatus} />], ...(mtech ? [["Co-guide", p.coGuide ?? "None"] as [string, string]] : []), ...(p.team.length > 1 ? [["Team", <ul key="t">{p.team.map((t) => <li key={t.rollNo}>{t.name} <span className="font-normal text-muted-foreground">{t.rollNo}</span></li>)}</ul>] as [string, React.ReactNode]] : [])]} />
         </Panel>
         <Reviews p={p} />
-        <div className="grid items-start gap-5 lg:grid-cols-2"><Submissions p={p} />{mtech && <MtechExtras p={p} />}</div>
+        <div className="gap-5 space-y-5 *:break-inside-avoid lg:columns-2"><Submissions p={p} />{mtech && <MtechExtras p={p} />}</div>
       </div>
     </>
   );

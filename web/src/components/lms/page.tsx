@@ -46,7 +46,7 @@ export function Panel({ title, source, action, children, className, flush }: { t
   );
 }
 
-export const TextLink = ({ href, children }: { href: string; children: React.ReactNode }) => <Link href={href} className="text-sm font-medium text-primary underline-offset-4 hover:underline">{children}</Link>;
+export const TextLink = ({ href, children }: { href: string; children: React.ReactNode }) => <Link href={href} className="text-sm font-medium text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary">{children}</Link>;
 
 export function EmptyState({ title, body, action }: { title: string; body?: string; action?: { label: string; href: string } }) {
   return (
@@ -97,7 +97,7 @@ export function Figures({ items }: { items: { label: string; value: React.ReactN
   return (
     <dl className="grid grid-cols-2 overflow-hidden rounded-lg border bg-border gap-px lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none">
       {items.map((i) => (
-        <div key={i.label} className="relative flex flex-col-reverse justify-end bg-card px-4 py-3.5 sm:px-5">
+        <div key={i.label} className="relative flex flex-col-reverse justify-end bg-card max-lg:odd:last:col-span-2 px-4 py-3.5 sm:px-5">
           <dt className="text-sm text-muted-foreground">{i.href ? <Link href={i.href} className="after:absolute after:inset-0 hover:underline">{i.label}</Link> : i.label}</dt>
           <dd className={cn("text-2xl font-semibold tabular-nums", i.tone === "warning" && "text-warning")}>{i.value}</dd>
         </div>

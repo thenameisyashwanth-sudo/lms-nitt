@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
+// The end-to-end tests run their own dev server beside yours, so they need their own build folder.
+const e2e = process.env.LMS_E2E === "1";
+
 const nextConfig: NextConfig = {
+  ...(e2e && { distDir: ".next/e2e", typescript: { tsconfigPath: "tests/e2e/tsconfig.next.json" } }),
   // Every screen depends on the signed-in user, so pages render per request.
   // Cache Components stays off until there is shared, cacheable content.
   experimental: {

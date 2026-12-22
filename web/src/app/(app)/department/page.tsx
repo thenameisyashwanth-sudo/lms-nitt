@@ -26,11 +26,11 @@ export default async function Department() {
       {stats && <div className="mb-5"><Figures items={[{ label: "Faculty", value: stats.faculty }, { label: "BTech students", value: stats.btech }, { label: "MTech students", value: stats.mtech }, { label: "PhD scholars", value: stats.phd }, { label: "Courses this semester", value: current.length, href: "/courses" }]} /></div>}
       <div className="space-y-5">
         <Panel title="Faculty and teaching load" flush>
-          <DataTable caption="Faculty and teaching load" columns={[{ key: "name", header: "Name" }, { key: "role", header: "Designation", wide: true }, { key: "courses", header: "Courses", align: "right" }, { key: "hours", header: "Hours a week", align: "right" }, { key: "tt", header: "", sortable: false }]}
+          <DataTable caption="Faculty and teaching load" columns={[{ key: "name", header: "Name" }, { key: "role", header: "Designation", wide: true }, { key: "courses", header: "Courses", align: "right" }, { key: "hours", header: "Hours a week", align: "right" }, { key: "tt", header: "", sortable: false, wide: true }]}
             rows={faculty.map((f, i) => ({ id: f.id, values: { name: f.name }, cells: { name: <Link href={`/people/${f.id}`} className="font-medium hover:underline">{f.name}</Link>, role: f.designation, courses: current.filter((o) => o.facultyId === f.id).length, hours: loads[i], tt: <TextLink href={`/timetable?scope=faculty&id=${f.id}`}>Timetable</TextLink> } }))} />
         </Panel>
         <Panel title="Batches and attendance" source="MIS" flush action={<TextLink href="/reports?report=attendance">Attendance report</TextLink>}>
-          <DataTable caption="Batches and attendance" columns={[{ key: "class", header: "Class" }, { key: "strength", header: "Students", align: "right" }, { key: "avg", header: "Average attendance", align: "right" }, { key: "low", header: `Below ${lowAttendance}% in a course`, align: "right" }]}
+          <DataTable caption="Batches and attendance" columns={[{ key: "class", header: "Class" }, { key: "strength", header: "Students", align: "right", wide: true }, { key: "avg", header: "Average", align: "right" }, { key: "low", header: `Below ${lowAttendance}%`, align: "right" }]}
             rows={classes.map((c, i) => { const held = attendance[i].reduce((t, r) => t + r.held, 0); const avg = held ? Math.round((attendance[i].reduce((t, r) => t + r.attended, 0) / held) * 100) : 0; return { id: c.id, values: { avg }, cells: { class: c.label, strength: c.strength, avg: `${avg}%`, low: attendance[i].filter((r) => r.coursesBelow.length).length } }; })} />
         </Panel>
       </div>

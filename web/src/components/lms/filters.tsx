@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export const fieldClass = "h-9 rounded-md border border-input bg-card px-2.5 text-sm text-foreground";
-export type FilterField = { name: string; label: string } & ({ type: "select"; options: { value: string; label: string }[]; allLabel?: string } | { type: "date" } | { type: "search"; placeholder?: string });
+export type FilterField = { name: string; label: string } & ({ type: "select"; options: { value: string; label: string }[]; allLabel?: string } | { type: "date"; /** Shown while the address has no value */ fallback?: string } | { type: "search"; placeholder?: string });
 
 /** Filters live in the address, so a filtered page can be shared, bookmarked and exported. */
 export function Filters({ fields, className }: { fields: FilterField[]; className?: string }) {
@@ -39,7 +39,7 @@ export function Filters({ fields, className }: { fields: FilterField[]; classNam
                 {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             ) : f.type === "date" ? (
-              <input id={id} type="date" value={value} onChange={(e) => set(f.name, e.target.value)} className={cn(fieldClass, "w-full")} />
+              <input id={id} type="date" value={value || (f.fallback ?? "")} onChange={(e) => set(f.name, e.target.value)} className={cn(fieldClass, "w-full")} />
             ) : (
               <input id={id} key={value} type="search" defaultValue={value} placeholder={f.placeholder} onKeyDown={(e) => { if (e.key === "Enter") set(f.name, e.currentTarget.value.trim()); }} onBlur={(e) => { if (e.target.value.trim() !== value) set(f.name, e.target.value.trim()); }} className={cn(fieldClass, "w-full")} />
             )}
