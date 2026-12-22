@@ -18,6 +18,7 @@ test("sign-in", async ({ page }) => {
   for (const [size, viewport] of Object.entries(SIZES)) {
     await page.setViewportSize(viewport);
     await page.goto("/login");
+    await page.addStyleTag({ content: "nextjs-portal { display: none }" });
     await page.screenshot({ path: `docs/screenshots/sign-in-${size}.png`, fullPage: true });
   }
 });
@@ -32,7 +33,8 @@ for (const [user, view, name, screens] of SCREENS) {
       for (const [size, viewport] of Object.entries(SIZES)) {
         await page.setViewportSize(viewport);
         await page.waitForTimeout(150); // let the layout settle after the resize
-        await page.screenshot({ path: `docs/screenshots/${name}-${screen}-${size}.png`, fullPage: true });
+        await page.addStyleTag({ content: "nextjs-portal { display: none }" });
+    await page.screenshot({ path: `docs/screenshots/${name}-${screen}-${size}.png`, fullPage: true });
       }
       await page.setViewportSize(SIZES.desktop);
     }
