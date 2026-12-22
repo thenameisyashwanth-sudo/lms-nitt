@@ -13,6 +13,17 @@ const PAGES: [UserKey, "department" | undefined, string[]][] = [
   ["phd", undefined, ["/", "/phd"]],
 ];
 test.describe.configure({ mode: "parallel" });
+test("the front page meets WCAG 2.2 AA in light and dark, and fits a phone", async ({ page }) => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.goto("/login");
+    await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${colorScheme}\\b`));
+    await expect(page.getByRole("img", { name: /administrative building/ })).toHaveJSProperty("complete", true);
+    expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => `${v.id}: ${v.nodes[0].target}`)).toEqual([]);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
 for (const [user, view, paths] of PAGES) {
   test(`${user} pages meet WCAG 2.2 AA in light and dark, and fit a phone`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
