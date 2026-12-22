@@ -39,5 +39,5 @@ export function CardDescription({
 }
 
 export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('p-4 sm:p-5', className)} {...props} />;
+  return <div className={cn('p-[clamp(1rem,1.5vw,1.25rem)]', className)} {...props} />;
 }

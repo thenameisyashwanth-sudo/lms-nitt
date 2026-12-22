@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input, SelectInput } from '@/components/ui/input';
+import { Input, SelectInput, Textarea } from '@/components/ui/input';
 import { PaginationBar, TableSkeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/context/ToastContext';
 import { apiRequest, fetchAllPages } from '@/lib/api';
@@ -482,7 +482,7 @@ export function AdminUsersPage() {
           <CardHeader>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="relative w-full sm:w-72">
-                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-text-muted" />
+                <Search aria-hidden="true" className="absolute left-3 top-3 h-4 w-4 text-text-muted" />
                 <Input
                   value={search}
                   onChange={(e) => {
@@ -490,7 +490,7 @@ export function AdminUsersPage() {
                     setPage(1);
                   }}
                   placeholder="Search by name, email or institute ID"
-                  className="pl-8"
+                  className="pl-9"
                 />
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1335,13 +1335,13 @@ export function AdminUsersPage() {
               For Ph.D. scholars, replace the last two fields with the registration date (YYYY-MM-DD) and mode
               (FULL_TIME_HTRA, FULL_TIME_EXTERNAL, PART_TIME, DIRECT, LATERAL or INTEGRATED).
             </p>
-            <textarea
+            <Textarea
               rows={6}
               required
               value={bulkUsersCsv}
               onChange={(e) => setBulkUsersCsv(e.target.value)}
               placeholder={'student2@nitt.edu,Priya Nair,Nitt@2026,STUDENT,CSE,106126001,BTECH-CSE,2026,1,A\nfaculty2@nitt.edu,Dr. V. Karthik,Nitt@2026,FACULTY,CSE,EMP123,Professor'}
-              className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 font-mono text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-[#0F294A]/30"
+              className="font-mono text-xs"
             />
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => setBulkUsersOpen(false)}>

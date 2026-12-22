@@ -1,6 +1,6 @@
 import { dayPath, todayIST, type DayData } from './DayChanges';
 import { CommitteeStatus } from './CommitteeStatus';
-import { doctoralLabel } from '@/lib/utils';
+import { cn, doctoralLabel } from '@/lib/utils';
 import { ResearchTimeline } from './ResearchTimeline';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -938,8 +938,9 @@ export function DashboardPage() {
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </Link>
                 </CardHeader>
-                <CardContent className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="rounded-lg border border-border bg-canvas p-3.5">
+                <CardContent className="space-y-2.5 text-xs">
+                  <div className={cn('grid gap-3', roleCode === 'HOD' && 'grid-cols-2 sm:grid-cols-3')}>
+                  <div className={cn('rounded-lg border border-border bg-canvas p-3.5', roleCode === 'HOD' && 'col-span-2 sm:col-span-1')}>
                     <div className="text-text-muted">Published schedules</div>
                     <div className="mt-1 text-xl font-semibold tabular-nums text-[#047857] dark:text-[#6EE7B7]">
                       {data.timetableGovernance.publishedTimetables}
@@ -960,6 +961,42 @@ export function DashboardPage() {
                     </div>
                   </div>
                   </>}
+                  </div>
+                  {roleCode === 'HOD' ? (
+                    <>
+                      <Link
+                        to="/timetable"
+                        className="flex items-center justify-between rounded-lg border border-border bg-canvas px-3.5 py-2.5 transition-colors hover:bg-canvas-subtle"
+                      >
+                        <span className="font-medium text-text-primary">Published weekly timetable</span>
+                        <ChevronRight className="h-3.5 w-3.5 text-text-muted" />
+                      </Link>
+                      <Link
+                        to="/timetable?tab=requests"
+                        className="flex items-center justify-between rounded-lg border border-border bg-canvas px-3.5 py-2.5 transition-colors hover:bg-canvas-subtle"
+                      >
+                        <span className="font-medium text-text-primary">Review change requests</span>
+                        <ChevronRight className="h-3.5 w-3.5 text-text-muted" />
+                      </Link>
+                    </>
+                  ) : (
+                    <>
+                      <Link
+                        to="/timetable"
+                        className="flex items-center justify-between rounded-lg border border-border bg-canvas px-3.5 py-2.5 transition-colors hover:bg-canvas-subtle"
+                      >
+                        <span className="font-medium text-text-primary">Weekly timetables by department</span>
+                        <ChevronRight className="h-3.5 w-3.5 text-text-muted" />
+                      </Link>
+                      <Link
+                        to="/academic-calendar"
+                        className="flex items-center justify-between rounded-lg border border-border bg-canvas px-3.5 py-2.5 transition-colors hover:bg-canvas-subtle"
+                      >
+                        <span className="font-medium text-text-primary">Semester dates and calendar requests</span>
+                        <ChevronRight className="h-3.5 w-3.5 text-text-muted" />
+                      </Link>
+                    </>
+                  )}
                 </CardContent>
               </Card>
             )}
@@ -1034,7 +1071,7 @@ export function DashboardPage() {
               </CardContent>
             </Card>
 
-            <Card>
+            <Card className={cn(data.timetableGovernance && 'min-[1152px]:col-span-2')}>
               <CardHeader className="flex flex-row flex-wrap gap-3 items-center justify-between space-y-0">
                 <div>
                   <CardTitle>
@@ -1097,7 +1134,7 @@ export function DashboardPage() {
                     </div>
                   </>
                 ) : (
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <div className="rounded-lg border border-border bg-canvas p-3.5">
                       <div className="text-text-muted">Departments</div>
                       <div className="mt-1 text-xl font-semibold tabular-nums text-text-primary">
@@ -1148,9 +1185,8 @@ export function DashboardPage() {
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </Link>
               </CardHeader>
-              <CardContent className="grid grid-cols-2 gap-3 text-xs">
-
-                <div className="rounded-lg border border-border bg-canvas p-3.5">
+              <CardContent className="grid grid-cols-2 content-start gap-3 text-xs">
+                <div className="col-span-2 rounded-lg border border-border bg-canvas p-3.5">
                   <div className="text-text-muted">Repository storage</div>
                   <div className="mt-1 text-xl font-semibold tabular-nums text-text-primary">
                     {data.systemSummary.storageUsedMb} MB

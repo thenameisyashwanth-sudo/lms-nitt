@@ -26,7 +26,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input, SelectInput } from '@/components/ui/input';
+import { Input, SelectInput, Textarea } from '@/components/ui/input';
 import { PaginationBar, TableSkeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -1087,7 +1087,7 @@ export function TimetablePage() {
             ) : (
               <ul aria-label="Timetable change requests" className="divide-y divide-border">
                 {changeRequestsQuery.data.data.map(req => (
-                  <li key={req.id} className="space-y-4 px-4 py-5 sm:px-6">
+                  <li key={req.id} className="space-y-4 px-4 py-5 sm:px-5">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 border-l-2 border-[#b29559] pl-3">
                         {req.draft && <p className="font-sans text-xs font-normal text-text-secondary">{req.draft.department.code} · {req.draft.semester.name}</p>}
@@ -1140,7 +1140,7 @@ export function TimetablePage() {
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
             onClick={() => setConflictDrawerOpen(false)}
           />
-          <aside className="relative z-10 flex h-full w-full max-w-lg flex-col bg-white dark:bg-canvas-surface shadow-2xl border-l border-slate-200 dark:border-border">
+          <aside className="relative z-10 flex h-full w-full max-w-lg flex-col bg-canvas-surface shadow-2xl border-l border-slate-200 dark:border-border">
             <div className="flex items-center justify-between border-b border-border px-6 py-4">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">
@@ -1194,7 +1194,7 @@ export function TimetablePage() {
                         ].map(({ label, entry, inDraft }) => (
                           <div
                             key={entry.id}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-border bg-white dark:bg-canvas-surface px-3 py-2 text-xs"
+                            className="flex items-center justify-between gap-2 rounded-lg border border-border bg-canvas-surface px-3 py-2 text-xs"
                           >
                             <div className="min-w-0">
                               <div className="font-semibold text-text-primary truncate">
@@ -1320,7 +1320,6 @@ export function TimetablePage() {
               <Button
                 type="submit"
                 disabled={createDraftMutation.isPending || (programmeId!=='all' && !cohort)}
-                className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
               >
                 Create Draft
               </Button>
@@ -1489,7 +1488,6 @@ export function TimetablePage() {
                 <Button
                   type="submit"
                   disabled={saveEntryMutation.isPending}
-                  className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
                 >
                   {editingEntry ? 'Save Changes' : 'Add Slot'}
                 </Button>
@@ -1524,13 +1522,12 @@ export function TimetablePage() {
                 <label className="text-xs font-semibold">
                   Withdrawal reason (required)
                 </label>
-                <textarea
+                <Textarea
                   rows={3}
                   required
                   value={workflowNote}
                   onChange={(e) => setWorkflowNote(e.target.value)}
                   placeholder="Enter remarks..."
-                  className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-xs text-text-primary"
                 />
               </div>
             )}
@@ -1586,13 +1583,12 @@ export function TimetablePage() {
             </div>
             <div className="space-y-1">
               <label className="text-xs font-semibold">Reason for Change</label>
-              <textarea
+              <Textarea
                 rows={3}
                 required
                 value={reqReason}
                 onChange={(e) => setReqReason(e.target.value)}
                 placeholder="Describe the clash, room constraint, or batch concern..."
-                className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-xs text-text-primary"
               />
             </div>
             <div className="space-y-1">
@@ -1612,7 +1608,6 @@ export function TimetablePage() {
               <Button
                 type="submit"
                 disabled={createChangeReqMutation.isPending}
-                className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
               >
                 Submit Request
               </Button>
@@ -1651,12 +1646,11 @@ export function TimetablePage() {
             </div>
             <div className="space-y-1">
               <label className="text-xs font-semibold">Review Note</label>
-              <textarea
+              <Textarea
                 rows={2}
                 value={reviewReqNote}
                 onChange={(e) => setReviewReqNote(e.target.value)}
                 placeholder="Remarks for the requester..."
-                className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-xs text-text-primary"
               />
             </div>
             <div className="flex justify-end gap-2">
@@ -1666,7 +1660,6 @@ export function TimetablePage() {
               <Button
                 type="submit"
                 disabled={reviewChangeReqMutation.isPending}
-                className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
               >
                 Save Review
               </Button>
@@ -1884,7 +1877,7 @@ function WeeklyScheduleGrid({
   }, [conflicts]);
 
   return (
-    <div className="bg-white dark:bg-canvas-surface rounded-lg border border-border overflow-x-auto">
+    <div className="bg-canvas-surface rounded-lg border border-border overflow-x-auto">
       <table className="w-full min-w-[880px] table-fixed border-collapse text-left">
         <thead>
           <tr className="border-b border-border bg-slate-50/80 dark:bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted">

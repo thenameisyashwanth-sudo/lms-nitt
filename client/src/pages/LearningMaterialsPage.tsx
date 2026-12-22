@@ -22,7 +22,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input, SelectInput } from '@/components/ui/input';
+import { Input, SelectInput, Textarea } from '@/components/ui/input';
 import { PaginationBar, Skeleton, TableSkeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/context/ToastContext';
 import { ApiClientError, apiRequest, downloadAuthorizedFile } from '@/lib/api';
@@ -697,12 +697,11 @@ export function LearningMaterialsPage() {
               <label htmlFor="upload-description" className="text-xs font-semibold text-text-secondary">
                 Description <span className="font-normal text-text-muted">(Optional)</span>
               </label>
-              <textarea
+              <Textarea
                 rows={2}
                 id="upload-description" value={upDescription}
                 onChange={(e) => setUpDescription(e.target.value)}
                 placeholder="Brief summary for enrolled students..."
-                className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F294A]/50 dark:focus-visible:ring-[#38BDF8]/70"
               />
             </div>
 
@@ -893,7 +892,6 @@ export function LearningMaterialsPage() {
                           type="submit"
                           size="sm"
                           disabled={!verFile || versionMutation.isPending}
-                          className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
                         >
                           {versionMutation.isPending ? 'Uploading...' : 'Save Version'}
                         </Button>
@@ -936,12 +934,11 @@ export function LearningMaterialsPage() {
                           onChange={(e) => setEditRetention(e.target.value)}
                         />
                       </div>
-                      <textarea
+                      <Textarea
                         rows={2}
                         value={editDescription}
                         onChange={(e) => setEditDescription(e.target.value)}
                         placeholder="Description"
-                        className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-xs text-text-primary"
                       />
                       <div className="flex justify-end gap-2">
                         <Button
@@ -956,7 +953,6 @@ export function LearningMaterialsPage() {
                           type="submit"
                           size="sm"
                           disabled={editMutation.isPending}
-                          className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
                         >
                           Save Details
                         </Button>
@@ -1022,7 +1018,7 @@ export function LearningMaterialsPage() {
                       <div className="text-[11px] text-text-muted">Retention Policy</div>
                       <div className="tabular-nums mt-0.5">
                         {detail.retentionUntil
-                          ? new Date(detail.retentionUntil).toLocaleDateString('en-IN')
+                          ? new Date(detail.retentionUntil).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
                           : 'End of Academic Term'}
                       </div>
                     </div>

@@ -20,7 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input, SelectInput } from '@/components/ui/input';
+import { Input, SelectInput, Textarea } from '@/components/ui/input';
 import { TableSkeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -724,7 +724,7 @@ export function AssessmentsPage() {
               {myMarksQuery.data.courses.map((courseBlock) => (
                 <div
                   key={courseBlock.courseOffering.id}
-                  className="rounded-md bg-white dark:bg-canvas-surface border border-slate-200 dark:border-border p-5 space-y-4"
+                  className="space-y-4 rounded-lg border border-border bg-canvas-surface p-4 sm:p-5"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
@@ -1106,12 +1106,12 @@ export function AssessmentsPage() {
               {activeComponent && courseMarksQuery.data && (
                 <Card>
                   <CardContent className="p-0">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-4 sm:px-6">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-4 sm:px-5">
                       <h2 className="font-sans text-base font-semibold text-text-primary">Marks register</h2>
                       <span className="text-xs text-text-secondary">{courseMarksQuery.data.students.length} {courseMarksQuery.data.students.length === 1 ? 'student' : 'students'}</span>
                     </div>
                     {!activeComponent.isLocked && canEnter && (
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
                           <span className="text-[11px] text-text-muted">
                             CSV format: <code className="font-mono">rollNumber,marks</code> or{' '}
                             <code className="font-mono">rollNumber,ABSENT</code>.
@@ -1191,7 +1191,6 @@ export function AssessmentsPage() {
                             size="sm"
                             disabled={invalidStudents.size > 0 || saveMarksMutation.isPending}
                             onClick={() => saveMarksMutation.mutate()}
-                            className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
                           >
                             <Save className="h-3.5 w-3.5" />
                             {saveMarksMutation.isPending ? 'Saving...' : 'Save Draft Marks'}
@@ -1471,7 +1470,6 @@ export function AssessmentsPage() {
                 setPolicyPass('35');
                 setPolicyModalOpen(true);
               }}
-              className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
             >
               <Plus className="h-3.5 w-3.5" />
               New Assessment Policy
@@ -1604,7 +1602,6 @@ export function AssessmentsPage() {
               <Button
                 type="submit"
                 disabled={saveComponentMutation.isPending}
-                className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
               >
                 {compModal.editingId ? 'Save Changes' : 'Create Component'}
               </Button>
@@ -1648,13 +1645,12 @@ export function AssessmentsPage() {
             </div>
             <div className="space-y-1">
               <label className="text-xs font-semibold">Reason</label>
-              <textarea
+              <Textarea
                 rows={3}
                 required
                 value={corrReason}
                 onChange={(e) => setCorrReason(e.target.value)}
                 placeholder="Explain the totalling or evaluation discrepancy..."
-                className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-xs text-text-primary"
               />
             </div>
             <div className="flex justify-end gap-2">
@@ -1664,7 +1660,6 @@ export function AssessmentsPage() {
               <Button
                 type="submit"
                 disabled={createCorrectionMutation.isPending}
-                className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
               >
                 Submit Request
               </Button>
@@ -1685,7 +1680,7 @@ export function AssessmentsPage() {
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
             onClick={() => setSelectedCorrection(null)}
           />
-          <aside className="relative z-10 flex h-full w-full max-w-lg flex-col bg-white dark:bg-canvas-surface shadow-2xl border-l border-slate-200 dark:border-border">
+          <aside className="relative z-10 flex h-full w-full max-w-lg flex-col bg-canvas-surface shadow-2xl border-l border-slate-200 dark:border-border">
             <div className="flex items-center justify-between border-b border-border px-6 py-4">
               <div>
                 <Badge variant={CORRECTION_BADGE[selectedCorrection.status]}>
@@ -1797,18 +1792,17 @@ export function AssessmentsPage() {
                   <div className="font-semibold text-text-primary">
                     HoD Departmental Review
                   </div>
-                  <textarea
+                  <Textarea
                     rows={3}
                     required
                     value={hodNote}
                     onChange={(e) => setHodNote(e.target.value)}
                     placeholder="Enter departmental verification remarks for the Dean..."
-                    className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-xs text-text-primary"
                   />
                   <Button
                     type="submit"
                     disabled={hodReviewMutation.isPending}
-                    className="w-full bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
+                    className="w-full"
                   >
                     Forward to Dean (Academics)
                   </Button>
@@ -1823,13 +1817,12 @@ export function AssessmentsPage() {
                     <div className="font-semibold text-text-primary">
                       Dean (Academics) Final Decision
                     </div>
-                    <textarea
+                    <Textarea
                       rows={3}
                       required
                       value={deanNote}
                       onChange={(e) => setDeanNote(e.target.value)}
                       placeholder="Decision rationale (recorded in institutional activity log)..."
-                      className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-xs text-text-primary"
                     />
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <Button
@@ -1932,11 +1925,10 @@ export function AssessmentsPage() {
             </div>
             <div className="space-y-1">
               <label className="text-xs font-semibold">Lock Policy Summary</label>
-              <textarea
+              <Textarea
                 rows={2}
                 value={policyLock}
                 onChange={(e) => setPolicyLock(e.target.value)}
-                className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-xs text-text-primary"
               />
             </div>
             <div className="flex justify-end gap-2">

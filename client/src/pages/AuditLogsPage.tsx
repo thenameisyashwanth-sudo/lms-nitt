@@ -63,7 +63,7 @@ export function AuditLogsPage() {
       </div>
 
       <Card>
-        <section aria-label="Activity filters" className="border-b border-border p-4 sm:p-6">
+        <section aria-label="Activity filters" className="border-b border-border p-4 sm:p-5">
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[2fr_1.4fr_1fr_1fr]">
             <label className="grid min-w-0 gap-2 text-sm font-medium">
               Search records
@@ -127,8 +127,8 @@ export function AuditLogsPage() {
             </label>
           </div>
         </section>
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
-          <div><h2 className="text-lg font-semibold text-text-primary">Activity register</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
+          <div><h2 className="text-base font-semibold text-text-primary">Activity register</h2>
             <p className="mt-1 text-xs text-text-secondary">Select an entry for details</p>
           </div>
               {(fromDate || toDate || moduleFilter || search) && (
@@ -164,7 +164,7 @@ export function AuditLogsPage() {
             </div>
           ) : (
             <div className="w-full overflow-x-auto">
-              <table className="w-full min-w-[820px] text-left border-collapse">
+              <table className="w-full min-w-[1000px] text-left border-collapse">
                 <thead>
                   <tr className="border-b border-border bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted">
                     <th className="w-9 px-3 py-3" />

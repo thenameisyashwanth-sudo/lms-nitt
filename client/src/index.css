@@ -156,7 +156,7 @@
   .metric-strip { border: 1px solid var(--border-color); border-radius: .85rem; overflow: hidden; background: var(--border-color); gap: 1px; }
   .metric-strip > div:not(.border-l-4) { border-left-width: 0; }
   .metric-strip > div { border-block-width: 0; border-right-width: 0; border-radius: 0; box-shadow: none; }
-  .report-heading { border-bottom: 1px solid var(--border-color); padding-block: 1.5rem; }
+  .report-heading { border-bottom: 1px solid var(--border-color); padding-bottom: 1.25rem; }
   .audit-register thead th { background: #213f4b; color: white; }
   .audit-register tbody tr:nth-child(even) { background: var(--bg-subtle); }
   .material-record { width: min(48rem, calc(100vw - 1.5rem)); max-height: 88dvh; }
@@ -169,10 +169,12 @@
 .institute-portal .font-mono, [role="dialog"] .font-mono { font-family: "JetBrains Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
 @media screen {
   .workspace .module-switcher { background: transparent; border: 0; border-radius: 0; border-bottom: 1px solid var(--border-color); padding: 0 0 .6rem; }
-  .workspace .module-switcher button { border-radius: .25rem; }
+  .workspace .module-switcher button { border-radius: .5rem; }
   .workspace-title + p { margin-top: .35rem; }
   .workspace table th { text-transform: none; letter-spacing: normal; font-size: .8rem; }
   .workspace table td { line-height: 1.45; }
+  /* Rows whose text wraps keep some air. Any padding utility on the cell still wins. */
+  :where(.workspace) tbody td { padding-block: .6rem; }
 }
 
 @media screen and (max-width: 1023px) {
@@ -193,4 +195,10 @@
   .course-progress { display: block; width: 100%; height: 6px; border-radius: 3px; overflow: hidden; accent-color: var(--brand-primary); }
   .course-progress::-webkit-progress-bar { background: var(--bg-subtle); }
   .course-progress::-webkit-progress-value { background: var(--brand-primary); }
+}
+
+/* Tables that fill a card line up with the card heading */
+@media screen and (min-width: 640px) {
+  .workspace .p-0 > .overflow-x-auto > table :is(th,td):first-child { padding-left: 1.25rem; }
+  .workspace .p-0 > .overflow-x-auto > table :is(th,td):last-child { padding-right: 1.25rem; }
 }

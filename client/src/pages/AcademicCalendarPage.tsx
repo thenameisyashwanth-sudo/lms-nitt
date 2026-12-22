@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  CalendarDays,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -17,8 +16,17 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest, downloadAuthorizedFile } from '@/lib/api';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardHeader } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input, SelectInput, Textarea } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/utils';
 import './calendar.css';
+
+const alertText = 'text-sm font-medium text-[#BE123C] dark:text-[#FDA4AF]';
+const fieldLabel = 'grid content-start gap-1.5 text-xs font-semibold text-text-secondary';
 
 const labels = {
   SEMESTER_DATE: 'Semester',
@@ -82,6 +90,40 @@ const shift = (d: string, n: number) =>
   new Date(Date.parse(d) + 86400000 * n).toISOString().slice(0, 10);
 const format = (d: string, options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }) =>
   new Date(d).toLocaleDateString('en-GB', { ...options, timeZone: 'UTC' });
+
+/** Event rows drawn in a week before the rest collapse into "+N more". */
+const LANES = 3;
+
+type Bar = { event: Item; from: number; to: number; lane: number; starts: boolean; ends: boolean };
+
+/** Holidays first, then the shortest events, so a long vacation never hides a review or a holiday. */
+const byPriority = (a: Item, b: Item) =>
+  Number(b.category === 'GOVT_HOLIDAY') - Number(a.category === 'GOVT_HOLIDAY') ||
+  Date.parse(a.endDate) - Date.parse(a.startDate) - (Date.parse(b.endDate) - Date.parse(b.startDate)) ||
+  a.startDate.localeCompare(b.startDate);
+
+/** Lays the events of one week out as bars, so a long event is one bar instead of a chip on every day. */
+function weekBars(week: string[], events: Item[], first: string, last: string): Bar[] {
+  const start = week[0] < first ? first : week[0];
+  const end = week[6] > last ? last : week[6];
+  const lanes: Bar[][] = [];
+  return events
+    .filter((e) => e.startDate <= end && e.endDate >= start)
+    .sort(byPriority)
+    .map((event) => {
+      const from = week.indexOf(event.startDate < start ? start : event.startDate);
+      const to = week.indexOf(event.endDate > end ? end : event.endDate);
+      let lane = lanes.findIndex((bars) => bars.every((b) => b.to < from || b.from > to));
+      if (lane < 0) lane = lanes.push([]) - 1;
+      const bar = { event, from, to, lane, starts: event.startDate >= start, ends: event.endDate <= end };
+      lanes[lane].push(bar);
+      return bar;
+    });
+}
+
+/** Live milestones carry a status code such as SCHEDULED as their description. */
+const readable = (text: string) =>
+  /^[A-Z_]+$/.test(text) ? (text[0] + text.slice(1).toLowerCase()).replaceAll('_', ' ') : text;
 
 function period(e: Item) {
   return (
@@ -232,11 +274,14 @@ export default function AcademicCalendarPage() {
     ].filter(Boolean);
 
     return (
-      <article key={e.id} data-cat={e.category} className="cal-detail space-y-2.5">
+      <article key={e.id} data-cat={e.category} className="cal-detail space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="cal-badge">{labels[e.category]}</span>
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-            {e.source === 'LIVE' ? 'Live LMS' : e.reference ? 'Official Schedule' : 'Institutional'}
+          <span className="cal-badge">
+            <span className="cal-dot" aria-hidden="true" />
+            {labels[e.category]}
+          </span>
+          <span className="text-xs text-text-muted">
+            {e.source === 'LIVE' ? 'Live LMS' : e.reference ? 'Official schedule' : 'Institutional'}
           </span>
         </div>
 
@@ -256,7 +301,7 @@ export default function AcademicCalendarPage() {
           {metaParts.length > 0 && <p className="text-text-muted">{metaParts.join(' · ')}</p>}
         </div>
 
-        {e.description && <p className="text-[13px] leading-relaxed text-text-secondary">{e.description}</p>}
+        {e.description && <p className="text-[13px] leading-relaxed text-text-secondary">{readable(e.description)}</p>}
 
         {(e.linkTo ||
           e.reference ||
@@ -266,7 +311,7 @@ export default function AcademicCalendarPage() {
             e.source === 'CALENDAR' &&
             !e.reference &&
             e.category !== 'GOVT_HOLIDAY')) && (
-          <div className="flex flex-wrap items-center gap-4 border-t border-border pt-2.5 text-xs font-semibold">
+          <div className="flex flex-wrap items-center gap-4 pt-1 text-xs font-semibold">
             {e.linkTo && (
               <Link
                 to={e.linkTo}
@@ -295,14 +340,14 @@ export default function AcademicCalendarPage() {
                 <>
                   <button
                     type="button"
-                    className="text-[#0B1F3A] hover:underline dark:text-[#60A5FA]"
+                    className="text-[#0F294A] hover:underline dark:text-[#38BDF8]"
                     onClick={() => open(e)}
                   >
                     Request edit
                   </button>
                   <button
                     type="button"
-                    className="text-rose-600 hover:underline dark:text-rose-400"
+                    className="text-[#BE123C] hover:underline dark:text-[#FDA4AF]"
                     onClick={() => {
                       open(e);
                       setRemove(true);
@@ -316,7 +361,7 @@ export default function AcademicCalendarPage() {
               <>
                 <button
                   type="button"
-                  className="text-[#0B1F3A] hover:underline dark:text-[#60A5FA]"
+                  className="text-[#0F294A] hover:underline dark:text-[#38BDF8]"
                   onClick={() => open(e)}
                 >
                   Edit
@@ -324,7 +369,7 @@ export default function AcademicCalendarPage() {
                 <button
                   type="button"
                   disabled={busy}
-                  className="text-rose-600 hover:underline dark:text-rose-400"
+                  className="text-[#BE123C] hover:underline dark:text-[#FDA4AF]"
                   onClick={() => {
                     if (confirm('Delete ' + e.title + '?')) void change('/' + e.id, 'DELETE');
                   }}
@@ -349,86 +394,74 @@ export default function AcademicCalendarPage() {
             e.startDate !== e.endDate ||
             ['EXAM_WINDOW', 'PG_REVIEW', 'BTP_HONOURS_REVIEW', 'SEMESTER_DATE'].includes(e.category),
         );
+  const weeks = Array.from({ length: days.length / 7 }, (_, i) => weekBars(days.slice(i * 7, i * 7 + 7), events, first, last));
 
   return (
     <div className="academic-cal space-y-6">
-      {/* Executive Header */}
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="workspace-title flex items-center gap-2.5">
-              <CalendarDays className="size-6 text-[#B29559]" />
-              <span>Academic Calendar</span>
-            </h1>
-            {data?.context && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0B1F3A]/10 px-3 py-1 text-xs font-semibold text-[#0B1F3A] dark:bg-sky-500/15 dark:text-sky-300">
-                {data.context}
-              </span>
-            )}
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h1 className="workspace-title">Academic Calendar</h1>
+            {data?.context && <Badge variant="navy">{data.context}</Badge>}
           </div>
-          <p className="text-sm text-text-secondary">
-            Live semester milestones, examination schedules, reviews, and holidays · India Standard Time
+          <p className="mt-1 text-sm text-text-secondary">
+            Semester dates, examinations, reviews and holidays · India Standard Time
           </p>
         </div>
 
-        <div className="cal-header-actions no-print">
-          <button
+        <div className="no-print flex flex-wrap items-center gap-1">
+          <Button
             type="button"
-            className="cal-ghost-btn"
+            variant="ghost"
+            className="px-2.5 sm:px-4"
             onClick={() =>
               downloadAuthorizedFile('/calendar/export.ics?' + params, 'academic-calendar.ics').catch(
                 (e) => setError(e.message),
               )
             }
           >
-            <Download />
+            <Download className="h-4 w-4" />
             Export .ics
-          </button>
-          <button type="button" className="cal-ghost-btn" onClick={() => window.print()}>
-            <Printer />
+          </Button>
+          <Button type="button" variant="ghost" className="px-2.5 sm:px-4" onClick={() => window.print()}>
+            <Printer className="h-4 w-4" />
             Print / PDF
-          </button>
+          </Button>
           {data?.canSync && [2026, 2027].includes(year) && (
-            <button
+            <Button
               type="button"
-              className="cal-ghost-btn"
+              variant="ghost"
               disabled={busy}
               onClick={() => change('/sync-holidays', 'POST', { year })}
             >
-              <RefreshCw />
+              <RefreshCw className="h-4 w-4" />
               Sync holidays
-            </button>
+            </Button>
           )}
           {(data?.canManage || hod) && (
-            <button type="button" className="cal-primary" onClick={() => open(null)}>
-              <Plus />
+            <Button type="button" className="sm:ml-1" onClick={() => open(null)}>
+              <Plus className="h-4 w-4" />
               {hod ? 'Request change' : admin ? 'Add holiday' : 'Add event'}
-            </button>
+            </Button>
           )}
         </div>
       </header>
 
-      {/* Subtle Monthly Colour-Coded Highlights */}
-      <section className="no-print grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <dl className="no-print grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border lg:grid-cols-4">
         {summaryStats.map((s) => (
           <div
             key={s.label}
             data-cat={s.cat}
-            className="flex items-center justify-between rounded-lg border border-border bg-canvas-surface px-4 py-3"
-            style={{ borderLeftWidth: '4px', borderLeftColor: 'var(--tone)' }}
+            className="flex flex-row items-center justify-between gap-2 bg-canvas-surface px-4 py-4 sm:flex-col-reverse sm:items-start sm:px-5"
           >
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-text-secondary">{s.label}</p>
-              <p className="mt-0.5 text-xl font-bold tracking-tight text-text-primary">{s.count}</p>
-            </div>
-            <span
-              className="size-2.5 shrink-0 rounded-full"
-              style={{ backgroundColor: 'var(--tone)' }}
-              aria-hidden="true"
-            />
+            <dt className="flex items-center gap-2 text-xs text-text-secondary">
+              <span className="cal-dot" aria-hidden="true" />
+              {s.label}
+            </dt>
+            <dd className="text-2xl font-semibold leading-none text-text-primary">{data ? s.count : '—'}</dd>
           </div>
         ))}
-      </section>
+      </dl>
 
       {data && (hod || dean) && (
         <CalendarRequests
@@ -448,301 +481,285 @@ export default function AcademicCalendarPage() {
       </div>
 
       {query.isError && (
-        <div
-          role="alert"
-          className="flex items-center justify-between rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-200"
-        >
-          <span>Unable to load academic calendar.</span>
-          <button type="button" className="font-semibold underline" onClick={() => query.refetch()}>
+        <Card className="no-print flex flex-wrap items-center justify-between gap-3 border-rose-200 p-5 dark:border-rose-900">
+          <p role="alert" className={alertText}>
+            Unable to load academic calendar.
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={() => query.refetch()}>
             Retry
-          </button>
-        </div>
+          </Button>
+        </Card>
       )}
 
       {(notice || error) && editor === undefined && (
-        <div
+        <p
           role="status"
-          className={`rounded-lg border px-4 py-2.5 text-sm font-medium ${
-            error
-              ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-200'
-              : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200'
-          }`}
+          className={cn(
+            'no-print rounded-lg border border-border border-l-4 bg-canvas-surface px-4 py-3 text-sm font-medium',
+            error ? 'border-l-[#BE123C] text-[#BE123C] dark:text-[#FDA4AF]' : 'border-l-[#b29559]',
+          )}
         >
           {error || notice}
-        </div>
+        </p>
       )}
 
-      {/* Unified Controls & Interactive Legend */}
-      <section className="cal-panel no-print">
-        <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              className="cal-nav-btn"
-              aria-label="Previous month"
-              onClick={() => choose(month(-1))}
-            >
-              <ChevronLeft />
-            </button>
-            <h2 className="min-w-40 text-center text-lg font-bold tracking-tight text-text-primary">
-              {format(first, { month: 'long', year: 'numeric' })}
-            </h2>
-            <button
-              type="button"
-              className="cal-nav-btn"
-              aria-label="Next month"
-              onClick={() => choose(month(1))}
-            >
-              <ChevronRight />
-            </button>
-            <button type="button" className="cal-today-pill ml-1" onClick={() => choose(today)}>
-              Today
-            </button>
-          </div>
-
-          <div className="cal-segmented" role="group" aria-label="Calendar view">
-            {views.map((v) => (
-              <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>
-                {v}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 border-t border-border px-5 py-3">
-          <div className="cal-search relative min-w-0 flex-1 basis-52">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-muted" />
-            <input
-              className="cal-field w-full"
-              type="search"
-              placeholder="Search exams, courses, venues or holidays…"
-              aria-label="Search calendar"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-          <select
-            className="cal-field"
-            aria-label="Event source"
-            value={source}
-            onChange={(e) => setSource(e.target.value)}
-          >
-            <option value="">All sources</option>
-            <option value="LIVE">Live LMS milestones</option>
-            <option value="CALENDAR">Scheduled calendar</option>
-          </select>
-          {data?.institute && (
-            <select
-              className="cal-field"
-              aria-label="Filter by department"
-              value={department}
-              onChange={(e) => setDepartment(e.target.value)}
-            >
-              <option value="">All departments</option>
-              {data.departments.map((d) => (
-                <option value={d.id} key={d.id}>
-                  {d.code}
-                </option>
-              ))}
-            </select>
-          )}
-          {filters && (
-            <button
-              type="button"
-              className="text-xs font-semibold text-[#0B1F3A] hover:underline dark:text-sky-400"
-              onClick={() => {
-                setDepartment('');
-                setCategory('');
-                setSearch('');
-                setSource('');
-              }}
-            >
-              Clear filters
-            </button>
-          )}
-        </div>
-
-        {/* Clean Coloured Dot Legend (Replaces cluttered 9-button wall) */}
-        <div className="cal-legend" role="group" aria-label="Filter by academic category">
-          {categories.map((c) => {
-            const count = monthEvents.filter((e) => e.category === c).length;
-            return (
-              <button
-                key={c}
+      <div className="cal-layout no-print">
+        <Card className="self-start overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
+            <div className="flex items-center gap-1">
+              <Button
                 type="button"
-                data-cat={c}
-                data-empty={count === 0}
-                className="cal-legend-item"
-                aria-pressed={category === c}
-                onClick={() => setCategory(category === c ? '' : c)}
+                variant="ghost"
+                size="icon"
+                aria-label="Previous month"
+                onClick={() => choose(month(-1))}
               >
-                <span className="cal-dot" aria-hidden="true" />
-                <span>{labels[c]}</span>
-                <span className="cal-legend-count">{count}</span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+                <ChevronLeft className="h-5 w-5" />
+              </Button>
+              <h2 className="min-w-36 text-center text-lg font-semibold tracking-tight">
+                {format(first, { month: 'long', year: 'numeric' })}
+              </h2>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Next month"
+                onClick={() => choose(month(1))}
+              >
+                <ChevronRight className="h-5 w-5" />
+              </Button>
+              <Button type="button" variant="outline" size="sm" className="ml-2" onClick={() => choose(today)}>
+                Today
+              </Button>
+            </div>
+            <div className="cal-segmented" role="group" aria-label="Calendar view">
+              {views.map((v) => (
+                <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>
+                  {v}
+                </button>
+              ))}
+            </div>
+          </div>
 
-      {query.isLoading ? (
-        <div className="cal-panel p-8 text-center text-sm text-text-secondary" role="status">
-          Loading academic calendar…
-        </div>
-      ) : (
-        <div className="cal-layout">
-          <section className="cal-panel self-start">
-            {view === 'Month' ? (
-              <div className="cal-grid">
-                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((s) => (
-                  <div key={s} className="cal-week">
-                    {s}
-                  </div>
+          <div className="flex flex-wrap items-center gap-3 px-4 pb-4 sm:px-5">
+            <div className="relative min-w-0 flex-1 basis-56">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-text-muted"
+              />
+              <Input
+                className="pl-9"
+                type="search"
+                placeholder="Search events or venues"
+                aria-label="Search calendar"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <SelectInput
+              className="flex-1 basis-36 sm:max-w-48"
+              aria-label="Event source"
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+            >
+              <option value="">All sources</option>
+              <option value="LIVE">Live LMS milestones</option>
+              <option value="CALENDAR">Scheduled calendar</option>
+            </SelectInput>
+            {data?.institute && (
+              <SelectInput
+                className="flex-1 basis-36 sm:max-w-44"
+                aria-label="Filter by department"
+                value={department}
+                onChange={(e) => setDepartment(e.target.value)}
+              >
+                <option value="">All departments</option>
+                {data.departments.map((d) => (
+                  <option value={d.id} key={d.id}>
+                    {d.code}
+                  </option>
                 ))}
-                {days.map((d) => {
-                  const list = onDay(d);
-                  if (d < first || d > last) {
+              </SelectInput>
+            )}
+          </div>
+
+          <div className="cal-legend" role="group" aria-label="Filter by academic category">
+            {categories.map((c) => {
+              const count = monthEvents.filter((e) => e.category === c).length;
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  data-cat={c}
+                  data-empty={count === 0}
+                  className="cal-legend-item"
+                  aria-pressed={category === c}
+                  onClick={() => setCategory(category === c ? '' : c)}
+                >
+                  <span className="cal-dot" aria-hidden="true" />
+                  {labels[c]}
+                  <span className="cal-legend-count">{count}</span>
+                </button>
+              );
+            })}
+            {filters && (
+              <button
+                type="button"
+                className="px-2 py-1 text-xs font-semibold text-[#0F294A] hover:underline dark:text-[#38BDF8]"
+                onClick={() => {
+                  setDepartment('');
+                  setCategory('');
+                  setSearch('');
+                  setSource('');
+                }}
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+
+          {query.isLoading ? (
+            <div role="status" aria-label="Loading academic calendar" className="p-4 sm:p-5">
+              <Skeleton className="h-96" />
+            </div>
+          ) : view === 'Month' ? (
+            <div>
+              <div className="cal-weekdays" aria-hidden="true">
+                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((s) => (
+                  <span key={s}>{s}</span>
+                ))}
+              </div>
+              {weeks.map((bars, w) => (
+                <div key={days[w * 7]} className="cal-week">
+                  {days.slice(w * 7, w * 7 + 7).map((d, column) => {
+                    if (d < first || d > last) {
+                      return (
+                        <div key={d} className="cal-out" aria-hidden="true">
+                          <span className="cal-number">{Number(d.slice(-2))}</span>
+                        </div>
+                      );
+                    }
+                    const list = onDay(d).sort(byPriority);
+                    const holiday = list.some((e) => e.category === 'GOVT_HOLIDAY');
+                    const hidden = bars.filter(
+                      (b) => b.lane >= LANES && b.from <= column && b.to >= column,
+                    ).length;
                     return (
-                      <div key={d} className="cal-out" aria-hidden="true">
+                      <button
+                        type="button"
+                        key={d}
+                        aria-label={format(d) + (list.length ? ' · ' + list.map((e) => e.title).join(', ') : '')}
+                        aria-pressed={selected === d}
+                        aria-current={today === d ? 'date' : undefined}
+                        className={cn('cal-day', holiday && 'cal-holiday')}
+                        onClick={() => choose(d)}
+                      >
                         <span className="cal-number">{Number(d.slice(-2))}</span>
-                      </div>
+                        <span className="cal-dots">
+                          {list.slice(0, 3).map((e) => (
+                            <span key={e.id} data-cat={e.category} className="cal-dot" />
+                          ))}
+                        </span>
+                        {hidden > 0 && <span className="cal-more">+{hidden} more</span>}
+                      </button>
                     );
-                  }
-                  const hasHoliday = list.some((e) => e.category === 'GOVT_HOLIDAY');
+                  })}
+                  <div className="cal-bars" aria-hidden="true">
+                    {bars
+                      .filter((b) => b.lane < LANES)
+                      .map((b) => (
+                        <span
+                          key={b.event.id}
+                          data-cat={b.event.category}
+                          data-start={b.starts}
+                          data-end={b.ends}
+                          className="cal-event"
+                          style={{ gridColumn: `${b.from + 1} / ${b.to + 2}`, gridRow: b.lane + 1 }}
+                        >
+                          <span className="truncate">{b.event.title}</span>
+                        </span>
+                      ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : visible.length ? (
+            <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">{visible.map(details)}</div>
+          ) : (
+            <p className="px-5 py-12 text-center text-sm text-text-secondary">
+              No matching events for this month.
+            </p>
+          )}
+        </Card>
+
+        <aside className="cal-aside">
+          {view === 'Month' && (
+            <Card aria-live="polite">
+              <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
+                <div className="flex items-center gap-3">
+                  <span className="cal-date">{Number(selected.slice(-2))}</span>
+                  <div>
+                    <h2 className="text-base font-semibold leading-snug">
+                      {format(selected, { weekday: 'long' })}
+                    </h2>
+                    <p className="text-[13px] text-text-muted">
+                      {format(selected, { month: 'long', year: 'numeric' })}
+                    </p>
+                  </div>
+                </div>
+                <Badge>
+                  {dayItems.length} {dayItems.length === 1 ? 'item' : 'items'}
+                </Badge>
+              </CardHeader>
+              {dayItems.length ? (
+                <div className="cal-day-list divide-y divide-border">{dayItems.map(details)}</div>
+              ) : (
+                <p className="px-5 py-8 text-center text-sm text-text-secondary">
+                  No scheduled academic activities on this date.
+                </p>
+              )}
+            </Card>
+          )}
+
+          <Card className="overflow-hidden">
+            <CardHeader>
+              <h2 className="text-base font-semibold leading-snug">Upcoming timeline</h2>
+              <p className="text-[13px] text-text-muted">Next 90 days</p>
+            </CardHeader>
+            {!upcoming.length ? (
+              <p className="px-5 py-8 text-center text-sm text-text-secondary">
+                No upcoming events in this period.
+              </p>
+            ) : (
+              <div className="cal-timeline">
+                {upcoming.map((e) => {
+                  const n = Math.round((Date.parse(e.startDate) - Date.parse(today)) / 86400000);
                   return (
                     <button
                       type="button"
-                      key={d}
-                      aria-label={format(d) + (list.length ? ' · ' + list.map((e) => e.title).join(', ') : '')}
-                      aria-pressed={selected === d}
-                      aria-current={today === d ? 'date' : undefined}
-                      className={'cal-day ' + (hasHoliday ? 'cal-holiday' : '')}
-                      onClick={() => choose(d)}
+                      key={e.id}
+                      data-cat={e.category}
+                      className="cal-next"
+                      onClick={() => {
+                        choose(e.startDate < today ? today : e.startDate, e.id);
+                        setView('Month');
+                      }}
                     >
-                      <div className="flex w-full items-center justify-between gap-1">
-                        <span className="cal-number">{Number(d.slice(-2))}</span>
-                        {hasHoliday && (
-                          <span className="hidden rounded-full bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-orange-700 sm:inline dark:text-orange-300">
-                            Holiday
-                          </span>
-                        )}
-                      </div>
-                      <span className="cal-dots">
-                        {list.slice(0, 3).map((e) => (
-                          <span key={e.id} data-cat={e.category} className="cal-event" title={e.title}>
-                            <span className="cal-event-text">{e.title}</span>
-                          </span>
-                        ))}
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[var(--ink)]">{format(e.startDate)}</span>
+                        <Badge variant={n === 0 ? 'success' : n === 1 ? 'warning' : n < 0 ? 'info' : 'default'}>
+                          {n < 0 ? 'Ongoing' : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : 'In ' + n + ' days'}
+                        </Badge>
                       </span>
-                      {list.length > 3 && (
-                        <span className="cal-more px-1 text-[11px] font-semibold text-text-muted">
-                          +{list.length - 3} more
-                        </span>
-                      )}
+                      <span className="mt-1 block text-sm font-medium leading-snug">{e.title}</span>
                     </button>
                   );
                 })}
               </div>
-            ) : (
-              <div className="grid gap-3.5 p-5 sm:grid-cols-2">
-                {visible.length ? (
-                  visible.map(details)
-                ) : (
-                  <p className="col-span-full py-6 text-center text-sm text-text-secondary">
-                    No matching events for this month.
-                  </p>
-                )}
-              </div>
             )}
-          </section>
-
-          <aside className="space-y-5">
-            {view === 'Month' && (
-              <section className="cal-panel space-y-4 p-5" aria-live="polite">
-                <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
-                  <div className="flex items-center gap-2.5">
-                    <span className="grid size-9 place-items-center rounded-lg bg-[#0B1F3A] text-sm font-bold text-white dark:bg-[#38BDF8] dark:text-[#0B1120]">
-                      {Number(selected.slice(-2))}
-                    </span>
-                    <div>
-                      <h2 className="text-sm font-bold text-text-primary">
-                        {format(selected, { weekday: 'long' })}
-                      </h2>
-                      <p className="text-xs text-text-muted">{format(selected, { month: 'long', year: 'numeric' })}</p>
-                    </div>
-                  </div>
-                  <span className="rounded-full bg-canvas-subtle px-2.5 py-0.5 text-xs font-semibold text-text-secondary">
-                    {dayItems.length} {dayItems.length === 1 ? 'item' : 'items'}
-                  </span>
-                </div>
-                {dayItems.length ? (
-                  <div className="space-y-3">{dayItems.map(details)}</div>
-                ) : (
-                  <p className="py-3 text-sm text-text-secondary">
-                    No scheduled academic activities on this date.
-                  </p>
-                )}
-              </section>
-            )}
-
-            <section className="cal-panel space-y-4 p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold uppercase tracking-wider text-text-secondary">
-                  Upcoming Timeline
-                </h2>
-                <span className="text-xs text-text-muted">Next 90 days</span>
-              </div>
-
-              {!upcoming.length ? (
-                <p className="text-sm text-text-secondary">No upcoming events in this period.</p>
-              ) : (
-                <div className="cal-timeline">
-                  {upcoming.map((e) => {
-                    const n = Math.round((Date.parse(e.startDate) - Date.parse(today)) / 86400000);
-                    const badgeLabel =
-                      n < 0
-                        ? 'Ongoing'
-                        : n === 0
-                          ? 'Today'
-                          : n === 1
-                            ? 'Tomorrow'
-                            : 'In ' + n + ' days';
-                    const badgeStyle =
-                      n === 0
-                        ? 'bg-emerald-600 text-white'
-                        : n === 1
-                          ? 'bg-amber-500 text-white'
-                          : n < 0
-                            ? 'bg-teal-600 text-white'
-                            : 'bg-canvas-subtle text-text-secondary';
-
-                    return (
-                      <button
-                        type="button"
-                        key={e.id}
-                        data-cat={e.category}
-                        className="cal-next"
-                        onClick={() => {
-                          choose(e.startDate < today ? today : e.startDate, e.id);
-                          setView('Month');
-                        }}
-                      >
-                        <div className="mb-1 flex items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-[var(--ink)]">{format(e.startDate)}</span>
-                          <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${badgeStyle}`}>
-                            {badgeLabel}
-                          </span>
-                        </div>
-                        <p className="leading-snug text-text-primary">{e.title}</p>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          </aside>
-        </div>
-      )}
+          </Card>
+        </aside>
+      </div>
 
       <Dialog
         open={editor !== undefined}
@@ -765,7 +782,7 @@ export default function AcademicCalendarPage() {
             </DialogTitle>
           </DialogHeader>
           <form
-            className="cal-form"
+            className="grid gap-4 sm:grid-cols-2"
             onSubmit={(ev) => {
               ev.preventDefault();
               const values = Object.fromEntries(new FormData(ev.currentTarget));
@@ -786,18 +803,18 @@ export default function AcademicCalendarPage() {
             }}
           >
             {remove ? (
-              <p className="col-span-full text-sm font-normal text-text-secondary">
+              <p className="sm:col-span-2 text-sm font-normal text-text-secondary">
                 Request removal of <strong className="text-text-primary">{editor?.title}</strong>?
               </p>
             ) : (
               <>
-                <label className="col-span-full">
+                <label className={cn(fieldLabel, 'sm:col-span-2')}>
                   Title
-                  <input required maxLength={150} name="title" defaultValue={editor?.title} />
+                  <Input required maxLength={150} name="title" defaultValue={editor?.title} />
                 </label>
-                <label>
+                <label className={fieldLabel}>
                   Category
-                  <select name="category" defaultValue={editor?.category ?? 'INSTITUTE_EVENT'}>
+                  <SelectInput name="category" defaultValue={editor?.category ?? 'INSTITUTE_EVENT'}>
                     {categories
                       .filter((c) => (admin ? c === 'GOVT_HOLIDAY' : dean || c !== 'GOVT_HOLIDAY'))
                       .map((c) => (
@@ -805,21 +822,21 @@ export default function AcademicCalendarPage() {
                           {labels[c]}
                         </option>
                       ))}
-                  </select>
+                  </SelectInput>
                 </label>
-                <label>
+                <label className={fieldLabel}>
                   Audience
-                  <select name="audience" defaultValue={editor?.audience}>
+                  <SelectInput name="audience" defaultValue={editor?.audience}>
                     {Object.entries(audiences).map(([v, l]) => (
                       <option key={v} value={v}>
                         {l}
                       </option>
                     ))}
-                  </select>
+                  </SelectInput>
                 </label>
-                <label>
+                <label className={fieldLabel}>
                   Department
-                  <select
+                  <SelectInput
                     name="departmentId"
                     disabled={!!data?.departmentId}
                     defaultValue={data?.departmentId || editor?.departmentId || department}
@@ -830,60 +847,60 @@ export default function AcademicCalendarPage() {
                         {d.code}
                       </option>
                     ))}
-                  </select>
+                  </SelectInput>
                 </label>
-                <label>
+                <label className={fieldLabel}>
                   Semester
-                  <select name="semesterId" defaultValue={editor?.semesterId ?? ''}>
+                  <SelectInput name="semesterId" defaultValue={editor?.semesterId ?? ''}>
                     <option value="">Any semester</option>
                     {data?.semesters.map((s) => (
                       <option value={s.id} key={s.id}>
                         {s.name}
                       </option>
                     ))}
-                  </select>
+                  </SelectInput>
                 </label>
                 {(['startDate', 'endDate'] as const).map((key, i) => (
-                  <label key={key}>
+                  <label key={key} className={fieldLabel}>
                     {i ? 'End' : 'Start'} date
-                    <input required name={key} type="date" defaultValue={editor?.[key] ?? selected} />
+                    <Input required name={key} type="date" defaultValue={editor?.[key] ?? selected} />
                   </label>
                 ))}
-                <label className="col-span-full flex items-center gap-2 font-medium">
+                <label className="sm:col-span-2 flex items-center gap-2 font-medium">
                   <input type="checkbox" checked={timed} onChange={(e) => setTimed(e.target.checked)} />
                   <span>Specify times (IST)</span>
                 </label>
                 {timed &&
                   (['startTime', 'endTime'] as const).map((key, i) => (
-                    <label key={key}>
+                    <label key={key} className={fieldLabel}>
                       {i ? 'End' : 'Start'} time
-                      <input required name={key} type="time" defaultValue={editor?.[key]} />
+                      <Input required name={key} type="time" defaultValue={editor?.[key]} />
                     </label>
                   ))}
-                <label className="col-span-full">
+                <label className={cn(fieldLabel, 'sm:col-span-2')}>
                   Location
-                  <input name="location" maxLength={150} defaultValue={editor?.location} />
+                  <Input name="location" maxLength={150} defaultValue={editor?.location} />
                 </label>
-                <label className="col-span-full">
+                <label className={cn(fieldLabel, 'sm:col-span-2')}>
                   Description
-                  <textarea name="description" maxLength={1200} defaultValue={editor?.description} />
+                  <Textarea name="description" maxLength={1200} defaultValue={editor?.description} />
                 </label>
               </>
             )}
             {hod && (
-              <label className="col-span-full">
+              <label className={cn(fieldLabel, 'sm:col-span-2')}>
                 Reason for Dean approval
-                <textarea name="reason" required maxLength={500} />
+                <Textarea name="reason" required maxLength={500} />
               </label>
             )}
             {error && (
-              <p className="col-span-full text-sm text-rose-600 dark:text-rose-400" role="alert">
+              <p className="sm:col-span-2 text-sm font-medium text-[#BE123C] dark:text-[#FDA4AF]" role="alert">
                 {error}
               </p>
             )}
-            <button type="submit" className="cal-primary col-span-full" disabled={busy}>
+            <Button type="submit" className="sm:col-span-2 sm:justify-self-end" disabled={busy}>
               {busy ? 'Saving…' : hod ? 'Submit request' : 'Save event'}
-            </button>
+            </Button>
           </form>
         </DialogContent>
       </Dialog>

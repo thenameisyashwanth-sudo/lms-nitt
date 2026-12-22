@@ -121,7 +121,7 @@ export function ReportsPage() {
       </div>
 
       {/* Screen Header */}
-      <div className="report-heading no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="report-heading no-print !mt-0 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="workspace-title flex items-center gap-2">
@@ -155,7 +155,7 @@ export function ReportsPage() {
               aria-label="Filter report by semester"
               value={activeSemId}
               onChange={(e) => setSelectedSemesterId(e.target.value)}
-              className="w-52"
+              className="w-full sm:w-60"
             >
               <option value="all">All Semesters</option>
               {report?.semesters?.map((s) => (
@@ -174,7 +174,7 @@ export function ReportsPage() {
           </Button>
           <Button variant="outline" disabled={!reportReady} onClick={() => window.print()}>
             <Printer className="h-4 w-4" />
-            Print Official Report
+            Print report
           </Button>
         </div>
       </div>
@@ -192,7 +192,7 @@ export function ReportsPage() {
         /* ADMIN SYSTEM OPERATIONS VIEW */
         <div className="space-y-6">
           <div className="metric-strip grid grid-cols-2 lg:grid-cols-4">
-            <Card className="border-l-4 border-l-[#0F294A]">
+            <Card>
               <CardContent className="p-4 flex items-center justify-between">
                 <div>
                   <p className="text-xs text-text-muted">Active / Total Accounts</p>
@@ -203,10 +203,10 @@ export function ReportsPage() {
                     </span>
                   </p>
                 </div>
-                <Users className="h-5 w-5 text-[#0F294A] dark:text-[#38BDF8]" />
+                <Users aria-hidden="true" className="h-5 w-5 text-text-muted" />
               </CardContent>
             </Card>
-            <Card className="border-l-4 border-l-[#B45309]">
+            <Card>
               <CardContent className="p-4 flex items-center justify-between">
                 <div>
                   <p className="text-xs text-text-muted">Active Delegations</p>
@@ -214,10 +214,10 @@ export function ReportsPage() {
                     {report.technicalSummary.activeDelegations}
                   </p>
                 </div>
-                <ShieldCheck className="h-5 w-5 text-[#B45309]" />
+                <ShieldCheck aria-hidden="true" className="h-5 w-5 text-text-muted" />
               </CardContent>
             </Card>
-            <Card className="border-l-4 border-l-[#047857]">
+            <Card>
               <CardContent className="p-4 flex items-center justify-between">
                 <div>
                   <p className="text-xs text-text-muted">Materials Storage</p>
@@ -229,10 +229,10 @@ export function ReportsPage() {
                     {report.technicalSummary.totalMaterialVersions} versions
                   </p>
                 </div>
-                <Database className="h-5 w-5 text-[#047857]" />
+                <Database aria-hidden="true" className="h-5 w-5 text-text-muted" />
               </CardContent>
             </Card>
-            <Card className="border-l-4 border-l-[#1D4ED8]">
+            <Card>
               <CardContent className="p-4 flex items-center justify-between">
                 <div>
                   <p className="text-xs text-text-muted">Audit Log Events</p>
@@ -243,7 +243,7 @@ export function ReportsPage() {
                     {report.technicalSummary.settingsCount} configured flags
                   </p>
                 </div>
-                <FileBarChart2 className="h-5 w-5 text-[#1D4ED8]" />
+                <FileBarChart2 aria-hidden="true" className="h-5 w-5 text-text-muted" />
               </CardContent>
             </Card>
           </div>
@@ -317,48 +317,46 @@ export function ReportsPage() {
         report.totals && (
           <div className="space-y-6">
             <div className="metric-strip grid grid-cols-2 lg:grid-cols-4">
-              <Card className="border-l-4 border-l-[#0F294A]">
+              <Card>
                 <CardContent className="p-4">
                   <p className="text-xs text-text-muted">Courses &amp; Enrolments</p>
                   <p className="mt-1 text-2xl font-semibold tabular-nums">
                     {report.totals.coursesCount}{' '}
-                    <span className="text-sm text-text-muted">
-                      / {report.totals.enrolmentsCount}
-                    </span>
+                    <span className="text-sm text-text-muted">courses</span>
                   </p>
                   <p className="mt-1 text-[11px] text-text-secondary">
-                    {report.totals.facultyCount} faculty · {report.totals.offeringsCount} offerings
+                    {report.totals.enrolmentsCount} enrolments · {report.totals.facultyCount} faculty · {report.totals.offeringsCount} offerings
                   </p>
                 </CardContent>
               </Card>
-              <Card className="border-l-4 border-l-[#047857]">
+              <Card>
                 <CardContent className="p-4">
                   <p className="text-xs text-text-muted">Timetables</p>
                   <p className="mt-1 text-2xl font-semibold tabular-nums">
                     {report.totals.publishedTimetables}{' '}
-                    <span className="text-sm text-text-muted">Published</span>
+                    <span className="text-sm text-text-muted">published</span>
                   </p>
                   <p className="mt-1 text-[11px] text-text-secondary">
-                    {report.totals.draftTimetables} active draft(s)
+                    {report.totals.draftTimetables} active {report.totals.draftTimetables === 1 ? 'draft' : 'drafts'}
                   </p>
                 </CardContent>
               </Card>
-              <Card className="border-l-4 border-l-[#B45309]">
+              <Card>
                 <CardContent className="p-4">
                   <p className="text-xs text-text-muted">Assessments &amp; Corrections</p>
                   <p className="mt-1 text-2xl font-semibold tabular-nums">
                     {report.totals.publishedMarks}{' '}
                     <span className="text-sm text-text-muted">
-                      / {report.totals.totalMarks} marks
+                      / {report.totals.totalMarks} marks published
                     </span>
                   </p>
                   <p className="mt-1 text-[11px] text-text-secondary">
-                    {report.totals.lockedComponents}/{report.totals.totalComponents} locked ·{' '}
-                    {report.totals.pendingCorrections} pending corrections
+                    {report.totals.lockedComponents} of {report.totals.totalComponents} components locked ·{' '}
+                    {report.totals.pendingCorrections} pending {report.totals.pendingCorrections === 1 ? 'correction' : 'corrections'}
                   </p>
                 </CardContent>
               </Card>
-              <Card className="border-l-4 border-l-[#1D4ED8]">
+              <Card>
                 <CardContent className="p-4">
                   <p className="text-xs text-text-muted">Projects &amp; Ph.D.</p>
                   <p className="mt-1 text-2xl font-semibold tabular-nums">
@@ -366,8 +364,8 @@ export function ReportsPage() {
                     <span className="text-sm text-text-muted">reviews</span>
                   </p>
                   <p className="mt-1 text-[11px] text-text-secondary">
-                    {report.totals.phdScholarsCount} Ph.D. scholars ·{' '}
-                    {report.totals.phdEvaluationsPublished} published evals
+                    {report.totals.phdScholarsCount} Ph.D. {report.totals.phdScholarsCount === 1 ? 'scholar' : 'scholars'} ·{' '}
+                    {report.totals.phdEvaluationsPublished} {report.totals.phdEvaluationsPublished === 1 ? 'evaluation' : 'evaluations'} published
                   </p>
                 </CardContent>
               </Card>
@@ -399,10 +397,10 @@ export function ReportsPage() {
                       {(report.breakdown ?? []).map((row) => (
                         <tr key={row.departmentId} className="h-12 hover:bg-canvas-subtle">
                           <td className="px-4">
-                            <span className="tabular-nums font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                            <span className="block tabular-nums font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                               {row.departmentCode}
                             </span>
-                            <span className="ml-2 text-text-secondary">{row.departmentName}</span>
+                            <span className="text-xs text-text-secondary">{row.departmentName}</span>
                           </td>
                           <td className="px-4 text-right tabular-nums">
                             {row.coursesCount}

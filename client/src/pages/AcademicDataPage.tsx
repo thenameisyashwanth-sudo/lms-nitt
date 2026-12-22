@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input, SelectInput } from '@/components/ui/input';
+import { Input, SelectInput, Textarea } from '@/components/ui/input';
 import { PaginationBar, TableSkeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -574,7 +574,7 @@ export function AcademicDataPage() {
         <CardHeader>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative w-full sm:w-72">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-text-muted" />
+              <Search aria-hidden="true" className="absolute left-3 top-3 h-4 w-4 text-text-muted" />
               <Input
                 value={search}
                 onChange={(e) => {
@@ -583,7 +583,7 @@ export function AcademicDataPage() {
                 }}
                 aria-label={tab === 'catalogue' ? 'Search catalogue' : `Filter ${tab}`}
                 placeholder={tab === 'catalogue' ? 'Search by course code or title' : `Filter ${tab}…`}
-                className="pl-8"
+                className="pl-9"
               />
             </div>
 
@@ -1832,14 +1832,14 @@ export function AcademicDataPage() {
               <label htmlFor="bulk-enrol-rolls" className="text-xs font-semibold">
                 Roll Numbers (comma or newline separated)
               </label>
-              <textarea
+              <Textarea
                 id="bulk-enrol-rolls"
                 rows={5}
                 required
                 value={bulkRollText}
                 onChange={(e) => setBulkRollText(e.target.value)}
                 placeholder={'106124001\n106124002'}
-                className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 font-mono text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-[#0F294A]/30"
+                className="font-mono text-xs"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">

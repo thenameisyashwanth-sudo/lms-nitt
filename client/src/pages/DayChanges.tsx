@@ -6,7 +6,7 @@ import { ChevronDown, Download } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
-import { Input, SelectInput } from '@/components/ui/input';
+import { Input, SelectInput, Textarea } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import './academicTools.css';
@@ -394,10 +394,7 @@ export function DayChanges({ department, semester }: { department: string; semes
             )}
             <label className={fieldLabel}>
               Reason
-              <textarea
-                className="w-full rounded-lg border border-border bg-canvas-surface px-3 py-2 text-sm font-normal text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F294A]/50 dark:focus-visible:ring-[#38BDF8]/70"
-                rows={3}
-                required name="reason" maxLength={500} />
+              <Textarea required name="reason" maxLength={500} />
             </label>
             {error && <p role="alert" className={alertText}>{error}</p>}
             <Button className="w-full sm:w-auto" disabled={busy} type="submit">

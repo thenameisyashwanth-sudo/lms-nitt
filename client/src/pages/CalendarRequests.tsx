@@ -4,6 +4,8 @@ import { apiRequest } from '@/lib/api';
 import { ChevronDown } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { formatDay } from './DayChanges';
 import './academicTools.css';
 
@@ -118,88 +120,90 @@ export function CalendarRequests({
   const items = list.data?.filter((r) => !dean || r.status === 'PENDING') ?? [];
 
   return (
-    <details className="cal-panel att-details no-print">
-      <summary className="px-4 py-4 text-text-primary sm:px-5">
-        <span>{dean ? 'Pending HoD calendar requests' : 'My department change requests'}</span>
-        <Badge variant={dean && items.length ? 'warning' : 'navy'} className="ml-auto">
-          {items.length}
-        </Badge>
-        <ChevronDown aria-hidden="true" />
-      </summary>
-      <div className="space-y-4 border-t border-border p-4 sm:p-5">
-        {list.isError && (
-          <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
-            Requests unavailable.
-          </p>
-        )}
-        {!items.length && <p className="text-sm text-text-secondary">No requests to display.</p>}
-        {items.map((r) => (
-          <section
-            key={r.id}
-            className="space-y-3 rounded-lg border border-border border-l-4 border-l-[#b29559] bg-canvas-surface p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-text-primary">
-                {departments.find((d) => d.id === r.departmentId)?.code} · {ACTION_LABEL[r.actionType] ?? r.actionType}
-              </h3>
-              <Badge variant={STATUS_BADGE[r.status] ?? 'default'}>{sentence(r.status)}</Badge>
-            </div>
-            <p className="text-sm text-text-secondary">{r.reason}</p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Preview label="Current" event={r.before} terms={terms} />
-              <Preview label="Proposed" event={r.after} terms={terms} />
-            </div>
-            {r.reviewNote && (
-              <p className="text-xs font-medium text-text-secondary">Dean’s remarks · {r.reviewNote}</p>
-            )}
-            {dean && (
-              <form
-                className="flex flex-wrap items-center gap-2 pt-1"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value');
-                  setBusy(true);
-                  setError('');
-                  try {
-                    await apiRequest(path + '/' + r.id + '/decision', {
-                      method: 'POST',
-                      body: JSON.stringify({
-                        decision,
-                        reviewNote: new FormData(e.currentTarget).get('note'),
-                      }),
-                    });
-                    await list.refetch();
-                    refresh();
-                  } catch (err) {
-                    setError((err as Error).message);
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                <input
-                  name="note"
-                  className="cal-field min-w-48 flex-1"
-                  aria-label="Dean remarks"
-                  placeholder="Remarks (optional)"
-                  maxLength={500}
-                />
-                <Button type="submit" value="APPROVE" disabled={busy}>
-                  Approve
-                </Button>
-                <Button type="submit" value="REJECT" variant="outline" disabled={busy}>
-                  Reject
-                </Button>
-              </form>
-            )}
-          </section>
-        ))}
-        {error && (
-          <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
-            {error}
-          </p>
-        )}
-      </div>
-    </details>
+    <Card className="no-print overflow-hidden">
+      <details className="att-details">
+        <summary className="px-4 py-4 text-text-primary sm:px-5">
+          <span>{dean ? 'Pending HoD calendar requests' : 'My department change requests'}</span>
+          <Badge variant={dean && items.length ? 'warning' : 'navy'} className="ml-auto">
+            {items.length}
+          </Badge>
+          <ChevronDown aria-hidden="true" />
+        </summary>
+        <div className="space-y-4 border-t border-border p-4 sm:p-5">
+          {list.isError && (
+            <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
+              Requests unavailable.
+            </p>
+          )}
+          {!items.length && <p className="text-sm text-text-secondary">No requests to display.</p>}
+          {items.map((r) => (
+            <section
+              key={r.id}
+              className="space-y-3 rounded-lg border border-border border-l-4 border-l-[#b29559] bg-canvas-surface p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-text-primary">
+                  {departments.find((d) => d.id === r.departmentId)?.code} · {ACTION_LABEL[r.actionType] ?? r.actionType}
+                </h3>
+                <Badge variant={STATUS_BADGE[r.status] ?? 'default'}>{sentence(r.status)}</Badge>
+              </div>
+              <p className="text-sm text-text-secondary">{r.reason}</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Preview label="Current" event={r.before} terms={terms} />
+                <Preview label="Proposed" event={r.after} terms={terms} />
+              </div>
+              {r.reviewNote && (
+                <p className="text-xs font-medium text-text-secondary">Dean’s remarks · {r.reviewNote}</p>
+              )}
+              {dean && (
+                <form
+                  className="flex flex-wrap items-center gap-2 pt-1"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value');
+                    setBusy(true);
+                    setError('');
+                    try {
+                      await apiRequest(path + '/' + r.id + '/decision', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          decision,
+                          reviewNote: new FormData(e.currentTarget).get('note'),
+                        }),
+                      });
+                      await list.refetch();
+                      refresh();
+                    } catch (err) {
+                      setError((err as Error).message);
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  <Input
+                    name="note"
+                    className="h-9 min-w-0 flex-1 basis-full sm:basis-48"
+                    aria-label="Dean remarks"
+                    placeholder="Remarks (optional)"
+                    maxLength={500}
+                  />
+                  <Button type="submit" value="APPROVE" disabled={busy}>
+                    Approve
+                  </Button>
+                  <Button type="submit" value="REJECT" variant="outline" disabled={busy}>
+                    Reject
+                  </Button>
+                </form>
+              )}
+            </section>
+          ))}
+          {error && (
+            <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
+              {error}
+            </p>
+          )}
+        </div>
+      </details>
+    </Card>
   );
 }
