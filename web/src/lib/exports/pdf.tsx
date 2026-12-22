@@ -1,12 +1,15 @@
 import "server-only";
-import { Document, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import { Document, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import { emblem } from "./emblem";
 import type { Report } from "./reports";
 
 const s = StyleSheet.create({
   page: { paddingTop: 34, paddingBottom: 46, paddingHorizontal: 34, fontSize: 9, fontFamily: "Helvetica", color: "#17202f" },
-  institute: { fontSize: 11, fontFamily: "Helvetica-Bold", color: "#17335f" },
+  letterhead: { flexDirection: "row", alignItems: "center", gap: 10 },
+  emblem: { width: 36, height: 36 },
+  institute: { fontSize: 11, fontFamily: "Helvetica-Bold", color: "#7f2811" },
   system: { fontSize: 8.5, color: "#55617a", marginTop: 2 },
-  rule: { borderBottomWidth: 1.5, borderBottomColor: "#17335f", marginTop: 8, marginBottom: 12 },
+  rule: { borderBottomWidth: 1.5, borderBottomColor: "#7f2811", marginTop: 8, marginBottom: 12 },
   title: { fontSize: 15, fontFamily: "Helvetica-Bold" },
   subtitle: { marginTop: 3, marginBottom: 12, color: "#55617a" },
   heading: { fontSize: 11, fontFamily: "Helvetica-Bold", marginTop: 14, marginBottom: 5 },
@@ -21,8 +24,11 @@ export function renderPdf(report: Report, generatedAt: string, user: string): Pr
   return renderToBuffer(
     <Document title={report.title} author="NIT Tiruchirappalli LMS">
       <Page size="A4" orientation={report.landscape ? "landscape" : "portrait"} style={s.page}>
-        <Text style={s.institute}>National Institute of Technology, Tiruchirappalli</Text>
-        <Text style={s.system}>Learning Management System</Text>
+        <View style={s.letterhead}>
+          {/* eslint-disable-next-line jsx-a11y/alt-text -- a PDF image has no alt text; the name is beside it */}
+          <Image src={emblem()} style={s.emblem} />
+          <View><Text style={s.institute}>National Institute of Technology, Tiruchirappalli</Text><Text style={s.system}>Learning Management System</Text></View>
+        </View>
         <View style={s.rule} />
         <Text style={s.title}>{report.title}</Text>
         <Text style={s.subtitle}>{report.subtitle}</Text>

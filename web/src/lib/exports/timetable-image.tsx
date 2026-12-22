@@ -2,12 +2,17 @@ import "server-only";
 import { ImageResponse } from "next/og";
 import { DAY_NAMES } from "@/lib/dates";
 import type { Timetable } from "@/lib/integrations/timetable/types";
+import { emblem } from "./emblem";
 
 export function timetableImage(t: Timetable, subtitle: string, generatedAt: string, headers: HeadersInit) {
   const cell = { display: "flex", flexDirection: "column", flex: 1, padding: "8px 9px", borderRight: "1px solid #d8dee9", minWidth: 0 } as const;
   return new ImageResponse(
     <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%", background: "#fff", color: "#17202f", padding: 36, fontSize: 18 }}>
-      <div style={{ display: "flex", fontSize: 22, color: "#17335f" }}>National Institute of Technology, Tiruchirappalli</div>
+      <div style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 22, color: "#7f2811" }}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- this is drawn into a picture, not a page */}
+        <img src={`data:image/png;base64,${emblem().toString("base64")}`} alt="" width={52} height={52} />
+        National Institute of Technology, Tiruchirappalli
+      </div>
       <div style={{ display: "flex", fontSize: 32, marginTop: 10 }}>{t.title}</div>
       <div style={{ display: "flex", color: "#55617a", marginTop: 4 }}>{subtitle}</div>
       <div style={{ display: "flex", flexDirection: "column", marginTop: 22, border: "1px solid #d8dee9", flex: 1 }}>
@@ -21,6 +26,6 @@ export function timetableImage(t: Timetable, subtitle: string, generatedAt: stri
       </div>
       <div style={{ display: "flex", marginTop: 14, fontSize: 15, color: "#55617a" }}>{`Generated ${generatedAt}`}</div>
     </div>,
-    { width: 1500, height: 860, headers },
+    { width: 1500, height: 890, headers },
   );
 }
