@@ -60,6 +60,7 @@ export const allotmentSchema = z.object({
   rollNo: z.string(), studentName: z.string(), programme: programmeSchema, departmentId: z.string(), semester: z.number(),
   projectTitle: z.string().nullable(), guideId: z.string().nullable(), guideName: z.string().nullable(), updatedOn: z.string().nullable(),
 });
+export const classAttendanceSchema = z.object({ rollNo: z.string(), name: z.string(), held: z.number(), attended: z.number(), coursesBelow: z.array(z.string()) });
 export const committeeSchema = z.object({ guide: z.string(), coGuide: z.string().nullable(), committee: z.array(z.object({ name: z.string(), role: z.string(), department: z.string() })) });
 export const departmentStatsSchema = z.object({
   departmentId: z.string(), name: z.string(), faculty: z.number(), btech: z.number(), mtech: z.number(), phd: z.number(),
@@ -79,6 +80,7 @@ export type MarkSheet = z.infer<typeof markSchema>;
 export type OfficialAttendance = z.infer<typeof officialAttendanceSchema>;
 export type Project = z.infer<typeof projectSchema>;
 export type Allotment = z.infer<typeof allotmentSchema>;
+export type ClassAttendance = z.infer<typeof classAttendanceSchema>;
 export type DoctoralCommittee = z.infer<typeof committeeSchema>;
 export type DepartmentStats = z.infer<typeof departmentStatsSchema>;
 export type Announcement = z.infer<typeof announcementSchema>;
@@ -98,6 +100,8 @@ export interface MisAdapter {
   getRoster(offeringId: string): Promise<RosterEntry[]>;
   getMarks(rollNo: string): Promise<MarkSheet[]>;
   getAttendance(rollNo: string): Promise<OfficialAttendance[]>;
+  /** One row per student. `coursesBelow` lists course codes under `threshold` percent. */
+  getClassAttendance(classId: string, threshold: number): Promise<ClassAttendance[]>;
   getProject(rollNo: string): Promise<Project | null>;
   getDoctoralCommittee(rollNo: string): Promise<DoctoralCommittee | null>;
   listAllotments(filter: { departmentId?: string; programme?: "BTECH" | "MTECH" | "PHD"; guideId?: string }): Promise<Allotment[]>;

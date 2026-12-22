@@ -26,6 +26,7 @@ export function createHttpMis(baseUrl?: string, apiKey?: string): s.MisAdapter {
     getRoster: (o) => req(`offerings/${id(o)}/roster`, z.array(s.rosterEntrySchema)),
     getMarks: (r) => req(`students/${id(r)}/marks`, z.array(s.markSchema)),
     getAttendance: (r) => req(`students/${id(r)}/attendance`, z.array(s.officialAttendanceSchema)),
+    getClassAttendance: (c, threshold) => req(`classes/${id(c)}/attendance${q({ threshold: String(threshold) })}`, z.array(s.classAttendanceSchema)),
     getProject: (r) => req(`students/${id(r)}/project`, s.projectSchema.nullable()),
     getDoctoralCommittee: (r) => req(`students/${id(r)}/doctoral-committee`, s.committeeSchema.nullable()),
     listAllotments: (f) => req(`allotments${q(f)}`, z.array(s.allotmentSchema)),

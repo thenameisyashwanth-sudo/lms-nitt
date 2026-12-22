@@ -108,6 +108,7 @@ model CrRecord {
   @@index([departmentId, date])
 }
 
+/// The Dean's working copy. Everyone else reads the newest CalendarVersion.
 model CalendarEvent {
   id          String   @id
   title       String
@@ -115,10 +116,6 @@ model CalendarEvent {
   startDate   String
   endDate     String
   description String
-  /// Draft events are visible to the Dean only
-  published   Boolean
-  /// A deletion that takes effect at the next publish
-  removed     Boolean  @default(false)
   updatedAt   DateTime
 
   @@index([startDate])

@@ -15,7 +15,8 @@ export interface CrRecord { id: string; classId: string; classLabel: string; dep
 
 export const EVENT_TYPES = ["Semester", "Exam", "Holiday", "Event"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
-export interface CalendarEvent { id: string; title: string; type: EventType; startDate: string; endDate: string; description: string; published: boolean; removed: boolean; updatedAt: string }
+/** The Dean's working copy. Everyone else reads the newest CalendarVersion. */
+export interface CalendarEvent { id: string; title: string; type: EventType; startDate: string; endDate: string; description: string; updatedAt: string }
 export type EventSnapshot = Pick<CalendarEvent, "id" | "title" | "type" | "startDate" | "endDate" | "description">;
 export interface CalendarVersion { id: string; version: number; note: string; publishedByName: string; publishedAt: string; snapshot: EventSnapshot[] }
 

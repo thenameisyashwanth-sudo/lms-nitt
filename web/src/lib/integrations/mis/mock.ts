@@ -142,6 +142,11 @@ export const mockMis: MisAdapter = {
     const s = studentByRoll.get(roll);
     return s ? attendance(s) : [];
   },
+  getClassAttendance: async (classId, threshold) => STUDENTS.filter((s) => s.classId === classId).map((s) => {
+    const rows = attendance(s);
+    const sum = (k: "held" | "attended") => rows.reduce((t, r) => t + r[k], 0);
+    return { rollNo: s.rollNo, name: s.name, held: sum("held"), attended: sum("attended"), coursesBelow: rows.filter((r) => r.held && (r.attended / r.held) * 100 < threshold).map((r) => r.code) };
+  }),
   getProject: async (roll) => {
     const s = studentByRoll.get(roll);
     return s ? project(s) : null;

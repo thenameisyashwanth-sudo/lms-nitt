@@ -91,14 +91,13 @@ export function buildSeed(): { [K in keyof Tables]: Tables[K][] } {
     }
   }
 
-  const ev = (title: string, type: CalendarEvent["type"], startDate: string, endDate = startDate, description = "", published = true): CalendarEvent => ({ id: `ev-${startDate}-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, title, type, startDate, endDate, description, published, removed: false, updatedAt: createdAt });
+  const ev = (title: string, type: CalendarEvent["type"], startDate: string, endDate = startDate, description = ""): CalendarEvent => ({ id: `ev-${startDate}-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, title, type, startDate, endDate, description, updatedAt: createdAt });
   const calendarEvents: CalendarEvent[] = [
     ev("Classes begin, odd semester", "Semester", "2026-07-20"), ev("Course registration", "Semester", "2026-07-16", "2026-07-18", "Register through MIS."),
     ev("Cycle test 1", "Exam", "2026-08-24", "2026-08-28"), ev("Cycle test 2", "Exam", "2026-10-26", "2026-10-30", "Halls are announced two days before."),
     ev("Last working day, odd semester", "Semester", "2026-11-27"), ev("End semester exams", "Exam", "2026-12-01", "2026-12-14"), ev("Winter vacation", "Semester", "2026-12-15", "2027-01-03"), ev("Classes begin, even semester", "Semester", "2027-01-04"),
     ev("Research scholars' day", "Event", "2026-10-23", "2026-10-23", "Talks and posters in the Golden Jubilee hall."), ev("Alumni lecture series", "Event", "2026-11-06"), ev("Sports meet", "Event", "2026-11-13", "2026-11-14"),
     ...HOLIDAYS.map((h) => ev(h.name, "Holiday", h.date)),
-    ev("Industry connect week", "Event", "2026-11-17", "2026-11-20", "Dates to be confirmed with departments.", false),
   ];
   const act = (u: User, role: string, module: string, action: string, message: string, daysAgo: number, time: string, i: number): Activity => ({ id: `act-${i}`, userId: u.id, userName: u.name, role, module, action, message, departmentId: u.departmentId, at: at(addDays(day, -daysAgo), time) });
   const activity: Activity[] = ([
@@ -114,10 +113,10 @@ export function buildSeed(): { [K in keyof Tables]: Tables[K][] } {
     ...[ananya, cr].flatMap((u) => [note(u, "Material", "New assignment in CSPC51", "Assignment 2: routing tables", "/materials", 2), note(u, "Timetable", "Friday’s classes run on Saturday", "Classes of 02 Oct 2026 run on 10 Oct 2026", "/timetable", 20, true), note(u, "Calendar", "Academic calendar updated", "Cycle test 2 runs from 26 Oct to 30 Oct 2026", "/calendar", 12, true)]),
     note(meena, "Calendar", "Academic calendar updated", "Cycle test 2 runs from 26 Oct to 30 Oct 2026", "/calendar", 12), note(hod, "Timetable", "Timetables are waiting for approval", "The Timetable team sent new revisions for CSE", "/department/timetables", 1),
   ];
-  const snapshot = calendarEvents.filter((e) => e.published).map(({ id, title, type, startDate, endDate, description }) => ({ id, title, type, startDate, endDate, description }));
+  const snapshot = calendarEvents.map(({ id, title, type, startDate, endDate, description }) => ({ id, title, type, startDate, endDate, description }));
   const settings: Setting[] = [{ id: "global", value: DEFAULT_SETTINGS }];
   return {
-    user: users, material: materials, materialVersion: materialVersions, attendanceDraft: attendanceDrafts, crRecord: crRecords, calendarEvent: calendarEvents,
+    user: users, material: materials, materialVersion: materialVersions, attendanceDraft: attendanceDrafts, crRecord: crRecords, calendarEvent: [...calendarEvents, ev("Industry connect week", "Event", "2026-11-17", "2026-11-20", "Dates to be confirmed with departments.")],
     calendarVersion: [{ id: "cv-1", version: 1, note: "First issue for 2026-27", publishedByName: dean.name, publishedAt: "2026-07-10T10:00:00.000Z", snapshot: snapshot.filter((e) => e.type !== "Event") }, { id: "cv-2", version: 2, note: "Added institute events and revised cycle test 2", publishedByName: dean.name, publishedAt: at(addDays(day, -12), "15:40"), snapshot }],
     activity, notification: notifications, setting: settings,
   };
