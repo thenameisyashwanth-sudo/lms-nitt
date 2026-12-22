@@ -1,10 +1,11 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "@fontsource-variable/inter";
+@import "@fontsource-variable/source-serif-4";
 
 @custom-variant dark (&:is(.dark *));
 
-/* Navy is authority, brass is attention. Brass marks one thing per screen: "now". */
+/* Maroon is the institute (from its emblem), navy is what you can press, brass is "now". */
 :root {
   --radius: 0.5rem;
   --background: #f3f5f9;
@@ -33,11 +34,13 @@
   --border: #d8dee9;
   --input: #8390a8;
   --ring: #2f62b5;
-  --sidebar: #12284b;
-  --sidebar-foreground: #d5deed;
-  --sidebar-muted: #9fb0cc;
-  --sidebar-active: #234270;
-  --sidebar-border: #26436f;
+  --institute: #7f2811;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #36435b;
+  --sidebar-muted: #5a667e;
+  --sidebar-active: #f7ebe7;
+  --sidebar-active-foreground: #7f2811;
+  --sidebar-border: #d8dee9;
 }
 
 .dark {
@@ -67,11 +70,13 @@
   --border: #2c3a53;
   --input: #64748f;
   --ring: #8db4f5;
-  --sidebar: #0b1322;
-  --sidebar-foreground: #d5deed;
+  --institute: #7f2811;
+  --sidebar: #131c2c;
+  --sidebar-foreground: #cdd6e6;
   --sidebar-muted: #93a3bf;
-  --sidebar-active: #1f3354;
-  --sidebar-border: #22304a;
+  --sidebar-active: #3b231d;
+  --sidebar-active-foreground: #f4bba8;
+  --sidebar-border: #2c3a53;
 }
 
 @theme inline {
@@ -106,6 +111,9 @@
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-muted: var(--sidebar-muted);
   --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-active-foreground: var(--sidebar-active-foreground);
+  --color-institute: var(--institute);
+  --font-display: "Source Serif 4 Variable", Georgia, serif;
   --color-sidebar-border: var(--sidebar-border);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -117,6 +125,7 @@
   * { @apply border-border; }
   body { @apply bg-background font-sans text-foreground antialiased; }
   h1, h2, h3 { text-wrap: balance; letter-spacing: -0.012em; }
+  h1 { font-family: var(--font-display); }
   table, time, .tnum { font-variant-numeric: tabular-nums; }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   button:not(:disabled), [role="button"]:not([aria-disabled="true"]) { cursor: pointer; }

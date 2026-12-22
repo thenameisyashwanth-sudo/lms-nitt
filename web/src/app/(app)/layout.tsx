@@ -17,7 +17,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   ]);
   const groups = navFor({ roles: v.roles, view: v.view, active: v.active_roles, programme: record?.data?.programme ?? v.programme, misUrl: portals.mis, misInLms });
   return (
-    <Shell brand={<Brand />} brandMark={<span className="mx-auto text-white"><BrandMark /></span>} groups={groups} counts={{ "/pending-mis": pending.length }} unread={unread.length} user={{ name: v.name, email: v.email, role: roleLabel(v) }} view={v.canSwitch ? v.view : null}>
+    <Shell brand={<Brand />} brandMark={<BrandMark className="mx-auto" />} groups={groups} counts={{ "/pending-mis": pending.length }} unread={unread.length} user={{ name: v.name, email: v.email, role: roleLabel(v) }} view={v.canSwitch ? v.view : null}>
       {children}
     </Shell>
   );

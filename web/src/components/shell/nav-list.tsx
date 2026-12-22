@@ -30,7 +30,7 @@ export function NavList({ groups, collapsed = false, counts = {}, onNavigate }: 
                   onClick={onNavigate}
                   {...(item.external ? { target: "_blank", rel: "noreferrer", prefetch: false } : {})}
                   aria-current={isActive ? "page" : undefined}
-                  className={cn("flex min-h-9 items-center gap-3 rounded-md px-2.5 py-1.5 text-sm transition-colors focus-visible:outline-white", collapsed && "justify-center px-0", isActive ? "bg-sidebar-active font-medium text-white" : "text-sidebar-foreground hover:bg-sidebar-active/60 hover:text-white")}
+                  className={cn("flex min-h-9 items-center gap-3 rounded-md px-2.5 py-1.5 text-sm transition-colors", collapsed && "justify-center px-0", isActive ? "bg-sidebar-active font-semibold text-sidebar-active-foreground" : "text-sidebar-foreground hover:bg-muted hover:text-foreground")}
                 >
                   <Icon aria-hidden className="size-[1.125rem] shrink-0" />
                   <span className={cn("flex-1", collapsed && "sr-only")}>{item.label}{item.external && <span className="sr-only"> (opens the official MIS in a new tab)</span>}</span>

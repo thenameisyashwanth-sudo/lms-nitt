@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: "Learning Management System of the National Institute of Technology, Tiruchirappalli.",
   robots: { index: false },
 };
-export const viewport: Viewport = { themeColor: [{ media: "(prefers-color-scheme: light)", color: "#12284b" }, { media: "(prefers-color-scheme: dark)", color: "#0b1322" }] };
+export const viewport: Viewport = { themeColor: [{ media: "(prefers-color-scheme: light)", color: "#7f2811" }, { media: "(prefers-color-scheme: dark)", color: "#7f2811" }] };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

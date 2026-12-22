@@ -46,6 +46,6 @@ Next.js 16 (App Router, `proxy.ts`), React 19, TypeScript strict, Tailwind 4, sh
 - Actions return `ActionResult` (`ok()` or `fail()`). Client components run them with `useAction()`.
 - Dates go through `src/lib/dates.ts` (DD MMM YYYY, IST). "Now" comes from `src/lib/clock.ts`, never `new Date()`.
 - Attendance screens always show the "Draft — official attendance is recorded in MIS" note.
-- Colours come from tokens in `globals.css`. Brass is only for "now" and things that need attention. Never draw or invent a logo.
+- Colours come from tokens in `globals.css`. Maroon (`institute`) marks the institute and the page you are on, navy is what you can press, brass is only for "now" and things that need attention. Page titles use Source Serif 4, everything else Inter. The emblem is `public/brand/nitt-logo.png`: never redraw it.
 - Text is plain and in sentence case. Say what happened and what to do next.
 - Parse uploaded spreadsheets with Papa Parse only. SheetJS 0.18.5 has known problems when reading files.

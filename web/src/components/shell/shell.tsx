@@ -38,9 +38,9 @@ function RoleSwitch({ view }: { view: RoleView }) {
   const [pending, start] = useTransition();
   const choose = (v: RoleView) => v !== view && start(() => setView(v));
   return (
-    <div role="group" aria-label="Switch role" className={cn("mx-3 mt-3 grid grid-cols-2 gap-1 rounded-lg bg-black/25 p-1", pending && "opacity-60")}>
+    <div role="group" aria-label="Switch role" className={cn("mx-3 mt-3 grid grid-cols-2 gap-1 rounded-lg bg-muted p-1", pending && "opacity-60")}>
       {([["teaching", "My Teaching"], ["department", "Department"]] as const).map(([v, label]) => (
-        <button key={v} type="button" aria-pressed={view === v} disabled={pending} onClick={() => choose(v)} className={cn("min-h-8 rounded-md px-2 text-sm font-medium focus-visible:outline-white", view === v ? "bg-white text-[#12284b]" : "text-sidebar-foreground hover:text-white")}>
+        <button key={v} type="button" aria-pressed={view === v} disabled={pending} onClick={() => choose(v)} className={cn("min-h-8 rounded-md px-2 text-sm font-medium", view === v ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
           {label}
         </button>
       ))}
@@ -94,22 +94,22 @@ export function Shell({ brand, brandMark, groups, counts, unread, user, view, ch
   const bottom = groups.flatMap((g) => g.items).filter((i) => i.primary).slice(0, 4);
 
   return (
-    <div className="flex min-h-dvh">
+    <div className="flex min-h-dvh border-t-4 border-t-institute">
       <a href="#main" className="sr-only z-50 rounded-md bg-primary px-4 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3">Skip to content</a>
 
-      <aside className={cn("no-print sticky top-0 hidden h-dvh shrink-0 flex-col bg-sidebar text-sidebar-foreground md:flex", collapsed ? "w-17" : "w-66")}>
-        <Link href="/" className="flex h-16 items-center border-b border-sidebar-border px-4 focus-visible:outline-white">{collapsed ? brandMark : brand}<span className="sr-only">{collapsed ? "NIT Tiruchirappalli LMS, dashboard" : ", dashboard"}</span></Link>
+      <aside className={cn("no-print sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground md:flex", collapsed ? "w-17" : "w-66")}>
+        <Link href="/" className="flex h-16 items-center border-b border-sidebar-border px-4">{collapsed ? brandMark : brand}<span className="sr-only">{collapsed ? "NIT Tiruchirappalli LMS, dashboard" : ", dashboard"}</span></Link>
         {view && !collapsed && <RoleSwitch view={view} />}
         {/* Suspense lets React start each part of the frame separately, so a slow phone never freezes on all of it at once. */}
         <Suspense><NavList groups={groups} collapsed={collapsed} counts={counts} /></Suspense>
-        <button type="button" onClick={toggle} aria-expanded={!collapsed} className={cn("m-3 flex min-h-9 items-center gap-3 rounded-md px-2.5 text-sm text-sidebar-muted hover:bg-sidebar-active/60 hover:text-white focus-visible:outline-white", collapsed && "justify-center px-0")}>
+        <button type="button" onClick={toggle} aria-expanded={!collapsed} className={cn("m-3 flex min-h-9 items-center gap-3 rounded-md px-2.5 text-sm text-sidebar-muted hover:bg-muted hover:text-foreground", collapsed && "justify-center px-0")}>
           {collapsed ? <ChevronsRight aria-hidden className="size-4.5" /> : <ChevronsLeft aria-hidden className="size-4.5" />}
           <span className={cn(collapsed && "sr-only")}>{collapsed ? "Expand sidebar" : "Collapse sidebar"}</span>
         </button>
       </aside>
 
       <Sheet open={drawer} onOpenChange={setDrawer}>
-        <SheetContent side="left" className="w-72 gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground [&>button]:text-white">
+        <SheetContent side="left" className="w-72 gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground">
           <SheetTitle className="flex h-16 items-center border-b border-sidebar-border px-4 text-left">{brand}</SheetTitle>
           <SheetDescription className="sr-only">Main menu</SheetDescription>
           {view && <RoleSwitch view={view} />}
@@ -120,7 +120,7 @@ export function Shell({ brand, brandMark, groups, counts, unread, user, view, ch
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-2 border-b bg-card px-3 sm:px-6">
           <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setDrawer(true)} aria-label="Open menu"><Menu /></Button>
-          <span className="flex-1 truncate font-semibold md:hidden">NITT LMS</span>
+          <span className="flex min-w-0 flex-1 items-center gap-2.5 md:hidden"><span className="[&_img]:size-8">{brandMark}</span><span className="truncate font-display text-lg font-semibold">NITT LMS</span></span>
           <button type="button" onClick={() => setSearch(true)} className="hidden h-9 w-full max-w-md items-center gap-2 rounded-md border border-input/60 bg-background px-3 text-sm text-muted-foreground hover:border-input md:flex">
             <Search aria-hidden className="size-4" /> <span className="flex-1 text-left">Search courses, materials and people</span> <kbd className="rounded border bg-card px-1.5 font-sans text-xs">Ctrl K</kbd>
           </button>
