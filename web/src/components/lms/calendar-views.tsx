@@ -19,7 +19,7 @@ export function MonthView({ month, today, events, days, hrefFor }: { month: stri
   return (
     <div>
       <div className="flex items-center justify-between border-b px-4 py-2.5 sm:px-5">
-        <h2 className="font-semibold" aria-live="polite">{monthLabel(month)}</h2>
+        <h2 className="font-display text-lg font-semibold" aria-live="polite">{monthLabel(month)}</h2>
         <div className="flex items-center gap-1">
           <Button asChild variant="ghost" size="icon-sm"><Link scroll={false} href={hrefFor(addDays(first, -1).slice(0, 7))} aria-label="Previous month"><ChevronLeft /></Link></Button>
           <Button asChild variant="outline" size="sm"><Link scroll={false} href={hrefFor(today.slice(0, 7))}>This month</Link></Button>
@@ -36,7 +36,7 @@ export function MonthView({ month, today, events, days, hrefFor }: { month: stri
                 const list = on(d);
                 return (
                   <td key={d} className={cn("h-14 border-b border-l p-1 align-top first:border-l-0 sm:h-24", (!d.startsWith(month) || (days && weekday(d) % 6 === 0)) && "bg-muted/60", !d.startsWith(month) && "text-muted-foreground")}>
-                    <time dateTime={d} aria-label={fmtLongDate(d)} className={cn("inline-grid size-6 align-top place-items-center rounded-full text-xs", d === today && "bg-brass-line font-bold text-[#17202f]")}>{Number(d.slice(8))}</time>
+                    <time dateTime={d} aria-label={fmtLongDate(d)} className={cn("inline-grid size-6 align-top place-items-center rounded-full text-xs", d === today && "bg-brass-line font-bold text-[#1c1a19]")}>{Number(d.slice(8))}</time>
                     {numbers.get(d) && d.startsWith(month) && <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums max-sm:block max-sm:pl-1 max-sm:text-[0.6875rem] sm:float-right sm:pt-1 sm:pr-1"><span className="sr-only">Working </span>Day {numbers.get(d)}</span>}
                     {list.slice(0, 3).map((e) => <span key={e.id} title={e.title} className={cn("mt-0.5 block truncate rounded-sm px-1 text-xs max-sm:h-1.5 max-sm:text-[0px]", TINT[e.type])}>{e.title}</span>)}
                     {list.length > 3 && <span className="text-xs text-muted-foreground">{list.length - 3} more</span>}

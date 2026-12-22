@@ -34,7 +34,7 @@ export function NavList({ groups, collapsed = false, counts = {}, onNavigate }: 
                 >
                   <Icon aria-hidden className="size-[1.125rem] shrink-0" />
                   <span className={cn("flex-1", collapsed && "sr-only")}>{item.label}{item.external && <span className="sr-only"> (opens the official MIS in a new tab)</span>}</span>
-                  {!!count && <span className={cn("rounded-full bg-brass-line px-1.5 text-xs font-semibold text-[#17202f] tabular-nums", collapsed && "sr-only")}>{count}<span className="sr-only"> pending</span></span>}
+                  {!!count && <span className={cn("rounded-full bg-brass-line px-1.5 text-xs font-semibold text-[#1c1a19] tabular-nums", collapsed && "sr-only")}>{count}<span className="sr-only"> pending</span></span>}
                 </Link>
               );
               return <li key={item.label}>{collapsed ? <Tooltip><TooltipTrigger asChild>{link}</TooltipTrigger><TooltipContent side="right">{item.label}</TooltipContent></Tooltip> : link}</li>;

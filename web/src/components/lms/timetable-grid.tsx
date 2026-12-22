@@ -20,7 +20,7 @@ export function TimetableGrid({ data, today }: { data: Timetable; today?: number
                 {data.slots.map((s) => (
                   <td key={s.index} className="h-18 border-b border-l p-1 align-top">
                     {at(d, s.index).map((e) => (
-                      <div key={e.offeringId} className="h-full rounded-md bg-secondary px-2 py-1.5 text-secondary-foreground" title={`${e.name}, ${byClass ? e.classLabel : e.facultyName}`}>
+                      <div key={e.offeringId} className="h-full rounded-lg bg-sidebar-active px-2.5 py-2 text-sidebar-active-foreground" title={`${e.name}, ${byClass ? e.classLabel : e.facultyName}`}>
                         <span className="block font-semibold">{e.code}</span><span className="block text-xs">{e.room}</span>
                         <span className="block truncate text-xs">{byClass ? e.classLabel.replace(/^(\S+) (\S+), Semester (\d+), Section (\w)$/, "$1, sem $3 $4") : e.facultyName.replace("Dr. ", "")}</span>
                       </div>

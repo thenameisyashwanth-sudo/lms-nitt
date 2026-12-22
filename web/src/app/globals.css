@@ -5,23 +5,23 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Maroon is the institute (from its emblem), navy is what you can press, brass is "now". */
+/* Maroon, from the institute emblem, is the one colour for actions and "you are here". Brass is only "now". Everything else is neutral. */
 :root {
-  --radius: 0.5rem;
-  --background: #f3f5f9;
-  --foreground: #17202f;
+  --radius: 0.625rem;
+  --background: #f5f5f5;
+  --foreground: #1c1a19;
   --card: #ffffff;
-  --card-foreground: #17202f;
+  --card-foreground: #1c1a19;
   --popover: #ffffff;
-  --popover-foreground: #17202f;
-  --primary: #17335f;
+  --popover-foreground: #1c1a19;
+  --primary: #7f2811;
   --primary-foreground: #ffffff;
-  --secondary: #e6ebf3;
-  --secondary-foreground: #17335f;
-  --muted: #edf0f5;
-  --muted-foreground: #55617a;
-  --accent: #e6ebf3;
-  --accent-foreground: #17335f;
+  --secondary: #ecebea;
+  --secondary-foreground: #3f3a38;
+  --muted: #f0efee;
+  --muted-foreground: #5f5a57;
+  --accent: #ecebea;
+  --accent-foreground: #1c1a19;
   --brass: #8a5a00;
   --brass-soft: #fbf0d7;
   --brass-line: #d99a1c;
@@ -31,52 +31,57 @@
   --warning-soft: #fdeed6;
   --destructive: #b3261e;
   --danger-soft: #fbe6e4;
-  --border: #d8dee9;
-  --input: #8390a8;
-  --ring: #2f62b5;
+  --border: #e0dedd;
+  --input: #8f8a87;
+  --ring: #a8431f;
   --institute: #7f2811;
   --sidebar: #ffffff;
-  --sidebar-foreground: #36435b;
-  --sidebar-muted: #5a667e;
+  --sidebar-foreground: #3f3a38;
+  --sidebar-muted: #5f5a57;
   --sidebar-active: #f7ebe7;
   --sidebar-active-foreground: #7f2811;
-  --sidebar-border: #d8dee9;
+  --sidebar-border: #e0dedd;
+  --panel-shadow: 0 1px 2px rgb(28 26 25 / 0.05), 0 14px 32px -20px rgb(28 26 25 / 0.28);
+  --lift-shadow: 0 2px 5px rgb(28 26 25 / 0.08), 0 20px 38px -18px rgb(28 26 25 / 0.36);
 }
 
 .dark {
-  --background: #0f1724;
-  --foreground: #e4e9f2;
-  --card: #172133;
-  --card-foreground: #e4e9f2;
-  --popover: #1c283d;
-  --popover-foreground: #e4e9f2;
-  --primary: #a9c5f5;
-  --primary-foreground: #10213d;
-  --secondary: #24324a;
-  --secondary-foreground: #dbe5f6;
-  --muted: #1f2b40;
-  --muted-foreground: #a3b0c6;
-  --accent: #26354f;
-  --accent-foreground: #e4e9f2;
+  /* True black with neutral greys. No blue in the surfaces. */
+  --background: #000000;
+  --foreground: #ededed;
+  --card: #0d0d0d;
+  --card-foreground: #ededed;
+  --popover: #161616;
+  --popover-foreground: #ededed;
+  --primary: #ededed;
+  --primary-foreground: #0d0d0d;
+  --secondary: #242424;
+  --secondary-foreground: #ededed;
+  --muted: #1b1b1b;
+  --muted-foreground: #a3a3a3;
+  --accent: #262626;
+  --accent-foreground: #ededed;
   --brass: #f2c464;
-  --brass-soft: #3a2f17;
+  --brass-soft: #2b220f;
   --brass-line: #d99a1c;
-  --success: #7bd3a2;
-  --success-soft: #16382a;
+  --success: #6fcf97;
+  --success-soft: #10291b;
   --warning: #f3b76a;
-  --warning-soft: #3d2c14;
+  --warning-soft: #2e200d;
   --destructive: #ff9b92;
-  --danger-soft: #45201f;
-  --border: #2c3a53;
-  --input: #64748f;
-  --ring: #8db4f5;
+  --danger-soft: #391715;
+  --border: #2e2e2e;
+  --input: #707070;
+  --ring: #f4bba8;
   --institute: #7f2811;
-  --sidebar: #131c2c;
-  --sidebar-foreground: #cdd6e6;
-  --sidebar-muted: #93a3bf;
-  --sidebar-active: #3b231d;
+  --sidebar: #0d0d0d;
+  --sidebar-foreground: #d4d4d4;
+  --sidebar-muted: #a3a3a3;
+  --sidebar-active: #33180f;
   --sidebar-active-foreground: #f4bba8;
-  --sidebar-border: #2c3a53;
+  --sidebar-border: #2e2e2e;
+  --panel-shadow: inset 0 1px 0 rgb(255 255 255 / 0.045);
+  --lift-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 16px 32px -14px rgb(0 0 0 / 0.9);
 }
 
 @theme inline {
@@ -115,10 +120,19 @@
   --color-institute: var(--institute);
   --font-display: "Source Serif 4 Variable", Georgia, serif;
   --color-sidebar-border: var(--sidebar-border);
+  /* Photographs only: a close edge and a long, soft fall-off */
+  --shadow-photo: 0 2px 6px rgb(28 26 25 / 0.14), 0 26px 50px -18px rgb(28 26 25 / 0.5);
+  --shadow-panel: var(--panel-shadow);
+  --shadow-lift: var(--lift-shadow);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* Darkens the edges of a photograph, so the eye rests on the building */
+@utility vignette {
+  background-image: radial-gradient(ellipse at center, transparent 52%, rgb(0 0 0 / 0.42) 118%);
 }
 
 @layer base {
@@ -128,6 +142,7 @@
   h1 { font-family: var(--font-display); }
   table, time, .tnum { font-variant-numeric: tabular-nums; }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  [role="region"]:focus-visible { outline-offset: -2px; }
   button:not(:disabled), [role="button"]:not([aria-disabled="true"]) { cursor: pointer; }
 }
 

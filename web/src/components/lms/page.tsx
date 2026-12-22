@@ -23,8 +23,8 @@ export function PageHeader({ title, description, crumbs = [], actions, source }:
       )}
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
-          <h1 className="text-2xl leading-tight font-semibold">{title}</h1>
-          {(description || source) && <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">{description && <span className="max-w-prose">{description}</span>}{source && <SourceLabel system={source} />}</div>}
+          <h1 className="text-[1.75rem] leading-tight font-semibold sm:text-[2rem]">{title}</h1>
+          {(description || source) && <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">{description && <span className="max-w-3xl">{description}</span>}{source && <SourceLabel system={source} />}</div>}
         </div>
         {actions && <div className="no-print flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
@@ -34,10 +34,10 @@ export function PageHeader({ title, description, crumbs = [], actions, source }:
 
 export function Panel({ title, source, action, children, className, flush }: { title?: React.ReactNode; source?: Source; action?: React.ReactNode; children: React.ReactNode; className?: string; flush?: boolean }) {
   return (
-    <section className={cn("min-w-0 rounded-lg border bg-card", className)}>
+    <section className={cn("min-w-0 rounded-xl border bg-card shadow-panel", flush && "overflow-hidden", className)}>
       {title && (
         <div className="flex min-h-13 flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 sm:px-5">
-          <div className="flex flex-wrap items-center gap-2.5"><h2 className="font-semibold">{title}</h2>{source && <SourceLabel system={source} />}</div>
+          <div className="flex flex-wrap items-center gap-2.5"><h2 className="font-display text-lg font-semibold">{title}</h2>{source && <SourceLabel system={source} />}</div>
           {action}
         </div>
       )}
@@ -53,7 +53,7 @@ export const RowLink = ({ href, end, children }: { href: string; end?: React.Rea
   <li className="py-1 first:pt-0 last:pb-0">
     <Link href={href} className="group -mx-2 flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
       <span className="min-w-0 flex-1">{children}</span>{end}
-      <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" />
+      <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
     </Link>
   </li>
 );
@@ -105,11 +105,11 @@ export function Details({ items, columns = 2 }: { items: [string, React.ReactNod
 /** A row of figures that share one frame, so numbers read as a line and not as separate cards. */
 export function Figures({ items }: { items: { label: string; value: React.ReactNode; href?: string; tone?: "warning" }[] }) {
   return (
-    <dl className="grid grid-cols-2 overflow-hidden rounded-lg border bg-border gap-px lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none">
+    <dl className="grid grid-cols-2 overflow-hidden rounded-xl border bg-border gap-px shadow-panel [section_&]:shadow-none lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none">
       {items.map((i) => (
-        <div key={i.label} className="relative flex flex-col-reverse justify-end bg-card max-lg:odd:last:col-span-2 px-4 py-3.5 sm:px-5">
+        <div key={i.label} className="relative flex flex-col-reverse justify-end bg-card has-[a:hover]:bg-muted max-lg:odd:last:col-span-2 px-4 py-3.5 sm:px-5">
           <dt className="text-sm text-muted-foreground">{i.href ? <Link href={i.href} className="after:absolute after:inset-0 hover:underline">{i.label}</Link> : i.label}</dt>
-          <dd className={cn("text-2xl font-semibold tabular-nums", i.tone === "warning" && "text-warning")}>{i.value}</dd>
+          <dd className={cn("font-display text-3xl font-semibold tabular-nums", i.tone === "warning" && "text-warning")}>{i.value}</dd>
         </div>
       ))}
     </dl>

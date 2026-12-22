@@ -23,7 +23,7 @@ export function UploadForm({ maxMb }: { maxMb: number }) {
   return (
     <>
       <label onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); send(e.dataTransfer.files[0]); }}
-        className={cn("flex cursor-pointer flex-col items-center rounded-lg border-2 border-dashed px-4 py-12 text-center focus-within:border-primary hover:border-primary", over && "border-primary bg-secondary", pending && "pointer-events-none opacity-60")}>
+        className={cn("flex cursor-pointer flex-col items-center rounded-xl border-2 border-dashed px-4 py-12 text-center focus-within:border-primary hover:border-primary", over && "border-primary bg-secondary", pending && "pointer-events-none opacity-60")}>
         <FileUp aria-hidden className="mb-3 size-8 text-primary" strokeWidth={1.5} />
         <span className="font-medium" aria-live="polite">{pending ? "Reading the calendar" : "Choose the PDF, or drop it here"}</span>
         <span id="file-help" className="mt-1 text-sm text-muted-foreground">Up to {maxMb} MB. Nobody else sees it until you publish.</span>
