@@ -14,7 +14,8 @@ test("Dean uploads the calendar PDF, corrects a day and publishes; students see 
 
   const pdf = calendarPdf("july-2026");
   await input.setInputFiles(upload("July 2026.pdf", pdf));
-  await expect(page.getByRole("heading", { name: "Check the calendar" })).toBeVisible();
+  // Reads the whole PDF, and on a first run the server also compiles the page it opens
+  await expect(page.getByRole("heading", { name: "Check the calendar" })).toBeVisible({ timeout: 45_000 });
   await expect(page.getByLabel("For", { exact: true })).toHaveValue("B.Tech. (I) and B.Arch. (I)");
   await expect(page.getByLabel("Session", { exact: true })).toHaveValue("July 2026");
   await expect(page.getByRole("button", { name: "Edit Thursday, 24 Dec 2026, working day 80, Final assessment (theory) ends" })).toBeVisible();
