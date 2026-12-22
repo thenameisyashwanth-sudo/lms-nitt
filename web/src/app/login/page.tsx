@@ -58,7 +58,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
             <div aria-hidden className="vignette absolute inset-0" />
           </div>
           <section id="sign-in" aria-labelledby="page-title">
-            <h1 id="page-title" className="text-[2rem] leading-[1.15] font-semibold sm:text-[2.5rem]">Learning Management System</h1>
+            <h1 id="page-title" className="text-[2rem] leading-[1.15] font-bold sm:text-[2.5rem]">Learning Management System</h1>
             <p className="mt-3 text-muted-foreground">For students, faculty and departments of the institute.</p>
             {error && <p role="alert" className="mt-5 rounded-md bg-danger-soft px-4 py-3 text-sm text-destructive">That account cannot sign in here. Use your @nitt.edu account, or ask the LMS administrator to add you.</p>}
             {ssoEnabled ? (

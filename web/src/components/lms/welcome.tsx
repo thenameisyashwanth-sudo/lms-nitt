@@ -6,7 +6,7 @@ export function Welcome({ title, description, actions, name, photo }: { title: s
   return (
     <header className="mb-6 flex items-center justify-between gap-5 rounded-xl border bg-card shadow-panel px-5 py-6 sm:px-7">
       <div className="min-w-0">
-        <h1 className="text-[1.75rem] leading-tight font-semibold sm:text-[2rem]">{title}</h1>
+        <h1 className="text-[1.75rem] leading-tight font-bold sm:text-[2.25rem]">{title}</h1>
         <p className="mt-1.5 text-muted-foreground">{description}</p>
         {actions && <div className="mt-4 flex flex-wrap gap-2">{actions}</div>}
       </div>

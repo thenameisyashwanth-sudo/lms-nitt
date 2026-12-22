@@ -34,7 +34,7 @@ export default async function AttendanceAssistant({ searchParams }: PageProps<"/
             {list.map((s) => {
               const d = drafts.get(sessionKey(s));
               return (
-                <li key={sessionKey(s)} className={cn("flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-4 sm:px-5", isNow(s) && "bg-sidebar-active/50")}>
+                <li key={sessionKey(s)} className={cn("flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-4 sm:px-5", isNow(s) && "bg-tint/60")}>
                   <span className="w-28 text-sm font-medium tabular-nums">{s.start} to {s.end}{isNow(s) && <span className="mt-1 block w-fit rounded-sm bg-brass-line px-1.5 text-xs font-semibold text-[#1c1a19]">Now</span>}</span>
                   <span className="min-w-52 flex-1"><span className="block font-medium">{s.code} {s.name}</span><span className="block text-sm text-muted-foreground">{s.classLabel}, {s.room}</span></span>
                   {d && <span className="flex items-center gap-3 text-sm"><span className="tabular-nums">{d.absentees.length} absent of {d.total}</span><StatusOf value={d.status} /></span>}

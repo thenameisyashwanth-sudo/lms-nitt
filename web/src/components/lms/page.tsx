@@ -7,7 +7,7 @@ import { RetryButton } from "./retry-button";
 export type Source = "Common database" | "MIS" | "Timetable" | "PhD system";
 
 export function SourceLabel({ system }: { system: Source }) {
-  return <span className="rounded-sm bg-secondary px-1.5 py-0.5 text-xs whitespace-nowrap text-secondary-foreground">Source: {system}</span>;
+  return <span className="rounded-sm border bg-card px-1.5 py-px text-xs whitespace-nowrap text-muted-foreground">Source: {system}</span>;
 }
 
 export function PageHeader({ title, description, crumbs = [], actions, source }: { title: string; description?: React.ReactNode; crumbs?: { label: string; href: string }[]; actions?: React.ReactNode; source?: Source }) {
@@ -23,7 +23,7 @@ export function PageHeader({ title, description, crumbs = [], actions, source }:
       )}
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
-          <h1 className="text-[1.75rem] leading-tight font-semibold sm:text-[2rem]">{title}</h1>
+          <h1 className="text-[1.75rem] leading-tight font-bold sm:text-[2rem]">{title}</h1>
           {(description || source) && <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">{description && <span className="max-w-3xl">{description}</span>}{source && <SourceLabel system={source} />}</div>}
         </div>
         {actions && <div className="no-print flex flex-wrap items-center gap-2">{actions}</div>}
@@ -37,7 +37,7 @@ export function Panel({ title, source, action, children, className, flush }: { t
     <section className={cn("min-w-0 rounded-xl border bg-card shadow-panel", flush && "overflow-hidden", className)}>
       {title && (
         <div className="flex min-h-13 flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 sm:px-5">
-          <div className="flex flex-wrap items-center gap-2.5"><h2 className="font-display text-lg font-semibold">{title}</h2>{source && <SourceLabel system={source} />}</div>
+          <div className="flex flex-wrap items-center gap-2.5"><h2 className="font-display text-xl font-bold">{title}</h2>{source && <SourceLabel system={source} />}</div>
           {action}
         </div>
       )}
@@ -46,7 +46,7 @@ export function Panel({ title, source, action, children, className, flush }: { t
   );
 }
 
-export const TextLink = ({ href, children }: { href: string; children: React.ReactNode }) => <Link href={href} className="text-sm font-medium text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary">{children}</Link>;
+export const TextLink = ({ href, children }: { href: string; children: React.ReactNode }) => <Link href={href} className="text-sm font-semibold text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary">{children}</Link>;
 
 /** A list row that opens the thing it describes. The whole row is the link. */
 export const RowLink = ({ href, end, children }: { href: string; end?: React.ReactNode; children: React.ReactNode }) => (
@@ -85,7 +85,7 @@ const TONES: Record<Tone, string> = {
   neutral: "bg-muted text-muted-foreground", info: "bg-secondary text-secondary-foreground", success: "bg-success-soft text-success",
   warning: "bg-warning-soft text-warning", danger: "bg-danger-soft text-destructive", brass: "bg-brass-soft text-brass",
 };
-export const Status = ({ tone = "neutral", children }: { tone?: Tone; children: React.ReactNode }) => <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap", TONES[tone])}>{children}</span>;
+export const Status = ({ tone = "neutral", children }: { tone?: Tone; children: React.ReactNode }) => <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap", TONES[tone])}>{children}</span>;
 
 const STATUS_TONE: Record<string, Tone> = {
   Published: "success", Draft: "warning", Archived: "neutral", Replaced: "neutral", "Not yet in MIS": "warning", "Entered in MIS": "success", Completed: "success", Taken: "success", "Not taken": "danger", Substitute: "info", Rescheduled: "brass",
@@ -97,7 +97,7 @@ export const StatusOf = ({ value }: { value: string }) => <Status tone={STATUS_T
 export function Details({ items, columns = 2 }: { items: [string, React.ReactNode][]; columns?: 1 | 2 | 3 }) {
   return (
     <dl className={cn("grid gap-x-8 gap-y-4 text-sm", columns > 1 && "sm:grid-cols-2", columns === 3 && "lg:grid-cols-3")}>
-      {items.map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-muted-foreground">{k}</dt><dd className="mt-0.5 font-medium break-words">{v || "Not recorded"}</dd></div>)}
+      {items.map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-muted-foreground">{k}</dt><dd className="mt-0.5 font-semibold break-words">{v || "Not recorded"}</dd></div>)}
     </dl>
   );
 }
@@ -109,7 +109,7 @@ export function Figures({ items }: { items: { label: string; value: React.ReactN
       {items.map((i) => (
         <div key={i.label} className="relative flex flex-col-reverse justify-end bg-card has-[a:hover]:bg-muted max-lg:odd:last:col-span-2 px-4 py-3.5 sm:px-5">
           <dt className="text-sm text-muted-foreground">{i.href ? <Link href={i.href} className="after:absolute after:inset-0 hover:underline">{i.label}</Link> : i.label}</dt>
-          <dd className={cn("font-display text-3xl font-semibold tabular-nums", i.tone === "warning" && "text-warning")}>{i.value}</dd>
+          <dd className={cn("font-display text-3xl font-bold tabular-nums", i.tone === "warning" && "text-warning")}>{i.value}</dd>
         </div>
       ))}
     </dl>

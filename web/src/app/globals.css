@@ -1,27 +1,26 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "@fontsource-variable/inter";
-@import "@fontsource-variable/source-serif-4";
+@import "@fontsource-variable/source-sans-3";
 
 @custom-variant dark (&:is(.dark *));
 
 /* Maroon, from the institute emblem, is the one colour for actions and "you are here". Brass is only "now". Everything else is neutral. */
 :root {
-  --radius: 0.625rem;
-  --background: #f5f5f5;
-  --foreground: #1c1a19;
+  --radius: 0.5rem;
+  --background: #f2f2f2;
+  --foreground: #121110;
   --card: #ffffff;
-  --card-foreground: #1c1a19;
+  --card-foreground: #121110;
   --popover: #ffffff;
-  --popover-foreground: #1c1a19;
+  --popover-foreground: #121110;
   --primary: #7f2811;
   --primary-foreground: #ffffff;
-  --secondary: #ecebea;
-  --secondary-foreground: #3f3a38;
-  --muted: #f0efee;
-  --muted-foreground: #5f5a57;
-  --accent: #ecebea;
-  --accent-foreground: #1c1a19;
+  --secondary: #e8e6e5;
+  --secondary-foreground: #2b2725;
+  --muted: #ececeb;
+  --muted-foreground: #45403d;
+  --accent: #e8e6e5;
+  --accent-foreground: #121110;
   --brass: #8a5a00;
   --brass-soft: #fbf0d7;
   --brass-line: #d99a1c;
@@ -31,34 +30,38 @@
   --warning-soft: #fdeed6;
   --destructive: #b3261e;
   --danger-soft: #fbe6e4;
-  --border: #e0dedd;
-  --input: #8f8a87;
+  --border: #cfcbc8;
+  --input: #7d7774;
   --ring: #a8431f;
+  --tint: #f8e9e3;
+  --tint-foreground: #7f2811;
   --institute: #7f2811;
-  --sidebar: #ffffff;
-  --sidebar-foreground: #3f3a38;
-  --sidebar-muted: #5f5a57;
-  --sidebar-active: #f7ebe7;
-  --sidebar-active-foreground: #7f2811;
-  --sidebar-border: #e0dedd;
-  --panel-shadow: 0 1px 2px rgb(28 26 25 / 0.05), 0 14px 32px -20px rgb(28 26 25 / 0.28);
-  --lift-shadow: 0 2px 5px rgb(28 26 25 / 0.08), 0 20px 38px -18px rgb(28 26 25 / 0.36);
+  --sidebar: #74230e;
+  --sidebar-foreground: #ffffff;
+  --sidebar-muted: #f2d3c8;
+  --sidebar-active: #ffffff;
+  --sidebar-active-foreground: #74230e;
+  --sidebar-hover: rgb(255 255 255 / 0.12);
+  --sidebar-ring: #ffffff;
+  --sidebar-border: #93452f;
+  --panel-shadow: 0 1px 2px rgb(18 17 16 / 0.1), 0 3px 6px -2px rgb(18 17 16 / 0.1), 0 18px 34px -20px rgb(18 17 16 / 0.42);
+  --lift-shadow: 0 2px 4px rgb(18 17 16 / 0.14), 0 22px 40px -18px rgb(18 17 16 / 0.5);
 }
 
 .dark {
   /* True black with neutral greys. No blue in the surfaces. */
   --background: #000000;
-  --foreground: #ededed;
-  --card: #0d0d0d;
-  --card-foreground: #ededed;
+  --foreground: #f5f5f5;
+  --card: #0e0e0e;
+  --card-foreground: #f5f5f5;
   --popover: #161616;
-  --popover-foreground: #ededed;
+  --popover-foreground: #f5f5f5;
   --primary: #ededed;
   --primary-foreground: #0d0d0d;
   --secondary: #242424;
   --secondary-foreground: #ededed;
   --muted: #1b1b1b;
-  --muted-foreground: #a3a3a3;
+  --muted-foreground: #bdbdbd;
   --accent: #262626;
   --accent-foreground: #ededed;
   --brass: #f2c464;
@@ -70,22 +73,26 @@
   --warning-soft: #2e200d;
   --destructive: #ff9b92;
   --danger-soft: #391715;
-  --border: #2e2e2e;
+  --border: #363636;
   --input: #707070;
   --ring: #f4bba8;
+  --tint: #33180f;
+  --tint-foreground: #f4bba8;
   --institute: #7f2811;
   --sidebar: #0d0d0d;
-  --sidebar-foreground: #d4d4d4;
-  --sidebar-muted: #a3a3a3;
+  --sidebar-foreground: #f0f0f0;
+  --sidebar-muted: #bdbdbd;
   --sidebar-active: #33180f;
   --sidebar-active-foreground: #f4bba8;
-  --sidebar-border: #2e2e2e;
+  --sidebar-hover: #1f1f1f;
+  --sidebar-ring: #f4bba8;
+  --sidebar-border: #363636;
   --panel-shadow: inset 0 1px 0 rgb(255 255 255 / 0.045);
   --lift-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 16px 32px -14px rgb(0 0 0 / 0.9);
 }
 
 @theme inline {
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Source Sans 3 Variable", ui-sans-serif, system-ui, sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -118,7 +125,16 @@
   --color-sidebar-active: var(--sidebar-active);
   --color-sidebar-active-foreground: var(--sidebar-active-foreground);
   --color-institute: var(--institute);
-  --font-display: "Source Serif 4 Variable", Georgia, serif;
+  --font-display: "Source Sans 3 Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-tint: var(--tint);
+  --color-tint-foreground: var(--tint-foreground);
+  --color-sidebar-hover: var(--sidebar-hover);
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.1875rem;
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.375rem;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.5rem;
   --color-sidebar-border: var(--sidebar-border);
   /* Photographs only: a close edge and a long, soft fall-off */
   --shadow-photo: 0 2px 6px rgb(28 26 25 / 0.14), 0 26px 50px -18px rgb(28 26 25 / 0.5);
@@ -135,10 +151,17 @@
   background-image: radial-gradient(ellipse at center, transparent 52%, rgb(0 0 0 / 0.42) 118%);
 }
 
+/* The sidebar: the maroon of the front page, darker towards its edges, with a shadow on the page beside it */
+@utility sidebar-depth {
+  background-image: radial-gradient(140% 75% at 50% 32%, transparent 45%, rgb(0 0 0 / 0.3) 125%);
+  box-shadow: 1px 0 0 rgb(0 0 0 / 0.18), 10px 0 28px -10px rgb(18 17 16 / 0.42);
+  --ring: var(--sidebar-ring);
+}
+
 @layer base {
   * { @apply border-border; }
   body { @apply bg-background font-sans text-foreground antialiased; }
-  h1, h2, h3 { text-wrap: balance; letter-spacing: -0.012em; }
+  h1, h2, h3 { text-wrap: balance; letter-spacing: -0.01em; }
   h1 { font-family: var(--font-display); }
   table, time, .tnum { font-variant-numeric: tabular-nums; }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
@@ -150,7 +173,8 @@
   *, ::before, ::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* Exactly zero: any longer and inherited colours pass through nested elements one frame at a time */
+    transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }
 }
