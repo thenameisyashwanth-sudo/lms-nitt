@@ -37,8 +37,10 @@ import { CommandPalette } from './CommandPalette';
 
 const ROUTE_LABELS: Record<string, string> = {
   '/': 'Dashboard',
+  '/attendance': 'Attendance',
   '/materials': 'Learning Materials',
   '/timetable': 'Timetable',
+  '/academic-calendar': 'Academic Calendar',
   '/assessments': 'Assessments & Marks',
   '/projects-phd': 'Projects & Ph.D.',
   '/academic-data': 'Academics',
@@ -115,9 +117,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const items = [
       {
         to: '/',
-        label: activePerms.has('student_records:read') ? (import.meta.env.DEV && activeAssignment?.roleCode === 'DIRECTOR' ? 'Institute directory' : 'Student records') : 'Dashboard',
+        label: 'Dashboard',
         icon: LayoutDashboard,
         visible: true,
+      },
+      {
+        to: '/attendance', label: 'Attendance', icon: CalendarDays, visible: activeAssignment?.roleCode==='HOD'||activePerms.has('material:view_published'),
       },
       {
         to: '/materials',
@@ -126,6 +131,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         visible:
           activePerms.has('material:view_published') ||
           activePerms.has('material:view_metadata'),
+      },
+      {
+        to: '/academic-calendar', label: 'Academic Calendar', icon: CalendarDays, visible: true,
       },
       {
         to: '/timetable',
@@ -190,7 +198,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return items.filter((i) => i.visible);
   }, [activePerms, activeAssignment?.roleCode]);
 
-  const currentBreadcrumb = location.pathname === '/' && activePerms.has('student_records:read') ? navItems[0].label : ROUTE_LABELS[location.pathname] ?? 'Overview';
+  const currentBreadcrumb = ROUTE_LABELS[location.pathname] ?? 'Overview';
 
   const handleLogout = async () => {
     await logout();
@@ -511,7 +519,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               ) : (
                 notificationsList.map((n) => {
                   const targetRoute =
-                    n.module === 'LEARNING_MATERIALS'
+                    n.module === 'ACADEMIC_CALENDAR' ? '/academic-calendar' : n.module === 'LEARNING_MATERIALS'
                       ? '/materials'
                       : n.module === 'TIMETABLE'
                       ? (n.entityType === 'TimetableChangeRequest' ? '/timetable?tab=requests' :

@@ -396,7 +396,7 @@ describe('LMS-NITT v1 Hardening — Auth Reset, RBAC Scopes, Privacy, Concurrenc
     }
   });
 
-  it('4. Timetable room management requires Dean or Admin and audits creations/updates', async () => {
+  it('4. Timetable room management requires Superuser (Admin) and audits creations/updates', async () => {
     const code = `TMP-${String(runSuffix).slice(-4)}`;
     const facDeny = await request(app)
       .post('/api/v1/timetables/rooms')
@@ -404,16 +404,22 @@ describe('LMS-NITT v1 Hardening — Auth Reset, RBAC Scopes, Privacy, Concurrenc
       .send({ code, building: 'Orion Block', capacity: 80 });
     expect(facDeny.status).toBe(403);
 
-    const createRes = await request(app)
+    const deanDeny = await request(app)
       .post('/api/v1/timetables/rooms')
       .set('Authorization', `Bearer ${dean.token}`)
+      .send({ code, building: 'Orion Block', capacity: 80 });
+    expect(deanDeny.status).toBe(403);
+
+    const createRes = await request(app)
+      .post('/api/v1/timetables/rooms')
+      .set('Authorization', `Bearer ${admin.token}`)
       .send({ code, building: 'Orion Block', capacity: 80 });
     expect(createRes.status).toBe(201);
     createdRoomId = createRes.body.data.id;
 
     const patchRes = await request(app)
       .patch(`/api/v1/timetables/rooms/${createdRoomId}`)
-      .set('Authorization', `Bearer ${dean.token}`)
+      .set('Authorization', `Bearer ${admin.token}`)
       .send({ capacity: 95 });
     expect(patchRes.status).toBe(200);
     expect(patchRes.body.data.capacity).toBe(95);

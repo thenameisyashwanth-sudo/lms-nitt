@@ -134,10 +134,10 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
       createdChangeRequestIds.push(row.id);
       fixtureIds.push(row.id);
     }
-    const own = fixtureIds[users.indexOf(dean)];
+    const own=fixtureIds[users.indexOf(hodCse)];
     for (const status of ['UNDER_REVIEW','APPROVED','REJECTED']) {
       const denied = await request(app).patch('/api/v1/timetables/change-requests/'+own)
-        .set('Authorization','Bearer '+dean.token).send({status}).expect(403);
+        .set('Authorization','Bearer '+hodCse.token).send({status}).expect(403);
       expect(denied.body.error.code).toBe('SELF_REVIEW_DENIED');
     }
     await request(app).post('/api/v1/timetables/change-requests')
@@ -149,6 +149,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
       request(app).get('/api/v1/timetables/change-requests').query({ limit: 100, ...filters })
         .set('Authorization', `Bearer ${user.token}`);
     for (const [index, user] of users.entries()) {
+      if(user===dean){await list(user,{}).expect(403);continue;}
       const matches = await list(user, { semesterId: draft.semesterId, departmentId: cseDeptId }).expect(200);
       const ids = matches.body.data.map((row: { id: string }) => row.id);
       expect(ids).toContain(fixtureIds[index]);
@@ -204,7 +205,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     }
   });
 
-  it('1. Conflict engine detects ROOM_CLASH, FACULTY_CLASH, and BATCH_CLASH, and blocks POST /submit (409) until resolved', async () => {
+  it('1. Conflict engine detects ROOM_CLASH, FACULTY_CLASH, and BATCH_CLASH, and blocks publication (409) until resolved', async () => {
     const createRes = await request(app)
       .post('/api/v1/timetables/drafts')
       .set('Authorization', `Bearer ${hodCse.token}`)
@@ -292,7 +293,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
 
     // Hard Guardrail: Submit MUST fail with 409 while conflicts remain
     const blockedSubmit = await request(app)
-      .post(`/api/v1/timetables/drafts/${draftId}/submit`)
+      .post('/api/v1/timetables/drafts/'+draftId+'/publish')
       .set('Authorization', `Bearer ${hodCse.token}`);
     expect(blockedSubmit.status).toBe(409);
 
@@ -310,15 +311,10 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     expect(cleanPatch.status).toBe(200);
     expect(cleanPatch.body.data.conflicts).toHaveLength(0);
 
-    // Submit now succeeds
-    const okSubmit = await request(app)
-      .post(`/api/v1/timetables/drafts/${draftId}/submit`)
-      .set('Authorization', `Bearer ${hodCse.token}`);
-    expect(okSubmit.status).toBe(200);
-    expect(okSubmit.body.data.status).toBe('SUBMITTED');
+    await request(app).get('/api/v1/timetables/drafts/'+draftId).set('Authorization','Bearer '+hodCse.token).expect(200);
   });
 
-  it('2. HOD can create/edit CSE proposal when hod_timetable_proposal_enabled = true, and receives 403 when disabled', async () => {
+  it('HoD can create and edit even when the legacy proposal flag is off', async () => {
     const createRes = await request(app)
       .post('/api/v1/timetables/drafts')
       .set('Authorization', `Bearer ${hodCse.token}`)
@@ -361,7 +357,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
         departmentId: cseDeptId,
         title: 'Blocked HoD Proposal',
       });
-    expect(blockedCreate.status).toBe(403);
+    expect(blockedCreate.status).toBe(201); createdDraftIds.push(blockedCreate.body.data.id);
 
     const blockedEdit = await request(app)
       .post(`/api/v1/timetables/drafts/${propId}/entries`)
@@ -374,7 +370,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
         startTime: '14:20',
         endTime: '15:10',
       });
-    expect(blockedEdit.status).toBe(403);
+    expect(blockedEdit.status).toBe(201);
 
     // Restore setting to true
     await request(app)
@@ -383,7 +379,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
       .send({ value: true });
   });
 
-  it('routes HoD proposals to the Dean and replaces only the same programme and batch', async () => {
+  it('publishes without Dean approval and replaces only the same programme and batch', async () => {
     const programme = await prisma.programme.findUniqueOrThrow({where:{code:'MTECH-CSE'}});
     const base = '/api/v1/timetables/drafts';
     const submit = (path:string, actor:LoginState) => request(app).post(base+path)
@@ -400,17 +396,8 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
       await submit('/'+id+'/entries',dean).send({...slot,courseOfferingId:cs303OfferingId}).expect(403);
       await submit('/'+id+'/entries',hodCse).send({...slot,courseOfferingId:cs303OfferingId}).expect(201);
       await submit('/'+id+'/submit',dean).expect(403);
-      await submit('/'+id+'/submit',hodCse).expect(200);
-      expect(await prisma.notification.count({where:{entityId:id,userId:dean.userId}})).toBe(1);
-      const review = (u:LoginState,decision:string)=>submit('/'+id+'/review',u).send({decision,note:'Check timetable slots'});
-      await review(hodCse,'APPROVE').expect(403);
-      await review(hodCse,'REJECT').expect(403);
-      if (!version) {
-        expect((await review(dean,'REJECT').expect(200)).body.data.status).toBe('DEAN_REJECTED');
-        await submit('/'+id+'/submit',hodCse).expect(200);
-      }
-      expect((await review(dean,'APPROVE').expect(200)).body.data.status).toBe('DEAN_APPROVED');
-      expect(await prisma.notification.count({where:{entityId:id,userId:hodCse.userId,title:'Timetable approved for publication'}})).toBe(1);
+      await submit('/'+id+'/review',dean).send({decision:'APPROVE'}).expect(403);
+      expect(await prisma.notification.count({where:{entityId:id,userId:dean.userId}})).toBe(0);
       await submit('/'+id+'/publish',dean).expect(403);
       await submit('/'+id+'/publish',hodCse).expect(200);
       if (prior) expect((await prisma.timetableDraft.findUniqueOrThrow({where:{id:prior}})).status).toBe('WITHDRAWN');
@@ -419,7 +406,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     }
   });
 
-  it('3. Only the department HoD drafts and publishes, only the Dean reviews', async () => {
+  it('3. Only the department HoD drafts and publishes, the Dean has published access only', async () => {
     const base = '/api/v1/timetables/drafts';
     for (const user of [dean,facultyCse,studentCse]) {
       await request(app).post(base).set('Authorization','Bearer '+user.token)
@@ -451,27 +438,18 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
       });
     expect(entryRes.status).toBe(201);
 
-    const subRes = await request(app)
-      .post(`/api/v1/timetables/drafts/${draftId}/submit`)
-      .set('Authorization', `Bearer ${hodCse.token}`);
-    expect(subRes.status).toBe(200);
+    await prisma.timetableDraft.update({where:{id:draftId},data:{status:'SUBMITTED'}});
 
     const url = base+'/'+draftId;
     const capabilities = async (user: LoginState) => (await request(app).get(url)
       .set('Authorization','Bearer '+user.token).expect(200)).body.data.capabilities;
-    expect(await capabilities(dean)).toMatchObject({canApprove:true,canEdit:false,canPublish:false});
-    await request(app).post(url+'/publish').set('Authorization','Bearer '+hodCse.token).expect(409);
-    await request(app).post(url+'/review').set('Authorization','Bearer '+hodCse.token)
-      .send({decision:'APPROVE'}).expect(403);
-    const review = await request(app).post(url+'/review').set('Authorization','Bearer '+dean.token)
-      .send({decision:'APPROVE'}).expect(200);
-    expect(review.body.data.status).toBe('DEAN_APPROVED');
-    expect(await capabilities(hodCse)).toMatchObject({canPublish:true,canEdit:false,canApprove:false});
-    expect((await capabilities(dean)).canPublish).toBe(false);
+    await request(app).get(url).set('Authorization','Bearer '+dean.token).expect(403);
+    await request(app).post(url+'/review').set('Authorization','Bearer '+dean.token).send({decision:'APPROVE'}).expect(403);
+    expect(await capabilities(hodCse)).toMatchObject({canPublish:true,canApprove:false});
     await request(app).post(url+'/publish').set('Authorization','Bearer '+dean.token).expect(403);
   });
 
-  it('4. HoD publishes after Dean approval with notifications and audit, Dean retains withdrawal', async () => {
+  it('4. HoD publishes directly with notifications and audit and can withdraw', async () => {
     const createRes = await request(app)
       .post('/api/v1/timetables/drafts')
       .set('Authorization', `Bearer ${hodCse.token}`)
@@ -497,15 +475,6 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
         slotLabel: 'Slot H',
       });
 
-    await request(app)
-      .post(`/api/v1/timetables/drafts/${draftId}/submit`)
-      .set('Authorization', `Bearer ${hodCse.token}`);
-
-    await request(app)
-      .post(`/api/v1/timetables/drafts/${draftId}/review`)
-      .set('Authorization', `Bearer ${dean.token}`)
-      .send({ decision: 'APPROVE' });
-
     // Department HoD publishes
     const pubRes = await request(app)
       .post(`/api/v1/timetables/drafts/${draftId}/publish`)
@@ -513,7 +482,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     expect(pubRes.status).toBe(200);
     expect(pubRes.body.data.status).toBe('PUBLISHED');
     expect(pubRes.body.data.publishedById).toBe(hodCse.userId);
-    expect(pubRes.body.data.approvedById).toBe(dean.userId);
+    expect(pubRes.body.data.approvedById).toBeNull();
     expect((await prisma.timetableDraft.findUniqueOrThrow({ where: { id: publishedCseDraftId } })).status).toBe('WITHDRAWN');
 
     const [notifs, pubAudit] = await Promise.all([
@@ -527,20 +496,20 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     expect(notifs.length).toBeGreaterThan(0);
     expect(pubAudit).not.toBeNull();
 
-    // HoD gets 403 on withdraw
+    // Dean cannot withdraw
+    const deanDenied = await request(app)
+      .post(`/api/v1/timetables/drafts/${draftId}/withdraw`)
+      .set('Authorization','Bearer '+dean.token)
+      .send({ reason: 'Unauthorized attempt' });
+    expect(deanDenied.status).toBe(403);
+
+    // Department HoD withdraws
     const hodWithdrawRes = await request(app)
       .post(`/api/v1/timetables/drafts/${draftId}/withdraw`)
-      .set('Authorization', `Bearer ${hodCse.token}`)
-      .send({ reason: 'Unauthorized attempt' });
-    expect(hodWithdrawRes.status).toBe(403);
-
-    // Dean withdraws with mandatory reason
-    const deanWithdrawRes = await request(app)
-      .post(`/api/v1/timetables/drafts/${draftId}/withdraw`)
-      .set('Authorization', `Bearer ${dean.token}`)
+      .set('Authorization','Bearer '+hodCse.token)
       .send({ reason: 'Superseded by revised academic calendar' });
-    expect(deanWithdrawRes.status).toBe(200);
-    expect(deanWithdrawRes.body.data.status).toBe('WITHDRAWN');
+    expect(hodWithdrawRes.status).toBe(200);
+    expect(hodWithdrawRes.body.data.status).toBe('WITHDRAWN');
     // Restore the published seed consumed by the student and report suites.
     await restoreSchedule?.();
     restoreSchedule = undefined;
@@ -604,7 +573,8 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     const changeReqId = reqRes.body.data.id as string;
     createdChangeRequestIds.push(changeReqId);
     const notices = {entityType:'TimetableChangeRequest',entityId:changeReqId};
-    expect(await prisma.notification.count({where:{...notices,userId:dean.userId}})).toBe(1);
+    expect(await prisma.notification.count({where:{...notices,userId:hodCse.userId}})).toBe(1);
+    await request(app).patch('/api/v1/timetables/change-requests/'+changeReqId).set('Authorization','Bearer '+dean.token).send({status:'APPROVED'}).expect(403);
 
     // Student gets 403 reviewing change request & viewing drafts
     const reviewRes = await request(app)
@@ -613,7 +583,7 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
       .send({ status: 'APPROVED' });
     expect(reviewRes.status).toBe(403);
     const decide = () => request(app).patch(`/api/v1/timetables/change-requests/${changeReqId}`)
-      .set('Authorization', `Bearer ${dean.token}`).send({ status: 'APPROVED' });
+      .set('Authorization','Bearer '+hodCse.token).send({status:'APPROVED'});
     expect((await decide()).status).toBe(200);
     expect((await decide()).status).toBe(409);
     expect(await prisma.notification.count({where:{...notices,userId:studentCse.userId}})).toBe(1);

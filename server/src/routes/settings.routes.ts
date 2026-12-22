@@ -21,6 +21,7 @@ router.get(
   async (_req: Request, res: Response, next) => {
     try {
       const settings = await prisma.lmsSetting.findMany({
+        where:{NOT:['academic_calendar_','attendance_offering_','timetable_one_day_'].map(startsWith=>({key:{startsWith}}))},
         orderBy: { key: 'asc' },
         include: {
           updatedBy: { select: { id: true, fullName: true, email: true } },
@@ -40,6 +41,7 @@ router.put(
   async (req: Request, res: Response, next) => {
     try {
       const input = upsertSettingSchema.parse(req.body);
+      if(/^(academic_calendar_|attendance_offering_|timetable_one_day_)/.test(input.key)) return res.sendStatus(403);
       const existing = await prisma.lmsSetting.findUnique({ where: { key: input.key } });
 
       const jsonValue = (input.value === null ? Prisma.JsonNull : input.value) as Prisma.InputJsonValue;
@@ -91,6 +93,7 @@ router.patch(
   async (req: Request, res: Response, next) => {
     try {
       const key = String(req.params.key);
+      if(/^(academic_calendar_|attendance_offering_|timetable_one_day_)/.test(key)) return res.sendStatus(403);
       const bodySchema = z.object({
         value: z.unknown(),
         description: z.string().trim().max(300).optional(),

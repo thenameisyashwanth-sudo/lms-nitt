@@ -59,7 +59,7 @@ const createUserSchema = z.object({
   isActive: z.boolean().optional().default(true),
   initialRole: z
     .object({
-      roleCode: z.nativeEnum(RoleCode),
+      roleCode: z.enum(['ADMIN','FACULTY','STUDENT','HOD','DEAN_ACADEMICS']),
       scopeType: z.nativeEnum(ScopeType).default(ScopeType.INSTITUTE),
       scopeId: z.string().uuid().nullable().optional(),
     })
@@ -91,14 +91,14 @@ const updateUserSchema = z.object({
 });
 
 const assignRoleSchema = z.object({
-  roleCode: z.nativeEnum(RoleCode),
+  roleCode: z.enum(['ADMIN','FACULTY','STUDENT','HOD','DEAN_ACADEMICS']),
   scopeType: z.nativeEnum(ScopeType),
   scopeId: z.string().uuid().nullable().optional(),
 });
 
 const revokeRoleSchema = z.object({
   assignmentId: z.string().uuid().optional(),
-  roleCode: z.nativeEnum(RoleCode).optional(),
+  roleCode: z.enum(['ADMIN','FACULTY','STUDENT','HOD','DEAN_ACADEMICS']).optional(),
   scopeType: z.nativeEnum(ScopeType).optional(),
   scopeId: z.string().uuid().nullable().optional(),
 });
@@ -139,6 +139,7 @@ router.get(
   async (_req: Request, res: Response, next) => {
     try {
       const roles = await prisma.role.findMany({
+        where:{code:{notIn:['DIRECTOR','REGISTRAR']}},
         orderBy: { code: 'asc' },
         include: {
           permissions: {
@@ -146,7 +147,7 @@ router.get(
           },
         },
       });
-      sendSuccess(res, roles);
+      sendSuccess(res, roles.map(r=>({...r,name:r.code==='ADMIN'?'Superuser (Admin)':r.name,permissions:r.permissions.filter(p=>['STUDENT','FACULTY'].includes(r.code)||!p.permission.code.startsWith('material:'))})));
     } catch (err) {
       next(err);
     }
@@ -160,7 +161,7 @@ router.get(
   async (req: Request, res: Response, next) => {
     try {
       const { page, limit, skip, search } = parsePagination(req);
-      const roleFilter = z.nativeEnum(RoleCode).optional().parse(req.query.role);
+      const roleFilter = z.enum(['ADMIN','FACULTY','STUDENT','HOD','DEAN_ACADEMICS']).optional().parse(req.query.role);
       const isActiveParam =
         typeof req.query.isActive === 'string' ? req.query.isActive : undefined;
 

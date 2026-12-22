@@ -418,10 +418,10 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
 
       timetableGovernance = {
         publishedTimetables,
-        draftTimetables,
-        submittedTimetables,
-        awaitingPublication,
-        pendingChangeRequests,
+        draftTimetables: instituteWideAcademic?0:draftTimetables,
+        submittedTimetables: instituteWideAcademic?0:submittedTimetables,
+        awaitingPublication: instituteWideAcademic?0:awaitingPublication,
+        pendingChangeRequests: instituteWideAcademic?0:pendingChangeRequests,
       };
     }
 

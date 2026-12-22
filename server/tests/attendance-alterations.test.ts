@@ -1,0 +1,147 @@
+import request from 'supertest';
+import { it, expect } from 'vitest';
+import { app } from '../src/app.js';
+import { prisma } from '../src/lib/prisma.js';
+import { loadAuthContext } from '../src/middleware/auth.middleware.js';
+const path = '/api/v1/attendance/offerings',
+  day = '/api/v1/timetables/one-day-alterations';
+async function login(name: string, role: string) {
+  const { body } = await request(app)
+    .post('/api/v1/auth/login')
+    .send({ email: name + '@nitt.edu', password: 'Nitt@2026' })
+    .expect(200);
+  const a = (await loadAuthContext(body.data.user.id))!.assignments.find(
+    (x) => x.roleCode === role && x.scopeType !== 'PHD_COMMITTEE',
+  )!;
+  return { Authorization: 'Bearer ' + body.data.accessToken, 'X-Active-Assignment': a.id };
+}
+it('publishes only personal attendance, edits and exports the register, applies temporary changes and protects the weekly timetable', async () => {
+  const [student, faculty, hod, dean, admin] = await Promise.all([
+    login('student.cse', 'STUDENT'),
+    login('faculty.cse', 'FACULTY'),
+    login('hod.cse', 'HOD'),
+    login('dean.acad', 'DEAN_ACADEMICS'),
+    login('admin', 'ADMIN'),
+  ]);
+  await request(app).get('/api/v1/materials').set(hod).expect(403);
+  for (const auth of [dean, admin]) {
+    for (const url of [path, '/api/v1/materials']) await request(app).get(url).set(auth).expect(403);
+  }
+  const get = async (url: string, auth = faculty) =>
+    (await request(app).get(url).set(auth).expect(200)).body.data;
+  const course = (await get(path)).find((x: { label: string }) => x.label.startsWith('CS302'));
+  const url = path + '/' + course.id;
+  const keys = [
+    'attendance_offering_v1:' + course.id,
+    'timetable_one_day_overrides_v1',
+    'timetable_one_day_requests_v1',
+  ];
+  const original = await prisma.lmsSetting.findMany({ where: { key: { in: keys } } });
+  const since = new Date();
+  try {
+    const roster = (await get(url)).roster;
+    const body = {
+      date: '2026-11-11',
+      startTime: '09:00',
+      endTime: '10:00',
+      records: roster.map((r: { studentId: string }) => ({ studentId: r.studentId, status: 'ABSENT' })),
+    };
+    const sessions = url + '/sessions';
+    await request(app)
+      .post(sessions)
+      .set(faculty)
+      .send({ ...body, records: [{ studentId: roster[0].studentId, status: 'LATE' }] })
+      .expect(400);
+    await request(app).post(sessions).set(student).send(body).expect(403);
+    const saved = await request(app).post(sessions).set(faculty).send(body).expect(201);
+    const outside=await prisma.courseOffering.findFirstOrThrow({where:{course:{department:{code:'ECE'}}}});
+    await request(app).get(path+'/'+outside.id).set(hod).expect(403);
+    await request(app).get(path+'/'+outside.id+'/export.csv').set(hod).expect(403);
+    expect((await get(path,hod)).find((c:any)=>c.id===course.id)).toMatchObject({average:0,lowCount:roster.length});
+    expect((await get(url,hod)).roster).toHaveLength(roster.length);
+    await request(app).get(url+'/export.csv').set(hod).expect(200);
+    await request(app).post(sessions).set(hod).send(body).expect(403);
+    await request(app).patch(sessions+'/'+saved.body.data.id).set(hod).send(body).expect(403);
+    await request(app).post(sessions).set(faculty).send(body).expect(409);
+    const own = await get(url, student);
+    expect(own.lowAttendance).toBe(true);
+    expect(own.sessions[0].status).toBe('ABSENT');
+    expect(own.roster).toBeUndefined();
+    expect(own.sessions[0].records).toBeUndefined();
+    body.records.forEach((r: { status: string }) => (r.status = 'PRESENT'));
+    await request(app)
+      .patch(sessions + '/' + saved.body.data.id)
+      .set(faculty)
+      .send(body)
+      .expect(200);
+    expect((await get(url, student)).percentage).toBe(100);
+    await request(app)
+      .get(url + '/export.csv')
+      .set(student)
+      .expect(403);
+    expect(
+      (
+        await request(app)
+          .get(url + '/export.csv')
+          .set(faculty)
+          .expect(200)
+      ).text,
+    ).toContain('PRESENT');
+    const week = '?from=2026-11-09&to=2026-11-15';
+    const slot = (await get(day + week)).entries[0];
+    const before = await prisma.timetableEntry.findUniqueOrThrow({ where: { id: slot.id } });
+    const change = {
+      targetDate: slot.date,
+      originalEntryId: slot.id,
+      actionType: 'RESCHEDULE_SLOT',
+      newStartTime: '18:30',
+      newEndTime: '19:30',
+      reason: 'QA review',
+    };
+    const proposal = await request(app)
+      .post(day + '/request')
+      .set(faculty)
+      .send(change)
+      .expect(201);
+    const decide = day + '/requests/' + proposal.body.data.id + '/decision';
+    await request(app).post(decide).set(dean).send({ decision: 'APPROVE' }).expect(403);
+    await request(app).post(decide).set(hod).send({ decision: 'APPROVE' }).expect(200);
+    expect((await get(day + week, student)).overrides[0].startTime).toBe('18:30');
+    expect((await get(day + '?from=2026-11-16&to=2026-11-22', student)).overrides).toHaveLength(0);
+    const other = (await get(day + week)).entries[1];
+    await request(app)
+      .post(day + '/direct')
+      .set(hod)
+      .send({ ...change, originalEntryId: other.id, targetDate: other.date, newDate: slot.date })
+      .expect(409);
+    await request(app)
+      .post(day + '/direct')
+      .set(hod)
+      .send({ ...change, originalEntryId: other.id, targetDate: other.date, actionType: 'CANCEL_CLASS' })
+      .expect(201);
+    const targetDate = new Date(Date.parse(slot.date) + 14 * 86400000).toISOString().slice(0, 10);
+    await request(app)
+      .post(day + '/direct')
+      .set(hod)
+      .send({ targetDate, actionType: 'FULL_DAY', newDate: '2026-11-29', reason: 'Compensation Sunday' })
+      .expect(201);
+    expect(
+      (await get(day + '?from=2026-11-29&to=2026-11-29', student)).entries.some(
+        (s: any) => s.id === slot.id && !s.cancelled,
+      ),
+    ).toBe(true);
+    expect(await prisma.timetableEntry.findUnique({ where: { id: slot.id } })).toEqual(before);
+  } finally {
+    await prisma.$transaction(async (tx) => {
+      await tx.lmsSetting.deleteMany({ where: { key: { in: keys } } });
+      if (original.length)
+        await tx.lmsSetting.createMany({ data: original.map((r) => ({ ...r, value: r.value! })) });
+      await tx.notification.deleteMany({
+        where: { entityType: 'OneDayChange', createdAt: { gte: since } },
+      });
+      await tx.auditLog.deleteMany({
+        where: { entityType: { in: ['OneDayChange', 'Attendance'] }, createdAt: { gte: since } },
+      });
+    });
+  }
+}, 40000);

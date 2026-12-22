@@ -105,22 +105,24 @@ export async function loadAuthContext(userId: string): Promise<AuthContext | nul
     return null;
   }
 
-  const assignments: ActiveRoleAssignment[] = user.roleAssignments.map((a) => ({
+  const assignments: ActiveRoleAssignment[] = user.roleAssignments.filter(a=>!['DIRECTOR','REGISTRAR'].includes(a.role.code)).map((a) => ({
     id: a.id,
     roleId: a.roleId,
     roleCode: a.role.code,
-    roleName: a.role.name,
+    roleName: a.role.code==='ADMIN'?'Superuser (Admin)':a.role.name,
     scopeType: a.scopeType,
     scopeId: a.scopeId,
     // Older seeds granted the reviewing office the submission permission.
-    permissions: a.role.permissions.map((rp) => rp.permission.code)
-      .filter(code => a.role.code !== 'DEAN_ACADEMICS' || code !== 'timetable:request_change'),
+    permissions: a.role.permissions.map((rp) => rp.permission.code).concat(a.role.code==='HOD'?['timetable:withdraw']:[])
+      .filter(code => !code.startsWith('material:') || ['STUDENT','FACULTY'].includes(a.role.code) && !['PROJECT_PANEL','PHD_COMMITTEE'].includes(a.scopeType))
+      .filter(code => !['timetable:approve','timetable:submit'].includes(code) && (a.role.code !== 'DEAN_ACADEMICS' || !['timetable:request_change','timetable:withdraw'].includes(code)) && (a.role.code!=='HOD'||code!=='timetable:request_change')),
   }));
 
+  if (!assignments.length && user.roleAssignments.length) return null;
   // Table D requires direct committee membership or the Dean, including for legacy grants.
   const delegations: ActiveDelegation[] = user.delegationsReceived.map(d => ({
     ...d, permissionCode: resolveCanonicalPermissionCode(d.permissionCode),
-  })).filter(d => !restrictedPermissions.has(d.permissionCode));
+  })).filter(d => !d.permissionCode.startsWith('material:') && !restrictedPermissions.has(d.permissionCode));
 
   const permissionSet = new Set<string>();
   for (const assignment of assignments) {
@@ -208,7 +210,7 @@ export async function authenticate(
       }
       const committee = selected.scopeType === ScopeType.PHD_COMMITTEE;
       const doctoral = req.baseUrl === '/api/v1/phd';
-      if (committee && !doctoral && !['/api/v1/notifications', '/api/v1/profile', '/api/v1/audit-logs'].includes(req.baseUrl)) {
+      if (committee && !doctoral && !['/api/v1/calendar', '/api/v1/notifications', '/api/v1/profile', '/api/v1/audit-logs'].includes(req.baseUrl.toLowerCase())) {
         sendError(res, 403, 'FORBIDDEN', 'Switch to a teaching or department appointment to access this page.');
         return;
       }
@@ -246,6 +248,16 @@ export async function authenticate(
           authContext.user.facultyProfile = null;
         }
       }
+    }
+    if (['/api/v1/materials','/api/v1/attendance'].includes(req.baseUrl.toLowerCase())) {
+      const role = authContext.activeAssignment ?? authContext.assignments.find(a=>['HOD','ADMIN','DEAN_ACADEMICS'].includes(a.roleCode)) ?? authContext.assignments.find(a=>!['PHD_COMMITTEE','PROJECT_PANEL'].includes(a.scopeType));
+      const head=req.baseUrl.toLowerCase()==='/api/v1/attendance' && role?.roleCode==='HOD' && role.scopeType==='DEPARTMENT' && !!role.scopeId;
+      if(head){authContext.user.facultyProfile=null;authContext.user.studentProfile=null}
+      if(!role || (!head && !['STUDENT','FACULTY'].includes(role.roleCode)) || ['PROJECT_PANEL','PHD_COMMITTEE'].includes(role.scopeType)){sendError(res,403,'FORBIDDEN','Switch to a teaching or student appointment.');return}
+      authContext.activeAssignment=role;
+      authContext.assignments=[role];
+      if(role.roleCode==='STUDENT') authContext.user.facultyProfile=null;
+      else authContext.user.studentProfile=null;
     }
     req.auth = authContext;
     next();

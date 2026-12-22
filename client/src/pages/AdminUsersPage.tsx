@@ -804,12 +804,8 @@ export function AdminUsersPage() {
                 <Button size="sm" variant="outline" onClick={() => settingsQuery.refetch()}>Retry</Button>
               </div>
             ) : (
-              settingsQuery.data?.map((setting) => {
+              settingsQuery.data?.filter(s=>s.key!=='hod_timetable_proposal_enabled').map((setting) => {
                 const friendlyTitles: Record<string, { label: string; hint: string }> = {
-                  hod_timetable_proposal_enabled: {
-                    label: 'Allow HoD timetable drafting',
-                    hint: 'Allow HoDs to prepare and submit department timetables for Dean approval. Disabling this pauses drafting and submission.',
-                  },
                   max_material_upload_mb: {
                     label: 'Max Learning Material Upload Size (MB)',
                     hint: 'Maximum allowed file size per uploaded material version (5–100 MB).',
@@ -941,7 +937,7 @@ export function AdminUsersPage() {
                   <option value="FACULTY">Faculty</option>
                   <option value="HOD">Head of Department</option>
                   <option value="DEAN_ACADEMICS">Dean (Academics)</option>
-                  <option value="ADMIN">System Administrator</option>
+                  <option value="ADMIN">Superuser (Admin)</option>
                 </SelectInput>
               </div>
               {newRole !== 'STUDENT' && <div className="space-y-1">
@@ -1146,7 +1142,7 @@ export function AdminUsersPage() {
                   <option value="FACULTY">Faculty</option>
                   <option value="HOD">Head of Department</option>
                   <option value="DEAN_ACADEMICS">Dean (Academics)</option>
-                  <option value="ADMIN">System Administrator</option>
+                  <option value="ADMIN">Superuser (Admin)</option>
                 </SelectInput>
               </div>
               <div className="space-y-1">

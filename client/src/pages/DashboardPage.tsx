@@ -1,3 +1,4 @@
+import { dayPath, todayIST, type DayData } from './DayChanges';
 import { CommitteeStatus } from './CommitteeStatus';
 import { doctoralLabel } from '@/lib/utils';
 import { ResearchTimeline } from './ResearchTimeline';
@@ -220,7 +221,18 @@ export function DashboardPage() {
     queryFn: async () => (await apiRequest<ProjectsListResponse>('/projects')).data,
   });
 
-  const todaysEntries = data?.todaysSchedule ?? [];
+  const date = todayIST();
+  const datedSchedule = useQuery({
+    queryKey: ['day', activeAssignment?.id, date],
+    enabled: canViewTimetable && !committeeView && (roleCode === 'FACULTY' || (isStudentRole && !isPhdStudent)),
+    queryFn: async () => (await apiRequest<DayData>(dayPath + '?from=' + date + '&to=' + date)).data,
+    refetchInterval: 15000,
+  });
+  const todaysEntries = datedSchedule.data?.entries.filter(s => !s.cancelled).map(s => ({
+    id: s.id, startTime: s.startTime, endTime: s.endTime,
+    courseOffering: { section: s.section, course: { code: s.code, title: s.title } },
+    room: { code: s.room }, faculty: { user: { fullName: s.teacher } },
+  })) ?? data?.todaysSchedule ?? [];
   const profileName = user?.fullName.trim();
   const semesterLabel = formatSemesterBadge(
     data?.academicContext.activeSemester,
@@ -353,6 +365,7 @@ export function DashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Link className="text-sm font-semibold text-text-secondary hover:underline" to="/academic-calendar">Academic Calendar ↗</Link>
           {headerActions.map((act, idx) => (
             <Link
               key={act.to}
@@ -595,9 +608,9 @@ export function DashboardPage() {
           <Card>
             <CardHeader className="flex flex-row flex-wrap gap-3 items-center justify-between space-y-0">
               <div>
-                <CardTitle>{isSunday ? "Monday's schedule" : "Today's schedule"}</CardTitle>
+                <CardTitle>{isSunday && !datedSchedule.data ? "Monday's schedule" : "Today's schedule"}</CardTitle>
                 <CardDescription>
-                  {isSunday ? 'Upcoming Monday' : formatDayName(todayDayNum)} classes
+                  {isSunday ? (datedSchedule.data ? 'Sunday' : 'Upcoming Monday') : formatDayName(todayDayNum)} classes
                 </CardDescription>
               </div>
               <Link
@@ -907,16 +920,15 @@ export function DashboardPage() {
                     <CardTitle>
                       {roleCode === 'HOD'
                         ? 'Department timetables'
-                        : 'Timetable reviews'}
+                        : 'Published timetables'}
                     </CardTitle>
                     <CardDescription>
                       {roleCode === 'HOD'
-                        ? 'Submit drafts to the Dean and publish approved timetables.'
-                        : 'Review submitted timetables before the department HoD publishes them.'}
+                        ? 'Prepare, publish and update department schedules.' : 'View published schedules across departments.'}
                     </CardDescription>
                   </div>
                   <Link
-                    to="/timetable?tab=drafts"
+                    to={roleCode==='HOD'?'/timetable?tab=drafts':'/timetable'}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline shrink-0"
                   >
                     Open drafts
@@ -930,16 +942,11 @@ export function DashboardPage() {
                       {data.timetableGovernance.publishedTimetables}
                     </div>
                   </div>
+                  {roleCode==='HOD' && <>
                   <div className="rounded-lg border border-border bg-canvas p-3.5">
-                    <div className="text-text-muted">Awaiting HoD publication</div>
-                    <div className="mt-1 text-xl font-semibold tabular-nums text-[#0F294A] dark:text-[#38BDF8]">
-                      {data.timetableGovernance.awaitingPublication}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-border bg-canvas p-3.5">
-                    <div className="text-text-muted">Draft / Submitted</div>
+                    <div className="text-text-muted">Unpublished schedules</div>
                     <div className="mt-1 text-xl font-semibold tabular-nums text-text-primary">
-                      {data.timetableGovernance.submittedTimetables +
+                      {data.timetableGovernance.awaitingPublication + data.timetableGovernance.submittedTimetables +
                         data.timetableGovernance.draftTimetables}
                     </div>
                   </div>
@@ -949,6 +956,7 @@ export function DashboardPage() {
                       {data.timetableGovernance.pendingChangeRequests}
                     </div>
                   </div>
+                  </>}
                 </CardContent>
               </Card>
             )}
@@ -1138,12 +1146,7 @@ export function DashboardPage() {
                 </Link>
               </CardHeader>
               <CardContent className="grid grid-cols-2 gap-3 text-xs">
-                <div className="rounded-lg border border-border bg-canvas p-3.5">
-                  <div className="text-text-muted">Tracked materials</div>
-                  <div className="mt-1 text-xl font-semibold tabular-nums text-text-primary">
-                    {data.systemSummary.totalMaterials}
-                  </div>
-                </div>
+
                 <div className="rounded-lg border border-border bg-canvas p-3.5">
                   <div className="text-text-muted">Repository storage</div>
                   <div className="mt-1 text-xl font-semibold tabular-nums text-text-primary">

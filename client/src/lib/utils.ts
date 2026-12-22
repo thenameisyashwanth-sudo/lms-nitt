@@ -111,7 +111,7 @@ export function canAccessAcademics(perms: ReadonlySet<string> | string[]): boole
 const ROLE_LABELS: Record<RoleCode, string> = {
   DIRECTOR: 'Director',
   REGISTRAR: 'Registrar',
-  ADMIN: 'System Administrator',
+  ADMIN: 'Superuser (Admin)',
   DEAN_ACADEMICS: 'Dean (Academics)',
   HOD: 'Head of Department',
   FACULTY: 'Faculty',
@@ -140,7 +140,7 @@ export function formatRolePill(assignment: RoleAssignment): string {
     case 'DEAN_ACADEMICS':
       return 'Dean (Academics)';
     case 'ADMIN':
-      return 'System Admin';
+      return 'Superuser (Admin)';
     case 'STUDENT':
       return 'Student';
   }
@@ -164,7 +164,7 @@ export function formatAppointmentSubtitle(assignment: RoleAssignment | null): st
     case 'DEAN_ACADEMICS':
       return 'Dean (Academics) · NIT Tiruchirappalli';
     case 'ADMIN':
-      return 'System Administrator · NIT Tiruchirappalli';
+      return 'Superuser (Admin) · NIT Tiruchirappalli';
     case 'STUDENT':
       return 'Student · NIT Tiruchirappalli';
   }

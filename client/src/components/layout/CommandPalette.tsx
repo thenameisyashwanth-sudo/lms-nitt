@@ -62,7 +62,7 @@ export function CommandPalette({
     const list: CommandItem[] = [
       {
         id: 'nav-dashboard',
-        label: hasPermission('student_records:read') ? (import.meta.env.DEV && activeAssignment?.roleCode === 'DIRECTOR' ? 'Institute directory' : 'Student records') : 'Dashboard',
+        label: 'Dashboard',
         section: 'Navigation',
         keywords: 'home overview dashboard',
         icon: <LayoutDashboard className="h-4 w-4" />,
@@ -90,11 +90,11 @@ export function CommandPalette({
       },
     ];
 
-    if (
-      hasPermission('material:view_published') ||
-      hasPermission('material:view_metadata')
-    ) {
-      list.splice(1, 0, {
+    list.push({ id: 'nav-calendar', label: 'Academic Calendar', section: 'Navigation', keywords: 'dates holidays',
+      icon: <BookOpen className="h-4 w-4" />, action: () => navigate('/academic-calendar') });
+    if(activeAssignment?.roleCode==='HOD'||hasPermission('material:view_published')) list.push({id:'nav-attendance',label:'Attendance',section:'Navigation',keywords:'attendance register',icon:<CalendarDays className='h-4 w-4'/>,action:()=>navigate('/attendance')});
+    if(hasPermission('material:view_published')||hasPermission('material:view_metadata')){
+      list.splice(1,0,{
         id: 'nav-materials',
         label: 'Learning Materials',
         section: 'Navigation',

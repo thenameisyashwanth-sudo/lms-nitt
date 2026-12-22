@@ -212,16 +212,17 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
   });
 
   it('2. HOD (dual-hatted) CAN upload & publish to CS301, but gets 403 uploading or publishing to CS302 without assignment/delegation', async () => {
+    const teaching=await prisma.userRoleAssignment.findFirstOrThrow({where:{userId:hodCse.userId,scopeId:cs301OfferingId,scopeType:'COURSE_OFFERING',isActive:true}});
     // HoD CSE IS assigned as FACULTY on CS301 -> upload & publish allowed
     const invalid = await request(app).post('/api/v1/materials')
-      .set('Authorization', `Bearer ${hodCse.token}`).field('courseOfferingId', cs301OfferingId)
+      .set('X-Active-Assignment',teaching.id).set('Authorization', `Bearer ${hodCse.token}`).field('courseOfferingId', cs301OfferingId)
       .field('title', 'Invalid PDF').field('category', 'LECTURE_NOTES')
       .attach('file', Buffer.from('plain text'), { filename: 'notes.pdf', contentType: 'application/pdf' });
     expect(invalid.status).toBe(400);
     expect(invalid.body.error.code).toBe('INVALID_FILE_TYPE');
     const upCs301Res = await request(app)
       .post('/api/v1/materials')
-      .set('Authorization', `Bearer ${hodCse.token}`)
+      .set('X-Active-Assignment',teaching.id).set('Authorization', `Bearer ${hodCse.token}`)
       .field('courseOfferingId', cs301OfferingId)
       .field('title', 'CS301 Test Dual-Hatted Handout')
       .field('category', 'LECTURE_NOTES')
@@ -237,13 +238,13 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
     await request(app).get('/api/v1/materials/'+createdCs301Id)
       .set('Authorization', 'Bearer '+studentCse.token).expect(200);
     await request(app).patch('/api/v1/materials/'+createdCs301Id+'/publish')
-      .set('Authorization', 'Bearer '+hodCse.token).send({ publish: false }).expect(200);
+      .set('X-Active-Assignment',teaching.id).set('Authorization', 'Bearer '+hodCse.token).send({ publish: false }).expect(200);
     await request(app).get('/api/v1/materials/'+createdCs301Id)
       .set('Authorization', 'Bearer '+studentCse.token).expect(403);
 
     const pubCs301Res = await request(app)
       .patch(`/api/v1/materials/${createdCs301Id}/publish`)
-      .set('Authorization', `Bearer ${hodCse.token}`)
+      .set('X-Active-Assignment',teaching.id).set('Authorization', `Bearer ${hodCse.token}`)
       .send({ publish: true });
     expect(pubCs301Res.status).toBe(200);
     expect(pubCs301Res.body.data.status).toBe('PUBLISHED');
@@ -251,7 +252,7 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
     // HoD CSE is NOT assigned as FACULTY on CS302 -> upload & publish denied (403)
     const upCs302Res = await request(app)
       .post('/api/v1/materials')
-      .set('Authorization', `Bearer ${hodCse.token}`)
+      .set('X-Active-Assignment',teaching.id).set('Authorization', `Bearer ${hodCse.token}`)
       .field('courseOfferingId', cs302OfferingId)
       .field('title', 'Unauthorized HoD Upload to CS302')
       .attach('file', Buffer.from('unauthorized', 'utf8'), {
@@ -262,7 +263,7 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
 
     const pubCs302Res = await request(app)
       .patch(`/api/v1/materials/${seededPublishedCs302Id}/publish`)
-      .set('Authorization', `Bearer ${hodCse.token}`)
+      .set('X-Active-Assignment',teaching.id).set('Authorization', `Bearer ${hodCse.token}`)
       .send({ publish: false });
     expect(pubCs302Res.status).toBe(403);
   });
@@ -283,7 +284,7 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
     }
   });
 
-  it('3. Explicit materials.publish delegation on CS302 enables hod.cse@nitt.edu to publish/unpublish CS302 material', async () => {
+  it('3. Delegation cannot grant material access to a HoD', async () => {
     const delegRes = await request(app)
       .post('/api/v1/delegations')
       .set('Authorization', `Bearer ${admin.token}`)
@@ -295,35 +296,16 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
         scopeId: cs302OfferingId,
         reason: 'Acting course publication oversight for CS302',
       });
-    expect(delegRes.status).toBe(201);
-    createdDelegationIds.push(delegRes.body.data.id);
-
-    // Unpublish CS302 material as HoD using explicit delegation
-    const unpubRes = await request(app)
-      .patch(`/api/v1/materials/${seededPublishedCs302Id}/publish`)
-      .set('Authorization', `Bearer ${hodCse.token}`)
-      .send({ publish: false });
-    expect(unpubRes.status).toBe(200);
-    expect(unpubRes.body.data.status).toBe('UNPUBLISHED');
-
-    // Re-publish CS302 material to restore baseline state
-    const repubRes = await request(app)
-      .patch(`/api/v1/materials/${seededPublishedCs302Id}/publish`)
-      .set('Authorization', `Bearer ${hodCse.token}`)
-      .send({ publish: true });
-    expect(repubRes.status).toBe(200);
-    expect(repubRes.body.data.status).toBe('PUBLISHED');
+    expect(delegRes.status).toBe(403);
+    await request(app).patch('/api/v1/materials/'+seededPublishedCs302Id+'/publish').set('Authorization','Bearer '+hodCse.token).send({publish:false}).expect(403);
   });
 
-  it('4. ADMIN can view technical metadata & retention-archive an expired material, but receives 403 Forbidden on content download', async () => {
+  it('4. ADMIN cannot list, download or archive materials', async () => {
     // Admin views metadata list (technicalSupportOnly = true)
     const adminListRes = await request(app)
       .get('/api/v1/materials?page=1&limit=20')
       .set('Authorization', `Bearer ${admin.token}`);
-    expect(adminListRes.status).toBe(200);
-    expect(adminListRes.body.meta.technicalSupportOnly).toBe(true);
-    expect(adminListRes.body.data[0].technicalSupportOnly).toBe(true);
-    expect(adminListRes.body.data[0].description).toBeUndefined();
+    expect(adminListRes.status).toBe(403);
 
     // Admin CANNOT download file content (403 Forbidden)
     const adminDlRes = await request(app)
@@ -346,14 +328,12 @@ describe('LMS-NITT Phase 2 — Module 3: Learning Materials (Table B & Versionin
     const expiredId = expiredUpRes.body.data.id as string;
     createdMaterialIds.push(expiredId);
 
-    // Admin CAN archive the expired material via technical retention action
+    // Admin cannot archive the expired material via technical retention action
     const archiveRes = await request(app)
       .post(`/api/v1/materials/${expiredId}/archive`)
       .set('Authorization', `Bearer ${admin.token}`)
       .send({ retentionAction: true, reason: 'Retention window elapsed' });
-    expect(archiveRes.status).toBe(200);
-    expect(archiveRes.body.data.status).toBe('ARCHIVED');
-    expect(archiveRes.body.data.archivedAt).toBeTruthy();
+    expect(archiveRes.status).toBe(403);
 
     // Admin CANNOT retention-archive a non-expired material without explicit retentionAction+reason
     const activeUpRes = await request(app)

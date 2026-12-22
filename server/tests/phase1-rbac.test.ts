@@ -106,7 +106,7 @@ describe('LMS-NITT Phase 1 — Zero-Trust Scoped RBAC, Dual-Hatting & Audit Trai
     await get(teacher.id, `assessments/courses/${other.id}/marks`).expect(403);
     const materials = await get(teacher.id, 'materials/contexts').expect(200);
     expect(materials.body.data.uploadableOfferingIds).toEqual([teacher.scopeId]);
-    expect((await get(head.id, 'materials/contexts')).body.data.uploadableOfferingIds).toEqual([]);
+    await get(head.id,'materials/contexts').expect(403);
     expect((await get(teacher.id, 'timetables/meta')).body.data.courseOfferings)
       .toMatchObject([{ id: teacher.scopeId }]);
     await get(head.id, 'timetables/drafts').expect(200);

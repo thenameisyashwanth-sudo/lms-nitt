@@ -1,0 +1,120 @@
+.academic-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+  font-size: 14px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+form.academic-tools {
+  margin-top: 16px;
+}
+.academic-tools section,
+.academic-tools .att-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: clamp(14px, 2vw, 24px);
+  text-align: left;
+  min-width: 0;
+}
+.academic-tools section > * + * {
+  margin-top: 14px;
+}
+.academic-tools .att-card[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px #b29559;
+}
+.academic-tools progress {
+  width: 100%;
+  height: 9px;
+}
+.academic-tools :is(h2, h3, summary, label) {
+  font-weight: 600;
+}
+.academic-tools summary {
+  cursor: pointer;
+}
+.academic-tools h2 {
+  font-size: 18px;
+}
+.academic-tools p {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+  margin-top: 5px;
+}
+.academic-tools [role='alert'] {
+  color: #be123c;
+}
+.dark .academic-tools [role='alert'] {
+  color: #fda4af;
+}
+.academic-tools :is(input, textarea, select) {
+  min-width: 0;
+  width: 100%;
+  display: block;
+  padding: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  font-weight: 400;
+  margin-top: 4px;
+}
+.academic-row {
+  border-top: 1px solid var(--border-color);
+  padding: 12px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.academic-row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.mark {
+  padding: 8px 13px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  font-weight: 600;
+}
+.mark[aria-pressed='true'] {
+  background: #047857;
+  color: white;
+}
+.mark[data-status='ABSENT'][aria-pressed='true'] {
+  background: #be123c;
+}
+.calendar-print {
+  display: none;
+}
+@media print {
+  body:has(.academic-cal) :is(aside, nav, header, .no-print),
+  .academic-cal > :not(.calendar-print) {
+    display: none !important;
+  }
+  body:has(.academic-cal) * {
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+    color: black !important;
+    background: white !important;
+  }
+  .academic-cal {
+    container-type: normal;
+  }
+  .calendar-print {
+    display: block;
+  }
+  .calendar-print article {
+    break-inside: avoid;
+    margin: 14px 0;
+    border-bottom: 1px solid #ccc;
+  }
+  .calendar-print :is(button, a) {
+    display: none;
+  }
+}

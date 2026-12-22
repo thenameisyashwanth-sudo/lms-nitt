@@ -10,11 +10,9 @@ const AcademicDataPage = React.lazy(() => import('@/pages/AcademicDataPage').the
 const AdminUsersPage = React.lazy(() => import('@/pages/AdminUsersPage').then(module => ({ default: module.AdminUsersPage })));
 const AssessmentsPage = React.lazy(() => import('@/pages/AssessmentsPage').then(module => ({ default: module.AssessmentsPage })));
 const AuditLogsPage = React.lazy(() => import('@/pages/AuditLogsPage').then(module => ({ default: module.AuditLogsPage })));
-const StudentRecords = React.lazy(() => import('@/pages/StudentRecords'));
-function Home() {
-  const { activeAssignment } = useAuth();
-  return ['DIRECTOR','REGISTRAR'].includes(activeAssignment?.roleCode ?? '') ? <StudentRecords /> : <DashboardPage />;
-}
+const Attendance = React.lazy(()=>import('@/pages/AttendancePage'));
+const AcademicCalendar = React.lazy(() => import('@/pages/AcademicCalendarPage'));
+
 const DashboardPage = React.lazy(() => import('@/pages/DashboardPage').then(module => ({ default: module.DashboardPage })));
 const LearningMaterialsPage = React.lazy(() => import('@/pages/LearningMaterialsPage').then(module => ({ default: module.LearningMaterialsPage })));
 const LoginPage = React.lazy(() => import('@/pages/LoginPage').then(module => ({ default: module.LoginPage })));
@@ -104,12 +102,14 @@ export function App() {
                     path="/"
                     element={
                       <ProtectedRoute>
-                        <Home />
+                        <DashboardPage />
                       </ProtectedRoute>
                     }
                   />
                   <Route
-                    path="/materials"
+                    path="/attendance" element={<ProtectedRoute requiredAnyPermissions={['material:view_published','timetable:create_draft']}><Attendance/></ProtectedRoute>}/>
+                  <Route path="/learning-materials" element={<Navigate to="/materials" replace />} />
+                  <Route path="/materials"
                     element={
                       <ProtectedRoute
                         requiredAnyPermissions={['material:view_published', 'material:view_metadata']}
@@ -118,6 +118,8 @@ export function App() {
                       </ProtectedRoute>
                     }
                   />
+                  <Route
+                    path="/academic-calendar" element={<ProtectedRoute><AcademicCalendar /></ProtectedRoute>} />
                   <Route
                     path="/timetable"
                     element={
