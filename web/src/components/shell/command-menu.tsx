@@ -14,12 +14,6 @@ export function CommandMenu({ open, onOpenChange, groups }: { open: boolean; onO
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<{ q: string; hits: SearchHit[]; failed?: boolean }>({ q: "", hits: [] });
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); onOpenChange(!open); } };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onOpenChange]);
-
   const q = query.trim();
   useEffect(() => {
     if (q.length < 2) return;

@@ -1,9 +1,10 @@
 "use client";
 import { Bell, ChevronsLeft, ChevronsRight, LogOut, Menu, Monitor, Moon, Search, Sun, UserRound } from "lucide-react";
 import { useTheme } from "next-themes";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { setView, signOutAction } from "@/app/actions/session";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -12,9 +13,11 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import type { NavGroup } from "@/lib/nav";
 import type { RoleView } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
-import { CommandMenu } from "./command-menu";
 import { ICONS } from "./icons";
 import { NavList, useActiveHref } from "./nav-list";
+
+/** Loaded the first time someone searches, to keep every page light. */
+const CommandMenu = dynamic(() => import("./command-menu").then((m) => m.CommandMenu), { ssr: false });
 
 interface ShellProps {
   brand: React.ReactNode;
@@ -77,6 +80,13 @@ function UserMenu({ user }: { user: ShellProps["user"] }) {
 export function Shell({ brand, brandMark, groups, counts, unread, user, view, children }: ShellProps) {
   const [drawer, setDrawer] = useState(false);
   const [search, setSearch] = useState(false);
+  const [searchUsed, setSearchUsed] = useState(false);
+  if (search && !searchUsed) setSearchUsed(true);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); setSearch((o) => !o); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const router = useRouter();
   const active = useActiveHref(groups);
   const collapsed = useSyncExternalStore(subscribe, () => localStorage.getItem(COLLAPSE_KEY) === "1", () => false);
@@ -132,7 +142,7 @@ export function Shell({ brand, brandMark, groups, counts, unread, user, view, ch
           })}
         </ul>
       </nav>
-      <CommandMenu open={search} onOpenChange={setSearch} groups={groups} />
+      {searchUsed && <CommandMenu open={search} onOpenChange={setSearch} groups={groups} />}
     </div>
   );
 }
