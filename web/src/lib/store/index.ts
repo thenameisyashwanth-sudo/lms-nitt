@@ -2,7 +2,7 @@ import "server-only";
 import { createFileStore } from "./file-store";
 import { createPrismaStore } from "./prisma-store";
 import { buildSeed } from "./seed";
-import type { Store } from "./types";
+import { TABLE_NAMES, type Store } from "./types";
 
 /** Data for the modules the LMS owns. PostgreSQL when DATABASE_URL is set, JSON files otherwise (development only). */
 function create(): Store {
@@ -15,6 +15,8 @@ function create(): Store {
 }
 
 const shared = globalThis as unknown as { __lmsStore?: Store };
-export const store: Store = shared.__lmsStore ?? create();
+// A dev server that was running before a table was added would otherwise keep a store without it.
+const kept = shared.__lmsStore;
+export const store: Store = kept && TABLE_NAMES.every((n) => n in kept) ? kept : create();
 if (process.env.NODE_ENV !== "production") shared.__lmsStore = store;
 export * from "./types";
