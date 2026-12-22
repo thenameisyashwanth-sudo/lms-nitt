@@ -80,6 +80,6 @@ Set `DATABASE_URL`, `AUTH_SECRET`, `AUTH_URL` and the Google variables. Run `npm
 ## More
 
 - [`docs/PLAN.md`](docs/PLAN.md): phases, decisions to confirm, and what is needed before going live
-- Conventions: folder layout and conventions
+- [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md): folder layout and conventions
 
 The institute logo is not included. Place the official file at `public/brand/nitt-logo.svg`.
