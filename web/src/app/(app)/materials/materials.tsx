@@ -70,7 +70,7 @@ export function MaterialList({ items, manage, filtered, maxMb }: { items: Materi
           const latest = m.versions[0];
           return (
             <li key={m.id} className="flex items-start gap-3.5 px-4 py-3.5 sm:px-5">
-              <FileText aria-hidden className="mt-0.5 size-5 shrink-0 text-muted-foreground max-sm:hidden" />
+              <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-lg bg-sidebar-active text-sidebar-active-foreground max-sm:hidden"><FileText className="size-5" /></span>
               <div className="min-w-0 flex-1 text-sm">
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="font-medium">{m.title}</span>{manage && <StatusOf value={m.status} />}</p>
                 <p className="text-muted-foreground">{m.courseCode} {m.courseName}, {m.kind.toLowerCase()}{m.unit && `, unit ${m.unit}`}</p>

@@ -115,7 +115,7 @@ function Marks({ sessionKey, userId, roster, saved, locked }: Props) {
       {restored && <p role="status" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md bg-secondary px-4 py-2.5 text-sm text-secondary-foreground"><span>We restored changes from this device that were not saved.</span><Button size="sm" variant="ghost" onClick={discard}>Discard them</Button></p>}
 
       {!locked && (
-        <div className="mb-4 grid gap-4 rounded-lg border bg-card p-4 sm:p-5 lg:grid-cols-[auto_1fr] lg:gap-8">
+        <div className="mb-4 grid gap-4 rounded-xl border bg-card shadow-panel p-4 sm:p-5 lg:grid-cols-[auto_1fr] lg:gap-8">
           <fieldset>
             <legend className="mb-1.5 text-sm font-medium">How do you want to mark?</legend>
             <div className="grid grid-cols-2 rounded-md border bg-muted p-0.5">
@@ -136,9 +136,9 @@ function Marks({ sessionKey, userId, roster, saved, locked }: Props) {
         </div>
       )}
 
-      <section className="rounded-lg border bg-card">
+      <section className="rounded-xl border bg-card shadow-panel">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 sm:px-5">
-          <h2 className="font-semibold">{locked ? "Class list" : `Tick who is ${word}`}</h2>
+          <h2 className="font-display text-lg font-semibold">{locked ? "Class list" : `Tick who is ${word}`}</h2>
           {!locked && <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => update(marksAbsent ? new Set(all()) : new Set())}>Select all</Button><Button size="sm" variant="outline" onClick={() => update(marksAbsent ? new Set() : new Set(all()))}>Deselect all</Button></div>}
         </div>
         <ul ref={listRef} onKeyDown={onListKey} className="grid gap-px overflow-hidden rounded-b-lg bg-border sm:grid-cols-2 xl:grid-cols-3">
