@@ -41,7 +41,7 @@ npm run dev
 | `DEMO_DATE` | Fixes "now" for demos, in IST. Ignored in production |
 | `DATABASE_URL` | PostgreSQL address. Required in production |
 | `CAMPUS_DATABASE_URL` | Only if the shared data is on another server or read with another login |
-| `STORAGE_DIR` | Folder for uploaded materials. Back it up with the database |
+| `STORAGE_DIR` | Folder for uploaded materials, calendars and profile photos. Back it up with the database |
 | `DATA_DIR` | Folder for development data. Default `.data` |
 | `CAMPUS_MODE`, `TIMETABLE_MODE`, `PHD_MODE` | Where the data comes from: `mock`, `database` or `http` |
 | `CAMPUS_BASE_URL`, `CAMPUS_API_KEY` and the same for the others | Address and key, for `http` only |
@@ -95,6 +95,6 @@ Set `DATABASE_URL`, `AUTH_SECRET`, `AUTH_URL` and the Google variables. Run `npm
 |---|---|
 | `public/brand/nitt-logo.png`, `src/app/icon.png` | Official emblem, from nitt.edu |
 | `src/assets/administrative-building.jpg` | nitt.edu |
-| `src/assets/old-library.jpg` | [Old library at NIT Trichy](https://commons.wikimedia.org/wiki/File:Old_library_at_NIT_Trichy.jpg) by fakepunju, resized, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0) |
+| `src/assets/central-library.jpg`, `logos-lecture-hall.jpg`, `main-gate.jpg`, `institute-sign.jpg` | Supplied by the project team. Confirm the photographer or source before going live |
 
 The emblem and the nitt.edu photograph belong to the institute. Get its approval before going live. To change the emblem everywhere, replace the two emblem files.
