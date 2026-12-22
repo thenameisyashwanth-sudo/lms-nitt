@@ -18,7 +18,7 @@ export function NavList({ groups, collapsed = false, counts = {}, onNavigate }: 
     <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 py-4">
       {groups.map((group) => (
         <div key={group.label} className="mb-5">
-          <h2 className={cn("mb-1 px-2.5 text-xs font-medium tracking-normal text-sidebar-muted", collapsed && "sr-only")}>{group.label}</h2>
+          <h2 className={cn("mb-1 px-2.5 text-xs font-semibold tracking-normal text-sidebar-muted", collapsed && "sr-only")}>{group.label}</h2>
           <ul className="space-y-0.5">
             {group.items.map((item) => {
               const Icon = ICONS[item.icon];
@@ -30,7 +30,7 @@ export function NavList({ groups, collapsed = false, counts = {}, onNavigate }: 
                   onClick={onNavigate}
                   {...(item.external ? { target: "_blank", rel: "noreferrer", prefetch: false } : {})}
                   aria-current={isActive ? "page" : undefined}
-                  className={cn("flex min-h-9 items-center gap-3 rounded-md px-2.5 py-1.5 text-sm transition-colors", collapsed && "justify-center px-0", isActive ? "bg-sidebar-active font-semibold text-sidebar-active-foreground" : "text-sidebar-foreground hover:bg-muted hover:text-foreground")}
+                  className={cn("flex min-h-9 items-center gap-3 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors", collapsed && "justify-center px-0", isActive ? "bg-sidebar-active font-semibold text-sidebar-active-foreground shadow-[0_2px_6px_rgb(0_0_0/0.28)]" : "text-sidebar-foreground hover:bg-sidebar-hover")}
                 >
                   <Icon aria-hidden className="size-[1.125rem] shrink-0" />
                   <span className={cn("flex-1", collapsed && "sr-only")}>{item.label}{item.external && <span className="sr-only"> (opens the official MIS in a new tab)</span>}</span>

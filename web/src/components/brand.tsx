@@ -7,10 +7,10 @@ export const BrandMark = ({ className }: { className?: string }) => <Image src="
 export function Brand({ className }: { className?: string }) {
   return (
     <span className={cn("flex min-w-0 items-center gap-3", className)}>
-      <BrandMark />
+      <BrandMark className="rounded-full bg-white p-px ring-2 ring-white" />
       <span className="min-w-0 leading-tight">
-        <span className="block truncate font-display text-[1.0625rem] font-semibold text-foreground">NIT Tiruchirappalli</span>
-        <span className="block truncate text-xs text-muted-foreground">Learning Management System</span>
+        <span className="block truncate font-display text-lg leading-tight font-bold">NIT Tiruchirappalli</span>
+        <span className="block truncate text-xs opacity-90">Learning Management System</span>
       </span>
     </span>
   );

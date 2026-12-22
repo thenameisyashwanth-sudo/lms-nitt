@@ -37,9 +37,9 @@ function RoleSwitch({ view }: { view: RoleView }) {
   const [pending, start] = useTransition();
   const choose = (v: RoleView) => v !== view && start(() => setView(v));
   return (
-    <div role="group" aria-label="Switch role" className={cn("mx-3 mt-3 grid grid-cols-2 gap-1 rounded-lg bg-muted p-1", pending && "opacity-60")}>
+    <div role="group" aria-label="Switch role" className={cn("mx-3 mt-3 grid grid-cols-2 gap-1 rounded-lg bg-black/25 p-1 ring-1 ring-white/15 dark:bg-muted", pending && "opacity-60")}>
       {([["teaching", "My Teaching"], ["department", "Department"]] as const).map(([v, label]) => (
-        <button key={v} type="button" aria-pressed={view === v} disabled={pending} onClick={() => choose(v)} className={cn("min-h-8 rounded-md px-2 text-sm font-medium", view === v ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+        <button key={v} type="button" aria-pressed={view === v} disabled={pending} onClick={() => choose(v)} className={cn("min-h-8 rounded-md px-2 text-sm font-medium", view === v ? "bg-sidebar-active text-sidebar-active-foreground shadow-sm" : "text-sidebar-foreground hover:bg-sidebar-hover")}>
           {label}
         </button>
       ))}
@@ -54,7 +54,7 @@ function UserMenu({ user }: { user: ShellProps["user"] }) {
       <DropdownMenuTrigger asChild>
         <button type="button" className="flex items-center gap-2 rounded-md p-1 hover:bg-accent">
           <PersonPhoto name={user.name} url={user.photo} className="size-8 rounded-full font-sans text-xs" />
-          <span className="hidden pr-1 text-left leading-tight lg:block"><span className="block text-sm font-medium">{user.name}</span><span className="block text-xs text-muted-foreground">{user.role}</span></span>
+          <span className="hidden pr-1 text-left leading-tight lg:block"><span className="block text-sm font-semibold">{user.name}</span><span className="block text-xs text-muted-foreground">{user.role}</span></span>
           <span className="sr-only">Account menu<span className="lg:hidden"> for {user.name}</span></span>
         </button>
       </DropdownMenuTrigger>
@@ -96,20 +96,20 @@ export function Shell({ brand, brandMark, groups, counts, unread, user, view, ch
     <div className="flex min-h-dvh border-t-4 border-t-institute">
       <a href="#main" className="sr-only z-50 rounded-md bg-primary px-4 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3">Skip to content</a>
 
-      <aside className={cn("no-print sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground md:flex", collapsed ? "w-17" : "w-66")}>
+      <aside className={cn("no-print sidebar-depth sticky top-0 z-40 hidden h-dvh shrink-0 flex-col bg-sidebar text-sidebar-foreground md:flex dark:border-r dark:border-sidebar-border", collapsed ? "w-17" : "w-70")}>
         <Link href="/" className="flex h-16 items-center border-b border-sidebar-border px-4">{collapsed ? brandMark : brand}<span className="sr-only">{collapsed ? "NIT Tiruchirappalli LMS, dashboard" : ", dashboard"}</span></Link>
         {view && !collapsed && <RoleSwitch view={view} />}
         {/* Suspense lets React start each part of the frame separately, so a slow phone never freezes on all of it at once. */}
         <Suspense><NavList groups={groups} collapsed={collapsed} counts={counts} /></Suspense>
-        <button type="button" onClick={toggle} aria-expanded={!collapsed} className={cn("m-3 flex min-h-9 items-center gap-3 rounded-md px-2.5 text-sm text-sidebar-muted hover:bg-muted hover:text-foreground", collapsed && "justify-center px-0")}>
+        <button type="button" onClick={toggle} aria-expanded={!collapsed} className={cn("m-3 flex min-h-9 items-center gap-3 rounded-md px-2.5 text-sm text-sidebar-foreground hover:bg-sidebar-hover", collapsed && "justify-center px-0")}>
           {collapsed ? <ChevronsRight aria-hidden className="size-4.5" /> : <ChevronsLeft aria-hidden className="size-4.5" />}
           <span className={cn(collapsed && "sr-only")}>{collapsed ? "Expand sidebar" : "Collapse sidebar"}</span>
         </button>
       </aside>
 
       <Sheet open={drawer} onOpenChange={setDrawer}>
-        <SheetContent side="left" className="w-72 gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground">
-          <SheetTitle className="flex h-16 items-center border-b border-sidebar-border px-4 text-left">{brand}</SheetTitle>
+        <SheetContent side="left" className="sidebar-depth w-80 gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground">
+          <SheetTitle className="flex h-16 items-center border-b border-sidebar-border px-4 pr-12 text-left text-sidebar-foreground">{brand}</SheetTitle>
           <SheetDescription className="sr-only">Main menu</SheetDescription>
           {view && <RoleSwitch view={view} />}
           <NavList groups={groups} counts={counts} onNavigate={() => setDrawer(false)} />
@@ -117,10 +117,10 @@ export function Shell({ brand, brandMark, groups, counts, unread, user, view, ch
       </Sheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-2 border-b bg-card/90 px-3 backdrop-blur-md sm:px-6">
+        <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-2 border-b bg-card px-3 shadow-[0_6px_16px_-12px_rgb(18_17_16/0.45)] sm:px-6">
           <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setDrawer(true)} aria-label="Open menu"><Menu /></Button>
-          <span className="flex min-w-0 flex-1 items-center gap-2.5 md:hidden"><span className="[&_img]:size-8">{brandMark}</span><span className="truncate font-display text-lg font-semibold">NITT LMS</span></span>
-          <button type="button" onClick={() => setSearch(true)} className="hidden h-9 w-full max-w-md items-center gap-2 rounded-full border bg-background px-4 text-sm transition-colors text-muted-foreground hover:border-input md:flex">
+          <span className="flex min-w-0 flex-1 items-center gap-2.5 md:hidden"><span className="[&_img]:size-8">{brandMark}</span><span className="truncate font-display text-lg font-bold">NITT LMS</span></span>
+          <button type="button" onClick={() => setSearch(true)} className="hidden h-9 w-full max-w-md items-center gap-2 rounded-lg border border-input bg-card px-3.5 text-sm text-muted-foreground transition-colors hover:border-primary md:flex">
             <Search aria-hidden className="size-4" /> <span className="flex-1 text-left">Search courses, materials and people</span> <kbd className="rounded border bg-card px-1.5 font-sans text-xs">Ctrl K</kbd>
           </button>
           <div className="ml-auto flex items-center gap-1">
