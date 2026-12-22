@@ -6,6 +6,7 @@ import { IntegratedPanel, attempt } from "@/components/lms/integrated";
 import { EmptyState, ErrorState, Figures, Meter, Panel, RowLink, Status, StatusOf, TextLink } from "@/components/lms/page";
 import { Welcome } from "@/components/lms/welcome";
 import { Button } from "@/components/ui/button";
+import { getPhoto } from "@/lib/services/photo";
 import { nowIst, today } from "@/lib/clock";
 import { fmtDate, fmtDateTime, fmtLongDate } from "@/lib/dates";
 import { campus, integrationModes, mis, misInLms, phd, timetable } from "@/lib/integrations";
@@ -24,7 +25,7 @@ const shortName = (v: Viewer) => (/^(Dr|Prof)\./.test(v.name) ? v.name : v.name 
 async function Hello({ v, actions }: P & { actions?: React.ReactNode }) {
   const sheet = hasRole(v, "STUDENT") ? await currentSheet(v) : undefined;
   const number = sheet?.days.find((d) => d.date === today())?.workingDay;
-  return <Welcome title={`${greet()}, ${shortName(v)}`} description={`${fmtLongDate(today())}${number ? `. Working day ${number} of ${sheet!.days.filter((d) => d.workingDay !== null).length}` : ""}`} actions={actions} />;
+  return <Welcome title={`${greet()}, ${shortName(v)}`} description={`${fmtLongDate(today())}${number ? `. Working day ${number} of ${sheet!.days.filter((d) => d.workingDay !== null).length}` : ""}`} actions={actions} name={v.name} photo={(await getPhoto(v)).url} />;
 }
 
 async function Upcoming({ v }: P) {

@@ -1,7 +1,10 @@
 import { IntegratedPanel } from "@/components/lms/integrated";
 import { Details, EmptyState, PageHeader, Panel } from "@/components/lms/page";
 import { campus } from "@/lib/integrations";
+import { getPhoto } from "@/lib/services/photo";
 import { ROLE_LABEL, getStudentRecord, hasRole, requireViewer } from "@/lib/session";
+
+import { PhotoForm } from "./photo-form";
 
 export const metadata = { title: "My profile" };
 
@@ -11,6 +14,7 @@ export default async function Profile() {
     <>
       <PageHeader title="My profile" description={v.misId ? "To correct anything here, contact the academic office." : undefined} />
       <div className="space-y-5">
+        <Panel title="Photo"><PhotoForm name={v.name} {...await getPhoto(v)} /></Panel>
         <Panel title="LMS account"><Details columns={3} items={[["Name", v.name], ["Institute email", v.email], ["Roles", v.roles.map((r) => ROLE_LABEL[r]).join(", ")]]} /></Panel>
         {hasRole(v, "STUDENT") && (
           <IntegratedPanel title="Student record" system="Common database" load={() => getStudentRecord(v.misId ?? "")}>

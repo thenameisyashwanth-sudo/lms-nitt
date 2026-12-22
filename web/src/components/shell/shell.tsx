@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Suspense, useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { setView, signOutAction } from "@/app/actions/session";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { PersonPhoto } from "@/components/lms/person-photo";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -25,14 +25,13 @@ interface ShellProps {
   groups: NavGroup[];
   counts: Record<string, number>;
   unread: number;
-  user: { name: string; email: string; role: string };
+  user: { name: string; email: string; role: string; photo: string | null };
   view: RoleView | null;
   children: React.ReactNode;
 }
 
 const COLLAPSE_KEY = "nitt-sidebar";
 const subscribe = (cb: () => void) => { window.addEventListener("nitt-sidebar", cb); return () => window.removeEventListener("nitt-sidebar", cb); };
-export const initials = (name: string) => name.replace(/^(Dr|Prof)\.\s*/, "").split(/\s+/).map((w) => w[0]).filter((c) => /[A-Za-z]/.test(c)).slice(0, 2).join("").toUpperCase();
 
 function RoleSwitch({ view }: { view: RoleView }) {
   const [pending, start] = useTransition();
@@ -54,7 +53,7 @@ function UserMenu({ user }: { user: ShellProps["user"] }) {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button type="button" className="flex items-center gap-2 rounded-md p-1 hover:bg-accent">
-          <Avatar aria-hidden className="size-8"><AvatarFallback className="bg-primary text-xs font-semibold text-primary-foreground">{initials(user.name)}</AvatarFallback></Avatar>
+          <PersonPhoto name={user.name} url={user.photo} className="size-8 rounded-full font-sans text-xs" />
           <span className="hidden pr-1 text-left leading-tight lg:block"><span className="block text-sm font-medium">{user.name}</span><span className="block text-xs text-muted-foreground">{user.role}</span></span>
           <span className="sr-only">Account menu<span className="lg:hidden"> for {user.name}</span></span>
         </button>
@@ -118,16 +117,16 @@ export function Shell({ brand, brandMark, groups, counts, unread, user, view, ch
       </Sheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-2 border-b bg-card px-3 sm:px-6">
+        <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-2 border-b bg-card/90 px-3 backdrop-blur-md sm:px-6">
           <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setDrawer(true)} aria-label="Open menu"><Menu /></Button>
           <span className="flex min-w-0 flex-1 items-center gap-2.5 md:hidden"><span className="[&_img]:size-8">{brandMark}</span><span className="truncate font-display text-lg font-semibold">NITT LMS</span></span>
-          <button type="button" onClick={() => setSearch(true)} className="hidden h-9 w-full max-w-md items-center gap-2 rounded-md border border-input/60 bg-background px-3 text-sm text-muted-foreground hover:border-input md:flex">
+          <button type="button" onClick={() => setSearch(true)} className="hidden h-9 w-full max-w-md items-center gap-2 rounded-full border bg-background px-4 text-sm transition-colors text-muted-foreground hover:border-input md:flex">
             <Search aria-hidden className="size-4" /> <span className="flex-1 text-left">Search courses, materials and people</span> <kbd className="rounded border bg-card px-1.5 font-sans text-xs">Ctrl K</kbd>
           </button>
           <div className="ml-auto flex items-center gap-1">
             <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setSearch(true)} aria-label="Search"><Search /></Button>
             <Button variant="ghost" size="icon" className="relative" onClick={() => router.push("/notifications")} aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}>
-              <Bell />{unread > 0 && <span aria-hidden className="absolute top-1 right-1 grid h-4 min-w-4 place-items-center rounded-full bg-brass-line px-1 text-[0.65rem] font-bold text-[#17202f]">{unread > 9 ? "9+" : unread}</span>}
+              <Bell />{unread > 0 && <span aria-hidden className="absolute top-1 right-1 grid h-4 min-w-4 place-items-center rounded-full bg-brass-line px-1 text-[0.65rem] font-bold text-[#1c1a19]">{unread > 9 ? "9+" : unread}</span>}
             </Button>
             <Suspense><UserMenu user={user} /></Suspense>
           </div>
