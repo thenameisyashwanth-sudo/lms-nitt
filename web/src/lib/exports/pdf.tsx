@@ -4,20 +4,20 @@ import { emblem } from "./emblem";
 import type { Report } from "./reports";
 
 const s = StyleSheet.create({
-  page: { paddingTop: 34, paddingBottom: 46, paddingHorizontal: 34, fontSize: 9, fontFamily: "Helvetica", color: "#17202f" },
+  page: { paddingTop: 34, paddingBottom: 46, paddingHorizontal: 34, fontSize: 9, fontFamily: "Helvetica", color: "#1c1a19" },
   letterhead: { flexDirection: "row", alignItems: "center", gap: 10 },
   emblem: { width: 36, height: 36 },
   institute: { fontSize: 11, fontFamily: "Helvetica-Bold", color: "#7f2811" },
-  system: { fontSize: 8.5, color: "#55617a", marginTop: 2 },
+  system: { fontSize: 8.5, color: "#5f5a57", marginTop: 2 },
   rule: { borderBottomWidth: 1.5, borderBottomColor: "#7f2811", marginTop: 8, marginBottom: 12 },
   title: { fontSize: 15, fontFamily: "Helvetica-Bold" },
-  subtitle: { marginTop: 3, marginBottom: 12, color: "#55617a" },
+  subtitle: { marginTop: 3, marginBottom: 12, color: "#5f5a57" },
   heading: { fontSize: 11, fontFamily: "Helvetica-Bold", marginTop: 14, marginBottom: 5 },
   note: { marginBottom: 8, lineHeight: 1.4 },
-  row: { flexDirection: "row", borderBottomWidth: 0.5, borderBottomColor: "#d8dee9" },
-  head: { backgroundColor: "#e6ebf3", fontFamily: "Helvetica-Bold", color: "#17335f" },
+  row: { flexDirection: "row", borderBottomWidth: 0.5, borderBottomColor: "#e0dedd" },
+  head: { backgroundColor: "#f7ebe7", fontFamily: "Helvetica-Bold", color: "#7f2811" },
   cell: { paddingVertical: 4.5, paddingHorizontal: 4 },
-  foot: { position: "absolute", bottom: 22, left: 34, right: 34, flexDirection: "row", justifyContent: "space-between", fontSize: 8, color: "#55617a" },
+  foot: { position: "absolute", bottom: 22, left: 34, right: 34, flexDirection: "row", justifyContent: "space-between", fontSize: 8, color: "#5f5a57" },
 });
 
 export function renderPdf(report: Report, generatedAt: string, user: string): Promise<Buffer> {
