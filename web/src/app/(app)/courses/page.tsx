@@ -1,0 +1,51 @@
+import Link from "next/link";
+import { Filters } from "@/components/lms/filters";
+import { attempt } from "@/components/lms/integrated";
+import { EmptyState, ErrorState, PageHeader, Panel } from "@/components/lms/page";
+import { cleanParams } from "@/lib/exports/reports";
+import type { Offering } from "@/lib/integrations/mis/types";
+import { hasRole, myOfferings, requireAccess } from "@/lib/session";
+
+export const metadata = { title: "Courses" };
+
+function CourseTable({ list, student }: { list: Offering[]; student: boolean }) {
+  return (
+    <ul className="divide-y">
+      {list.map((o) => (
+        <li key={o.id} className="relative grid items-center gap-x-5 gap-y-0.5 px-4 py-3 text-sm hover:bg-muted/60 sm:grid-cols-[5.5rem_1fr_15rem_5rem] sm:px-5">
+          <span className="font-semibold tabular-nums">{o.code}</span>
+          <Link href={`/courses/${o.id}`} className="font-medium after:absolute after:inset-0 hover:underline">{o.name}</Link>
+          <span className="text-muted-foreground">{student ? o.facultyName : o.classLabel}</span>
+          <span className="text-muted-foreground sm:text-right">{o.credits} credits</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default async function Courses({ searchParams }: PageProps<"/courses">) {
+  const v = await requireAccess("courses");
+  const q = cleanParams(Object.entries(await searchParams).filter((e): e is [string, string] => typeof e[1] === "string"));
+  const student = hasRole(v, "STUDENT");
+  const title = student ? (v.programme === "PHD" ? "Coursework" : "Courses") : hasRole(v, "HOD") ? "Department courses" : "My courses";
+  const loaded = await attempt(() => myOfferings(v));
+  if (loaded.error) return <><PageHeader title={title} source="MIS" /><Panel><ErrorState system="MIS" /></Panel></>;
+  const all = loaded.data;
+  const year = (o: Offering) => o.semesterId.split("-").slice(0, 2).join("-");
+  const past = all.filter((o) => !o.current && (!q.year || year(o) === q.year) && (!q.semester || o.semesterId === q.semester));
+  const old = all.filter((o) => !o.current);
+  return (
+    <>
+      <PageHeader title={title} source="MIS" />
+      <Panel title="This semester" flush>{all.some((o) => o.current) ? <CourseTable student={student} list={all.filter((o) => o.current)} /> : <EmptyState title="No courses this semester" body={v.programme === "PHD" ? "If your committee assigns coursework, it appears here." : "Courses appear after registration in MIS."} />}</Panel>
+      {old.length > 0 && (
+        <section className="mt-8">
+          <div className="mb-3 flex flex-wrap items-end justify-between gap-3"><h2 className="text-lg font-semibold">Past courses</h2><Filters fields={[{ name: "year", label: "Academic year", type: "select", options: [...new Set(old.map(year))].map((y) => ({ value: y, label: y })) }, { name: "semester", label: "Semester", type: "select", options: [...new Map(old.map((o) => [o.semesterId, o.semesterLabel]))].map(([value, label]) => ({ value, label })) }]} /></div>
+          <div className="space-y-4">
+            {past.length ? [...Map.groupBy(past, (o) => o.semesterLabel)].map(([label, list]) => <Panel key={label} title={label} flush><CourseTable student={student} list={list} /></Panel>) : <Panel><EmptyState title="No past courses match" body="Clear the filters to see all of them." /></Panel>}
+          </div>
+        </section>
+      )}
+    </>
+  );
+}

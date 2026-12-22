@@ -5,7 +5,9 @@ const nextConfig: NextConfig = {
   // Cache Components stays off until there is shared, cacheable content.
   experimental: {
     authInterrupts: true,
+    // Uploads go through a server action. Both limits sit just above the 25 MB cap in settings.
     serverActions: { bodySizeLimit: "26mb" },
+    proxyClientMaxBodySize: "26mb",
   },
   serverExternalPackages: ["@react-pdf/renderer", "pg"],
   poweredByHeader: false,

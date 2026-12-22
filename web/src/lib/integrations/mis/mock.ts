@@ -28,7 +28,7 @@ const unitsFor = (o: Offering) =>
     ["Applications and current practice", "Case studies, industrial practice and open problems"],
   ];
 
-const strip = ({ hours: _hours, ...o }: (typeof OFFERINGS)[number]): Offering => o;
+const strip = (row: (typeof OFFERINGS)[number]): Offering => { const { hours, ...o } = row; void hours; return o; };
 
 function detail(id: string): OfferingDetail | null {
   const o = offeringById.get(id);

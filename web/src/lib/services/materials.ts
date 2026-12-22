@@ -10,4 +10,3 @@ export async function visibleMaterials(v: Viewer): Promise<Material[]> {
   return [];
 }
 
-export const fmtSize = (bytes: number): string => (bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(1)} MB`);
