@@ -1,3 +1,5 @@
+import { mockCampus } from "@/lib/integrations/campus/mock";
+import type { CampusAdapter } from "@/lib/integrations/campus/types";
 import { mockMis } from "@/lib/integrations/mis/mock";
 import type { MisAdapter } from "@/lib/integrations/mis/types";
 import { mockPhd } from "@/lib/integrations/phd/mock";
@@ -18,7 +20,7 @@ export interface Endpoint<A> {
 }
 const ROLL = "106124007", MTECH = "206125004", PHD = "406124002", FAC = "CSE-F02", CLS = "CSE-BTECH-2024-A", OFF = `CSPC51-${CLS}`;
 
-export const MIS: Endpoint<MisAdapter>[] = [
+export const CAMPUS: Endpoint<CampusAdapter>[] = [
   { method: "listDepartments", http: "GET /departments", path: "/departments", call: (a) => a.listDepartments() },
   { method: "listSemesters", http: "GET /semesters", path: "/semesters", call: (a) => a.listSemesters(), note: "Newest first. Exactly one has `current: true`." },
   { method: "listClasses", http: "GET /classes?departmentId={id}", path: "/classes?departmentId=CSE", call: (a) => a.listClasses("CSE"), note: "`departmentId` is optional." },
@@ -29,15 +31,17 @@ export const MIS: Endpoint<MisAdapter>[] = [
   { method: "listOfferings", http: "GET /offerings?rollNo={id} or ?facultyId={id} or ?departmentId={id}", path: `/offerings?rollNo=${ROLL}`, call: (a) => a.listOfferings({ rollNo: ROLL }), note: "The LMS sends exactly one filter. Past semesters are included. This list decides which courses and materials a person can open, so it must be complete and correct." },
   { method: "getOffering", http: "GET /offerings/{offeringId}", path: `/offerings/${OFF}`, call: (a) => a.getOffering(OFF) },
   { method: "getRoster", http: "GET /offerings/{offeringId}/roster", path: `/offerings/${OFF}/roster`, call: (a) => a.getRoster(OFF), note: "In roll number order." },
-  { method: "getMarks", http: "GET /students/{rollNo}/marks", path: `/students/${ROLL}/marks`, call: (a) => a.getMarks(ROLL), note: "`scored` is `null` until the mark is released." },
-  { method: "getAttendance", http: "GET /students/{rollNo}/attendance", path: `/students/${ROLL}/attendance`, call: (a) => a.getAttendance(ROLL), note: "Current semester." },
-  { method: "getClassAttendance", http: "GET /classes/{classId}/attendance?threshold={percent}", path: `/classes/${CLS}/attendance?threshold=75`, call: (a) => a.getClassAttendance(CLS, 75), note: "`coursesBelow` lists the course codes under the threshold." },
-  { method: "getProject", http: "GET /students/{rollNo}/project", path: `/students/${MTECH}/project`, call: (a) => a.getProject(MTECH), note: "`null` when no project is assigned." },
   { method: "getDoctoralCommittee", http: "GET /students/{rollNo}/doctoral-committee", path: `/students/${PHD}/doctoral-committee`, call: (a) => a.getDoctoralCommittee(PHD) },
   { method: "listAllotments", http: "GET /allotments?departmentId={id}&programme={BTECH|MTECH|PHD}&guideId={id}", path: "/allotments?programme=PHD", call: (a) => a.listAllotments({ programme: "PHD" }), note: "All filters are optional." },
   { method: "listDepartmentStats", http: "GET /department-stats", path: "/department-stats", call: (a) => a.listDepartmentStats() },
   { method: "listAnnouncements", http: "GET /announcements", path: "/announcements", call: (a) => a.listAnnouncements() },
   { method: "setAllotment", http: "PUT /allotments/{rollNo}", path: `/allotments/${PHD}`, body: { guideId: FAC, by: "Prof. Lakshmi Narayanan" }, call: (a) => a.setAllotment({ rollNo: PHD, guideId: FAC, by: "Prof. Lakshmi Narayanan" }), note: "Returns the saved allotment. `by` is the name for your audit trail." },
+];
+export const MIS: Endpoint<MisAdapter>[] = [
+  { method: "getMarks", http: "GET /students/{rollNo}/marks", path: `/students/${ROLL}/marks`, call: (a) => a.getMarks(ROLL), note: "`scored` is `null` until the mark is released." },
+  { method: "getAttendance", http: "GET /students/{rollNo}/attendance", path: `/students/${ROLL}/attendance`, call: (a) => a.getAttendance(ROLL), note: "Current semester." },
+  { method: "getClassAttendance", http: "GET /classes/{classId}/attendance?threshold={percent}", path: `/classes/${CLS}/attendance?threshold=75`, call: (a) => a.getClassAttendance(CLS, 75), note: "`coursesBelow` lists the course codes under the threshold." },
+  { method: "getProject", http: "GET /students/{rollNo}/project", path: `/students/${MTECH}/project`, call: (a) => a.getProject(MTECH), note: "`null` when no project is assigned." },
 ];
 const T = { scope: "class", id: CLS } as const;
 export const TIMETABLE: Endpoint<TimetableAdapter>[] = [
@@ -54,4 +58,4 @@ export const TIMETABLE: Endpoint<TimetableAdapter>[] = [
 export const PHD_SYSTEM: Endpoint<PhdAdapter>[] = [
   { method: "getWorkspace", http: "POST /workspace-sessions", path: "/workspace-sessions", body: { rollNo: PHD }, call: (a) => a.getWorkspace(PHD), note: "Page mode, the default. `url` opens inside the LMS and must carry a one-time code that signs the scholar in, never personal data. Allow the LMS address in your `frame-ancestors` policy, and serve your pages from a different host name than the LMS." },
 ];
-export const SYSTEMS = { MIS: { rows: MIS, mock: mockMis }, Timetable: { rows: TIMETABLE, mock: mockTimetable }, "PhD system": { rows: PHD_SYSTEM, mock: mockPhd } };
+export const SYSTEMS = { "Common database": { rows: CAMPUS, mock: mockCampus }, Timetable: { rows: TIMETABLE, mock: mockTimetable }, "PhD system": { rows: PHD_SYSTEM, mock: mockPhd }, MIS: { rows: MIS, mock: mockMis } };

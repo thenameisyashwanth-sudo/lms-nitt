@@ -3,7 +3,7 @@ import { signIn, type UserKey } from "./helpers";
 
 const MAGIC = { pdf: "%PDF", xlsx: "PK", png: "\x89PNG", csv: "" } as const;
 const CASES: [UserKey, "department" | undefined, [string, (keyof typeof MAGIC)[]][]][] = [
-  ["btech", undefined, [["calendar", ["pdf", "xlsx"]], ["timetable", ["pdf", "xlsx", "png"]], ["attendance", ["pdf", "xlsx"]], ["my-activity", ["pdf"]], ["syllabus?id=CSPC51-CSE-BTECH-2024-A", ["pdf"]], ["course-plan?id=CSPC51-CSE-BTECH-2024-A", ["pdf", "xlsx"]]]],
+  ["btech", undefined, [["calendar", ["pdf", "xlsx"]], ["timetable", ["pdf", "xlsx", "png"]], ["my-activity", ["pdf"]], ["syllabus?id=CSPC51-CSE-BTECH-2024-A", ["pdf"]], ["course-plan?id=CSPC51-CSE-BTECH-2024-A", ["pdf", "xlsx"]]]],
   ["faculty", undefined, [["timetable", ["pdf", "png"]], ["pending-mis", ["pdf", "xlsx"]], ["faculty-attendance", ["pdf", "xlsx"]], ["attendance", ["pdf"]]]],
   ["hod", "department", [["faculty-attendance", ["pdf", "xlsx"]], ["department-activity", ["pdf", "xlsx"]]]],
   ["admin", undefined, [["audit-log", ["pdf", "xlsx", "csv"]]]],

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createHttpCampus } from "@/lib/integrations/campus/http";
 import { createHttpMis } from "@/lib/integrations/mis/http";
 import { createHttpPhd } from "@/lib/integrations/phd/http";
 import { createHttpTimetable } from "@/lib/integrations/timetable/http";
@@ -9,7 +10,7 @@ vi.mock("@/lib/store/json-file", () => { let s: unknown; return { readJson: () =
 afterEach(() => vi.unstubAllGlobals());
 
 const BASE = "https://system.test/lms/v1";
-const adapters = { MIS: createHttpMis(BASE, "key"), Timetable: createHttpTimetable(BASE, "key"), "PhD system": createHttpPhd(BASE, "key") } as Record<string, unknown>;
+const adapters = { "Common database": createHttpCampus(BASE, "key"), MIS: createHttpMis(BASE, "key"), Timetable: createHttpTimetable(BASE, "key"), "PhD system": createHttpPhd(BASE, "key") } as Record<string, unknown>;
 
 for (const [name, { rows, mock }] of Object.entries(SYSTEMS)) {
   describe(`${name} over http`, () => {
@@ -29,7 +30,7 @@ for (const [name, { rows, mock }] of Object.entries(SYSTEMS)) {
 }
 
 describe("when a system misbehaves", () => {
-  const mis = createHttpMis(BASE);
+  const campus = createHttpCampus(BASE);
   it.each([
     ["is down", async () => { throw new TypeError("fetch failed"); }, /did not respond/],
     ["answers with an error", async () => new Response("", { status: 500 }), /status 500/],
@@ -37,7 +38,7 @@ describe("when a system misbehaves", () => {
     ["sends a web page", async () => new Response("<html>"), /unexpected format/],
   ])("%s: the panel gets one clear error", async (_, reply, message) => {
     vi.stubGlobal("fetch", vi.fn(reply));
-    await expect(mis.listDepartments()).rejects.toThrow(message);
+    await expect(campus.listDepartments()).rejects.toThrow(message);
   });
-  it("has no address", async () => { await expect(createHttpMis().listDepartments()).rejects.toThrow(/not configured/); });
+  it("has no address", async () => { await expect(createHttpCampus().listDepartments()).rejects.toThrow(/not configured/); });
 });

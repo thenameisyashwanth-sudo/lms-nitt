@@ -6,7 +6,7 @@ const base = process.env.BASE_URL ?? "http://localhost:3300";
 const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const name = "authjs.session-token";
 const cookieFor = async (email) => {
-  const { rows } = await db.query('select id from "User" where email = $1', [email]);
+  const { rows } = await db.query('select id from lms.users where email = $1', [email]);
   return { name, value: await encode({ token: { uid: rows[0].id, sub: rows[0].id }, secret: process.env.AUTH_SECRET, salt: name, maxAge: 3600 }), url: base };
 };
 let bad = 0;
