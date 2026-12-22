@@ -78,7 +78,7 @@ const TONES: Record<Tone, string> = {
 export const Status = ({ tone = "neutral", children }: { tone?: Tone; children: React.ReactNode }) => <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap", TONES[tone])}>{children}</span>;
 
 const STATUS_TONE: Record<string, Tone> = {
-  Published: "success", Draft: "warning", Archived: "neutral", "Not yet in MIS": "warning", "Entered in MIS": "success", Taken: "success", "Not taken": "danger", Substitute: "info", Rescheduled: "brass",
+  Published: "success", Draft: "warning", Archived: "neutral", "Not yet in MIS": "warning", "Entered in MIS": "success", Completed: "success", Taken: "success", "Not taken": "danger", Substitute: "info", Rescheduled: "brass",
   "Awaiting approval": "warning", "Changes requested": "danger", Approved: "info", Submitted: "success", Due: "warning", "Not started": "neutral", "In progress": "info", Held: "success", "Not held": "danger",
   Semester: "info", Exam: "danger", Holiday: "success", Event: "brass", "Guide allotted": "success", "Awaiting allotment": "warning",
 };
