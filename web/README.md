@@ -1,6 +1,6 @@
 # NITT LMS
 
-The learning management system for the National Institute of Technology, Tiruchirappalli. People sign in once and see a dashboard for their role. Marks, official attendance and timetables come from systems other teams own. The LMS adds learning materials, an attendance assistant, the academic calendar, faculty attendance and administration.
+The learning management system for the National Institute of Technology, Tiruchirappalli. People sign in once and see a dashboard for their role. Students, courses, timetables and PhD milestones come from the common database that all projects share. Marks and official attendance stay in MIS, and the LMS links to its website. The LMS adds learning materials, an attendance assistant, the academic calendar, faculty attendance and administration.
 
 All people and records in the demo data are fictional.
 
@@ -15,7 +15,18 @@ npx auth secret
 npm run dev
 ```
 
-Open http://localhost:3000 and choose a demo user. No database is needed: demo data is kept as JSON in `.data/`. Delete that folder to start again. `docs/DEMO_SCRIPT.md` is a 12-minute walkthrough.
+Open http://localhost:3000 and choose a demo user. This quick start needs no database: demo data is kept as JSON in `.data/`. To start again, delete `.data/lms.json` and `.data/mock-state.json`.
+
+To run it on a real database, install PostgreSQL 15 or later, then:
+
+```
+npm run db:local
+npm run dev
+```
+
+`db:local` starts a PostgreSQL only for this project (port 5433, files in `.data/postgres`), creates the tables, loads the demo data and points `.env.local` at it. Run it again after restarting the computer. `npm run db:stop` stops it.
+
+ `docs/DEMO_SCRIPT.md` is a 12-minute walkthrough.
 
 ## Environment variables
 
@@ -29,32 +40,28 @@ Open http://localhost:3000 and choose a demo user. No database is needed: demo d
 | `DEMO_LOGIN` | `true` shows demo users. A production build ignores it and leaves the demo login out |
 | `DEMO_DATE` | Fixes "now" for demos, in IST. Ignored in production |
 | `DATABASE_URL` | PostgreSQL address. Required in production |
+| `CAMPUS_DATABASE_URL` | Only if the shared data is on another server or read with another login |
 | `STORAGE_DIR` | Folder for uploaded materials. Back it up with the database |
 | `DATA_DIR` | Folder for development data. Default `.data` |
-| `MIS_MODE`, `TIMETABLE_MODE`, `PHD_MODE` | `mock` or `http`, one for each system |
-| `MIS_BASE_URL`, `MIS_API_KEY` and the same for the others | Address and key of the live system |
-| `MIS_PORTAL_URL` | Where "Update attendance in MIS" goes |
+| `CAMPUS_MODE`, `TIMETABLE_MODE`, `PHD_MODE` | Where the data comes from: `mock`, `database` or `http` |
+| `CAMPUS_BASE_URL`, `CAMPUS_API_KEY` and the same for the others | Address and key, for `http` only |
+| `MIS_MODE` | `portal` (link to the website), or `mock` to show the screens with invented marks |
+| `MIS_PORTAL_URL`, `TIMETABLE_PORTAL_URL`, `PHD_PORTAL_URL` | Websites the LMS links to. Blank hides the Timetable and PhD links |
 
-## Use PostgreSQL
+## Connect the common database
 
-```
-npm run db:push
-npm run db:seed
-```
+[`docs/COMMON_DATABASE.md`](docs/COMMON_DATABASE.md) has the steps for the database team and every view the LMS reads. On our side:
 
-Set `DATABASE_URL` first. `db:seed` loads the demo data and only works on an empty database, so leave it out for a real one. Create the first super user directly in the `User` table, then add everyone else under **Users and roles**.
+1. Set `DATABASE_URL`, and set `CAMPUS_MODE`, `TIMETABLE_MODE` and `PHD_MODE` to `database`. Each one switches on its own.
+2. Run `npm run db:check`. It names every view or column that is missing.
+3. Run `npm run db:sync-users` to give an account to each student and faculty member. It never changes existing accounts. Create the first super user directly in `lms.users`.
+4. Sign in as the super user and open **Integration status**. Each system should say "Responding".
 
-## Connect another team's system
+Do not run `db:seed` or `db:campus-demo` on the real database: they load fictional people. Both refuse to run if data is already there.
 
-Each system switches on its own, so MIS can be live while the Timetable system is still mocked.
+Our tables are described in `prisma/schema.prisma`. After changing it, run `npm run docs:tables` to refresh `database/lms-tables.sql`. Prisma manages the `lms` schema only.
 
-1. The team serves the endpoints in [`docs/INTEGRATION_CONTRACTS.md`](docs/INTEGRATION_CONTRACTS.md), including `GET /health`.
-2. Set its three variables, for example `MIS_MODE=http`, `MIS_BASE_URL=https://…` and `MIS_API_KEY=…`, and restart.
-3. Sign in as the super user and open **Integration status**. It should say "Responding".
-
-Every answer is checked against the contract. If a system is down or sends something unexpected, only its panels show a message with a retry button. If the real API has another shape, change that system's `http.ts` in `src/lib/integrations/`. No page needs to change.
-
-The PhD system works in page mode: it returns an address and the LMS shows that page in its own layout. Serve it from a different host name than the LMS.
+If a team offers an API instead, it serves the endpoints in [`docs/INTEGRATION_CONTRACTS.md`](docs/INTEGRATION_CONTRACTS.md), and you set its mode to `http`. If a system is down or sends something unexpected, only its panels show a message with a retry button.
 
 ## Check your work
 
@@ -66,7 +73,7 @@ npm run e2e
 npm run build
 ```
 
-The end-to-end tests start their own server on port 3200 with their own data. The first time, run `npx playwright install chromium`. `npm run screenshots` retakes the pictures in `docs/screenshots/`.
+The end-to-end tests start their own server on port 3200 with their own data. To run them on PostgreSQL, set `E2E_DATABASE_URL` to a test database that was just filled. `TEST_DATABASE_URL` does the same for `npm test`. Both change the data in it. The first time, run `npx playwright install chromium`. `npm run screenshots` retakes the pictures in `docs/screenshots/`.
 
 ## Deploy
 

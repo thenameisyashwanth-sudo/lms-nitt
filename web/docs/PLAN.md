@@ -11,6 +11,7 @@ Each phase ends with lint, type check, tests, a build and screenshots at 1440px 
 | 5. Academics | Courses, marks, official attendance, projects, PhD workspace | Done |
 | 6. Governance | HOD department view and rescheduling, Dean overview and guide allotment, CR marking, administration | Done |
 | 7. Polish | End-to-end and accessibility tests, performance, README, demo script | Done, except that the student dashboard scores 84 in Lighthouse on a simulated phone (goal 90) |
+| 8. Common database | Our own schema, views for shared data, MIS as a link, a one-command local database | Works on a local PostgreSQL. Waiting for the other teams |
 
 ## Decisions made with a default
 
@@ -23,17 +24,18 @@ These are marked `TODO(confirm)` in the code.
 | Does the HOD create timetables? | No. The HOD approves, asks for changes and publishes | `department/timetables` |
 | Who builds rescheduling? | We do, through `TimetableAdapter.rescheduleDay()` | `department/reschedule` |
 | Projects item when there is no project | Always visible, with "No project assigned yet" | `projects` |
-| How systems connect | REST for MIS and Timetable, an embedded page for PhD | `docs/INTEGRATION_CONTRACTS.md` |
+| How systems connect | Through views in the common database, or an API if a team prefers one | `docs/COMMON_DATABASE.md` |
 | MIS bulk attendance format | CSV with `roll_no,status` | `src/lib/exports/reports.ts` |
 | Sign-in | Google Workspace, `nitt.edu` only | `src/auth.ts` |
-| Where the Dean's guide allotments go | Saved in MIS, then the PhD system is told | `src/app/actions/department.ts` |
+| Where guide allotments go | Saved in `lms.guide_allotments`, which the PhD team reads | `campus/database.ts` |
 | MTech project items | All listed items are shown | `projects` |
-| Semester dates | Owned by MIS, read only in the LMS | `admin/settings` |
+| Semester dates | Owned by the common database, read only in the LMS | `admin/settings` |
+| MIS records | Not available to us. Those screens open the MIS website | `src/lib/integrations/mis/portal.ts` |
 
 ## Before going live
 
 1. The institute logo file, placed at `public/brand/nitt-logo.svg`. Until then a neutral slot shows.
 2. A Google Workspace OAuth client, from the institute's IT team.
-3. A PostgreSQL database and a place for uploads. Local disk works for one server; use another `StorageAdapter` for more.
-4. Answers from the MIS, Timetable and PhD teams on the contracts.
+3. A login to the common database, and a place for uploads. Local disk works for one server; use another `StorageAdapter` for more.
+4. The `campus` views from the database, Timetable and PhD teams. What to ask is in `docs/TEAM_MEETINGS.md`.
 5. User accounts. A person must exist under Users and roles before they can sign in.
