@@ -325,7 +325,7 @@ export function DashboardPage() {
       ]
     : roleCode === 'DEAN_ACADEMICS'
     ? [
-        { label: 'Timetable approvals', to: '/timetable?tab=drafts' },
+        { label: 'Published timetables', to: '/timetable' },
         { label: 'Institute reports', to: '/reports' },
       ]
     : [
@@ -365,7 +365,10 @@ export function DashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Link className="text-sm font-semibold text-text-secondary hover:underline" to="/academic-calendar">Academic Calendar ↗</Link>
+          <Link className="mr-1 inline-flex items-center gap-1.5 py-2 text-xs font-semibold text-[#0F294A] hover:underline dark:text-[#38BDF8]" to="/academic-calendar">
+            Academic Calendar
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </Link>
           {headerActions.map((act, idx) => (
             <Link
               key={act.to}
@@ -411,7 +414,7 @@ export function DashboardPage() {
       )}
 
       {/* Balanced 2-Column Role Workspaces */}
-      <div className="grid items-start gap-5 min-[1152px]:grid-cols-2">
+      <div className="grid gap-5 min-[1152px]:grid-cols-2">
         {/* 1. Ph.D. Scholar Primary Panels */}
         {isPhdStudent && (
           <>
@@ -562,7 +565,7 @@ export function DashboardPage() {
                             .join(', ') || 'TBA'}
                         </div>
                       </div>
-                      <Badge variant="success">{enr.courseOffering.course.credits} Cr</Badge>
+                      <Badge variant="navy">{enr.courseOffering.course.credits} Cr</Badge>
                     </div>
                   ))
                 ) : (
@@ -704,7 +707,7 @@ export function DashboardPage() {
                             .join(', ') || 'TBA'}
                         </div>
                       </div>
-                      <Badge variant="success" className="shrink-0">
+                      <Badge variant="navy" className="shrink-0 self-start sm:self-auto">
                         {enr.courseOffering.course.credits} Credits
                       </Badge>
                     </div>
@@ -931,7 +934,7 @@ export function DashboardPage() {
                     to={roleCode==='HOD'?'/timetable?tab=drafts':'/timetable'}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline shrink-0"
                   >
-                    Open drafts
+                    {roleCode === 'HOD' ? 'Open drafts' : 'View timetables'}
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </Link>
                 </CardHeader>
@@ -1089,7 +1092,7 @@ export function DashboardPage() {
                         to="/timetable"
                         className="font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline tabular-nums"
                       >
-                        {todaysEntries.length} session(s)
+                        {todaysEntries.length} {todaysEntries.length === 1 ? 'session' : 'sessions'}
                       </Link>
                     </div>
                   </>

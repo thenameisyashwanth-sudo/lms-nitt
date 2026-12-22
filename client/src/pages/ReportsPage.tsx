@@ -168,7 +168,6 @@ export function ReportsPage() {
           <Button
             onClick={handleExportCsv}
             disabled={!reportReady}
-            className="bg-[#174650] hover:bg-[#103841] text-white"
           >
             <FileSpreadsheet className="h-4 w-4" />
             Export CSV
@@ -398,7 +397,7 @@ export function ReportsPage() {
                     </thead>
                     <tbody className="divide-y divide-border text-[13px]">
                       {(report.breakdown ?? []).map((row) => (
-                        <tr key={row.departmentId} className="h-12 hover:bg-canvas-subtle/50">
+                        <tr key={row.departmentId} className="h-12 hover:bg-canvas-subtle">
                           <td className="px-4">
                             <span className="tabular-nums font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                               {row.departmentCode}

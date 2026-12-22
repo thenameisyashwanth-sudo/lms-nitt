@@ -750,7 +750,7 @@ export function AcademicDataPage() {
                     </thead>
                     <tbody className="divide-y divide-border text-sm">
                       {deptQuery.data?.data.map((d) => (
-                        <tr key={d.id} className="h-12 hover:bg-canvas-subtle/50">
+                        <tr key={d.id} className="h-12 hover:bg-canvas-subtle">
                           <td className="px-5 tabular-nums font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                             {d.code}
                           </td>
@@ -837,7 +837,7 @@ export function AcademicDataPage() {
                     </thead>
                     <tbody className="divide-y divide-border text-sm">
                       {progQuery.data?.data.map((p) => (
-                        <tr key={p.id} className="h-12 hover:bg-canvas-subtle/50">
+                        <tr key={p.id} className="h-12 hover:bg-canvas-subtle">
                           <td className="px-5 tabular-nums font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                             {p.code}
                           </td>
@@ -898,7 +898,7 @@ export function AcademicDataPage() {
           {tab === 'terms' && (
             <>
               {allYears && allYears.length > 0 && (
-                <div className="border-b border-border bg-canvas/40 px-5 py-3 flex flex-wrap items-center gap-2.5">
+                <div className="border-b border-border bg-canvas px-5 py-3 flex flex-wrap items-center gap-2.5">
                   <span className="text-xs font-semibold text-text-secondary">Academic Years:</span>
                   {allYears.map((y) => (
                     <span
@@ -948,7 +948,7 @@ export function AcademicDataPage() {
                     </thead>
                     <tbody className="divide-y divide-border text-sm">
                       {semQuery.data?.data.map((s) => (
-                        <tr key={s.id} className="h-12 hover:bg-canvas-subtle/50">
+                        <tr key={s.id} className="h-12 hover:bg-canvas-subtle">
                           <td className="px-5 font-semibold">{s.name}</td>
                           <td className="px-5 tabular-nums text-xs">{s.academicYear?.label ?? '—'}</td>
                           <td className="px-5 tabular-nums text-xs">Term {s.termNumber}</td>
@@ -1103,7 +1103,7 @@ export function AcademicDataPage() {
                     </thead>
                     <tbody className="divide-y divide-border text-sm">
                       {offeringsQuery.data?.data.map((off) => (
-                        <tr key={off.id} className="h-12 hover:bg-canvas-subtle/50">
+                        <tr key={off.id} className="h-12 hover:bg-canvas-subtle">
                           <td className="px-5">
                             <span className="tabular-nums font-semibold text-[#0F294A] dark:text-[#38BDF8] mr-2">
                               {off.course.code}
@@ -1192,7 +1192,7 @@ export function AcademicDataPage() {
                     </thead>
                     <tbody className="divide-y divide-border text-sm">
                       {enrolmentsQuery.data?.data.map((enr) => (
-                        <tr key={enr.id} className="h-12 hover:bg-canvas-subtle/50">
+                        <tr key={enr.id} className="h-12 hover:bg-canvas-subtle">
                           <td className="px-5">
                             <span className="tabular-nums text-xs font-semibold mr-2">
                               {enr.student.rollNumber}

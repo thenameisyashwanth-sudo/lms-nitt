@@ -370,7 +370,6 @@ export function ProjectsPhdPage() {
               setProjSupervisorId('');
               setCreateProjOpen(true);
             }}
-            className="bg-[#174650] hover:bg-[#103841] text-white"
           >
             <Plus className="h-3.5 w-3.5" />
             Register Project

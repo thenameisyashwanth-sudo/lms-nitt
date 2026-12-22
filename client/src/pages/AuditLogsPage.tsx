@@ -191,7 +191,7 @@ export function AuditLogsPage() {
                               setExpandedId(isOpen ? null : log.id);
                             }
                           }}
-                          className="cursor-pointer hover:bg-canvas-subtle/60 transition-colors h-12 focus:outline-none focus-visible:bg-canvas-subtle"
+                          className="cursor-pointer hover:bg-canvas-subtle transition-colors h-12 focus:outline-none focus-visible:bg-canvas-subtle"
                         >
                           <td className="px-3 text-text-muted">
                             {isOpen ? (

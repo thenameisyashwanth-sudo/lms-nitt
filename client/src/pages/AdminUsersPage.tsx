@@ -546,7 +546,7 @@ export function AdminUsersPage() {
                   </thead>
                   <tbody className="divide-y divide-border text-sm">
                     {usersQuery.data?.data.map((u) => (
-                      <tr key={u.id} className="hover:bg-canvas-subtle/50">
+                      <tr key={u.id} className="hover:bg-canvas-subtle">
                         <td className="px-5 py-3">
                           <div className="font-semibold text-text-primary">{u.fullName}</div>
                           <div className="tabular-nums text-xs text-text-muted">{u.email}</div>
@@ -721,7 +721,7 @@ export function AdminUsersPage() {
                   </thead>
                   <tbody className="divide-y divide-border text-sm">
                     {delegationsQuery.data.data.map((d) => (
-                      <tr key={d.id} className="h-12 hover:bg-canvas-subtle/50">
+                      <tr key={d.id} className="h-12 hover:bg-canvas-subtle">
                         <td className="px-5 py-2.5">
                           <div className="font-medium">{d.delegatee?.fullName}</div>
                           <div className="tabular-nums text-xs text-text-muted">

@@ -593,7 +593,6 @@ export function AssessmentsPage() {
             </p>
             <Button
               onClick={() => handleExport()}
-              className="bg-[#174650] hover:bg-[#103841] text-white"
             >
               <FileSpreadsheet className="h-4 w-4" />
               Export Technical Summary CSV
@@ -901,7 +900,6 @@ export function AssessmentsPage() {
                   setCompWeightage('20');
                   setCompModal({ open: true, editingId: null });
                 }}
-                className="bg-[#174650] hover:bg-[#103841] text-white"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Add Component
@@ -1062,7 +1060,6 @@ export function AssessmentsPage() {
                                 componentName: activeComponent.name,
                               })
                             }
-                            className="bg-[#174650] hover:bg-[#103841] text-white"
                           >
                             <Globe className="h-3.5 w-3.5" />
                             Publish Marks
@@ -1243,7 +1240,7 @@ export function AssessmentsPage() {
                                 : '—';
 
                             return (
-                              <tr key={st.studentId} className="h-12 hover:bg-canvas-subtle/50">
+                              <tr key={st.studentId} className="h-12 hover:bg-canvas-subtle">
                                 <td className="px-4 tabular-nums text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                                   {st.rollNumber}
                                 </td>
@@ -1418,7 +1415,7 @@ export function AssessmentsPage() {
                           setDeanDecision('APPROVE');
                           setDeanNote('');
                         }}
-                        className="h-12 cursor-pointer hover:bg-canvas-subtle/60 transition-colors"
+                        className="h-12 cursor-pointer hover:bg-canvas-subtle transition-colors"
                       >
                         <td className="px-4 py-2.5">
                           <div className="font-medium text-text-primary">

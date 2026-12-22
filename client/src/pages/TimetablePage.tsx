@@ -537,7 +537,7 @@ export function TimetablePage() {
       </div>
 
       {/* Page Header */}
-      <div className="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="no-print !mt-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="font-sans text-2xl font-semibold tracking-tight text-text-primary">
             Timetable
@@ -644,7 +644,7 @@ export function TimetablePage() {
         </div>
         {tab !== 'requests' && (
 <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex items-center gap-1.5  px-3 py-1.5 text-xs font-medium text-text-secondary cursor-pointer">
+          <label className="inline-flex min-h-10 items-center gap-2 text-xs font-medium text-text-secondary cursor-pointer">
             <input
               type="checkbox"
               checked={showSaturday}
@@ -702,7 +702,6 @@ export function TimetablePage() {
                 <Button
                   size="sm"
                   onClick={openRequestChangeModal}
-                  className="bg-[#174650] hover:bg-[#103841] text-white"
                 >
                   <MessageSquarePlus className="h-3.5 w-3.5" />
                   Request a change
@@ -804,7 +803,6 @@ export function TimetablePage() {
                     <Button
                       size="sm"
                       onClick={openCreateDraftModal}
-                      className="bg-[#174650] hover:bg-[#103841] text-white"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       New Timetable Draft
@@ -843,7 +841,7 @@ export function TimetablePage() {
                             <tr
                               key={d.id}
                               onClick={() => setSelectedDraftId(d.id)}
-                              className="h-12 cursor-pointer hover:bg-canvas-subtle/60 transition-colors"
+                              className="h-12 cursor-pointer hover:bg-canvas-subtle transition-colors"
                             >
                               <td className="px-4 py-2.5">
                                 <div className="font-medium text-text-primary">{d.title}</div><div className="text-xs text-text-secondary">{cohortLabel(d)}</div>
@@ -864,7 +862,7 @@ export function TimetablePage() {
                                   · {d.semester.name}
                                 </span>
                               </td>
-                              <td className="px-4 py-2.5 tabular-nums text-xs tabular-nums">
+                              <td className="px-4 py-2.5 tabular-nums text-xs">
                                 <span>{d._count?.entries ?? 0} slots</span>
                                 {conflictCount > 0 && (
                                   <Badge variant="danger" className="ml-2">
@@ -935,7 +933,6 @@ export function TimetablePage() {
                             title: 'Publish Official Timetable',
                           });
                         }}
-                        className="bg-[#174650] hover:bg-[#103841] text-white"
                       >
                         <Globe className="h-3.5 w-3.5" />
                         Publish Timetable
@@ -1069,7 +1066,6 @@ export function TimetablePage() {
               <Button
                 size="sm"
                 onClick={openRequestChangeModal}
-                className="bg-[#174650] hover:bg-[#103841] text-white"
               >
                 <MessageSquarePlus className="h-3.5 w-3.5" />
                 Request a change
@@ -1888,11 +1884,11 @@ function WeeklyScheduleGrid({
   }, [conflicts]);
 
   return (
-    <div className="bg-white dark:bg-canvas-surface rounded-md border border-slate-200 dark:border-border overflow-x-auto">
+    <div className="bg-white dark:bg-canvas-surface rounded-lg border border-border overflow-x-auto">
       <table className="w-full min-w-[880px] table-fixed border-collapse text-left">
         <thead>
           <tr className="border-b border-border bg-slate-50/80 dark:bg-canvas text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-            <th className="w-36 px-3.5 py-3 border-r border-border">Time Slot</th>
+            <th className="sticky left-0 z-10 w-36 bg-canvas-subtle px-3.5 py-3 border-r border-border">Time Slot</th>
             {days.map((d) => (
               <th key={d} className="px-3 py-3 border-r border-border last:border-r-0">
                 {formatDayName(d)}
@@ -1903,7 +1899,7 @@ function WeeklyScheduleGrid({
         <tbody className="divide-y divide-border">
           {allRows.map((slot) => (
             <tr key={`${slot.startTime}-${slot.endTime}`} className="align-top">
-              <td className="px-3.5 py-3 border-r border-border bg-slate-50 dark:bg-canvas whitespace-nowrap">
+              <td className="sticky left-0 z-10 px-3.5 py-3 border-r border-border bg-slate-50 dark:bg-canvas whitespace-nowrap">
                 <div className="text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
                   {slot.label}
                 </div>
@@ -1989,7 +1985,7 @@ function WeeklyScheduleGrid({
                             slotLabel: slot.label,
                           })
                         }
-                        className="flex h-16 w-full items-center justify-center rounded-lg border border-dashed border-transparent text-[11px] text-transparent hover:border-slate-300 hover:bg-slate-50/80 hover:text-text-muted focus-visible:text-text-primary focus-visible:border-current dark:hover:border-slate-700 dark:hover:bg-canvas-subtle/40 transition-colors"
+                        className="flex h-16 w-full items-center justify-center rounded-lg border border-dashed border-transparent text-[11px] text-transparent hover:border-slate-300 hover:bg-slate-50/80 hover:text-text-muted focus-visible:text-text-primary focus-visible:border-current dark:hover:border-slate-700 dark:hover:bg-canvas-subtle transition-colors"
                       >
                         <Plus className="h-3.5 w-3.5 mr-1" />
                         Add

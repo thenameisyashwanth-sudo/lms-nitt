@@ -47,7 +47,7 @@
 .cal-panel {
   border: 1px solid var(--border-color);
   background: var(--bg-surface);
-  border-radius: 16px;
+  border-radius: 10px;
   overflow: hidden;
   min-width: 0;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
@@ -111,12 +111,13 @@
 }
 
 .dark .cal-primary {
-  background: #2563eb;
-  border-color: #2563eb;
+  background: #38bdf8;
+  border-color: #38bdf8;
+  color: #0b1120;
 }
 
 .dark .cal-primary:hover:not(:disabled) {
-  background: #1d4ed8;
+  background: #60a5fa;
 }
 
 .cal-primary:disabled {
@@ -208,6 +209,11 @@
   outline: none;
   border-color: var(--brand-primary);
   background: var(--bg-surface);
+}
+
+/* Room for the search icon inside the field */
+.cal-search .cal-field {
+  padding-left: 36px;
 }
 
 /* Clean Legend Filters (No chunky rectangular boxes) */
@@ -389,7 +395,8 @@
 }
 
 .dark .cal-day[aria-current='date'] .cal-number {
-  background: #2563eb;
+  background: #38bdf8;
+  color: #0b1120;
 }
 
 .cal-dots {
@@ -477,6 +484,16 @@
   border: 2px solid var(--bg-surface);
 }
 
+/* Keep the month in view while a long day list scrolls beside it */
+@media screen {
+  @container (min-width:961px) {
+    .cal-layout > section {
+      position: sticky;
+      top: 72px;
+    }
+  }
+}
+
 @container (max-width:960px) {
   .cal-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -518,7 +535,8 @@
     background: var(--tone);
     border: 0;
   }
-  .cal-event-text {
+  .cal-event-text,
+  .cal-more {
     display: none;
   }
   .cal-legend {
