@@ -7,6 +7,7 @@ import { EmptyState, ErrorState, Figures, Meter, Panel, RowLink, Status, StatusO
 import { Welcome } from "@/components/lms/welcome";
 import { Button } from "@/components/ui/button";
 import { getPhoto } from "@/lib/services/photo";
+import { classOf, describeChange } from "@/lib/class-changes";
 import { nowIst, today } from "@/lib/clock";
 import { fmtDate, fmtDateTime, fmtLongDate } from "@/lib/dates";
 import { campus, integrationModes, mis, misInLms, phd, timetable } from "@/lib/integrations";
@@ -16,7 +17,8 @@ import { visibleMaterials } from "@/lib/services/materials";
 import { getSettings } from "@/lib/services/settings";
 import { getStudentRecord, hasRole, myTimetable, type Viewer } from "@/lib/session";
 import { dayTitle, nextTeachingDay, sessionKey, toDayItem } from "@/lib/sessions-view";
-import { store } from "@/lib/store";
+import { upcomingChanges } from "@/lib/services/class-changes";
+import { store, type ClassChange } from "@/lib/store";
 
 type P = { v: Viewer };
 const MODE_LABEL = { mock: "Mock data", database: "Database", http: "Live" } as const;
@@ -42,12 +44,16 @@ async function Day({ v }: P) {
   const day = today();
   const faculty = hasRole(v, "FACULTY");
   return (
-    <IntegratedPanel system="Timetable" title="Your day" className="mb-5" action={<TextLink href="/timetable">Full timetable</TextLink>} load={async () => { const t = await myTimetable(v); return t && nextTeachingDay(t, day); }}>
+    <IntegratedPanel system="Timetable" title="Your day" className="mb-5" action={<TextLink href="/timetable">Full timetable</TextLink>} load={async () => {
+      const t = await myTimetable(v);
+      const next = t && (await nextTeachingDay(t, day));
+      return next && { ...next, changes: (await upcomingChanges(t, day)).filter((c) => c.date === next.date || c.newDate === next.date) };
+    }}>
       {(next) => <DayBody next={next} v={v} faculty={faculty} />}
     </IntegratedPanel>
   );
 }
-async function DayBody({ next, faculty, v }: P & { next: Awaited<ReturnType<typeof nextTeachingDay>>; faculty: boolean }) {
+async function DayBody({ next, faculty, v }: P & { next: (NonNullable<Awaited<ReturnType<typeof nextTeachingDay>>> & { changes: ClassChange[] }) | null; faculty: boolean }) {
   if (!next) return <EmptyState title="No classes in the next two weeks" body="Your timetable shows them here once the semester starts." action={{ label: "Open the calendar", href: "/calendar" }} />;
   const { date: day, time } = nowIst();
   const live = next.date === day;
@@ -68,6 +74,7 @@ async function DayBody({ next, faculty, v }: P & { next: Awaited<ReturnType<type
         </div>
         {faculty && now && <Button asChild size="lg"><Link href={`/attendance-assistant/${sessionKey(now)}`}>{drafts.has(sessionKey(now)) ? "Edit attendance" : "Take attendance"}</Link></Button>}
       </div>
+      {next.changes.length > 0 && <ul className="mb-4 space-y-1.5 text-sm">{next.changes.map((c) => <li key={c.id} className="rounded-md bg-brass-soft px-3 py-2 text-brass"><span className="font-semibold">{c.courseCode}, {fmtDate(c.date)}, {c.startTime}:</span> {describeChange(c)}</li>)}</ul>}
       <DayLine nowTime={time} live={live} items={next.sessions.map((s) => toDayItem(s, faculty ? s.classLabel.replace(", Semester ", " sem ").replace(", Section ", " ") : s.room, faculty && live ? { href: `/attendance-assistant/${sessionKey(s)}`, action: "Attendance", status: drafts.has(sessionKey(s)) ? "Saved" : undefined } : {}))} />
     </>
   );
@@ -142,12 +149,13 @@ export async function FacultyHome({ v }: P) {
 
 export async function HodHome({ v }: P) {
   const dept = v.departmentId ?? "";
-  const missed = await store.crRecord.find({ departmentId: dept, status: "Not taken" }, { orderBy: "date", desc: true, limit: 5 });
+  const [missed, requests] = await Promise.all([store.crRecord.find({ departmentId: dept, status: "Not taken" }, { orderBy: "date", desc: true, limit: 5 }), store.classChange.find({ departmentId: dept, status: "Requested" }, { orderBy: "date" })]);
   return (
     <>
       <Hello v={v} actions={<Button asChild><Link href="/department/reschedule">Reschedule a working day</Link></Button>} />
       <div className="grid items-start gap-5 lg:grid-cols-[3fr_2fr]">
         <div className="space-y-5">
+          {requests.length > 0 && <Panel title="Class changes that need you" action={<TextLink href="/class-changes">All class changes</TextLink>}><ul className="divide-y">{requests.slice(0, 5).map((c) => <RowLink key={c.id} href="/class-changes" end={<StatusOf value={c.status} />}><span className="block font-medium">{classOf(c)}</span><span className="block text-muted-foreground">{describeChange(c)}. Asked by {c.requestedByName}</span></RowLink>)}</ul></Panel>}
           <IntegratedPanel title="Timetables that need you" system="Timetable" action={<TextLink href="/department/timetables">All timetables</TextLink>} load={() => timetable.listWorkflows(dept)}>
             {(all) => { const list = all.filter((w) => w.status === "Awaiting approval" || w.status === "Approved"); return list.length ? <ul className="divide-y">{list.map((w) => <RowLink key={w.classId} href={`/department/timetables?class=${encodeURIComponent(w.classId)}#${encodeURIComponent(w.classId)}`} end={<StatusOf value={w.status} />}><span className="block font-medium">{w.classLabel}</span><span className="block text-muted-foreground">Revision {w.revision}, updated {fmtDate(w.updatedOn)}</span></RowLink>)}</ul> : <EmptyState title="Nothing is waiting" body="New revisions from the Timetable team appear here." />; }}
           </IntegratedPanel>
