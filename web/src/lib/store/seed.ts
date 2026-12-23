@@ -5,8 +5,9 @@ import { CLASSES, FACULTY, OFFERINGS, SLOTS, STUDENTS, hodOf, isHoliday, schedul
 import { guideOf, needsGuide, projectTitleOf } from "@/lib/integrations/campus/mock";
 import { HOLIDAYS } from "@/lib/integrations/mock/curriculum";
 import { putLocalSync } from "@/lib/storage";
+import type { TimetableEntry } from "@/lib/integrations/timetable/types";
 import type { Role } from "@/lib/permissions";
-import type { Activity, AttendanceDraft, CalendarEvent, CrRecord, Material, MaterialVersion, Notification, Setting, Tables, User, GuideAllotment, Reschedule } from "./types";
+import type { Activity, AttendanceDraft, CalendarEvent, CrRecord, Material, MaterialVersion, Notification, Setting, Tables, User, GuideAllotment, Reschedule, ClassChange } from "./types";
 
 /** A tiny, valid one-page PDF so seeded materials really open. */
 function samplePdf(lines: string[]): Uint8Array {
@@ -120,11 +121,35 @@ export function buildSeed(): { [K in keyof Tables]: Tables[K][] } {
     return guide ? [{ id: s.rollNo, guideId: guide.id, guideName: guide.name, projectTitle: projectTitleOf(s), allottedBy: s.programme === "PHD" ? dean.name : named(`u-${hodOf(s.departmentId)}`).name, updatedAt: at("2026-08-03", "11:00") }] : [];
   });
   const reschedules: Reschedule[] = [{ id: "rs-1", departmentId: "CSE", sourceDate: "2026-10-02", targetDate: "2026-10-10", reason: "Gandhi Jayanti", createdBy: hod.name, createdAt: "2026-09-25T05:30:00.000Z" }];
+  // Two changes to single classes in the coming days: one waits for the HOD, one is approved.
+  const classChanges: ClassChange[] = [];
+  const addChange = (from: number, match: (e: TimetableEntry) => boolean, by: User, extra: (e: TimetableEntry, busy: TimetableEntry[]) => Partial<ClassChange>) => {
+    for (let ahead = from; ahead <= from + 14; ahead++) {
+      const date = addDays(day, ahead), version = versionOn(date);
+      const today = version && !isHoliday(date) ? scheduleFor(version.id).filter((e) => e.day === weekday(date)) : [];
+      const e = today.find(match);
+      if (!e) continue;
+      const id = `${e.offeringId}_${date}_${e.slot}`;
+      classChanges.push({
+        id: `cc-${classChanges.length + 1}`, departmentId: "CSE", offeringId: e.offeringId, courseCode: e.code, courseName: e.name, classId: e.classId, classLabel: e.classLabel, date, slot: e.slot, startTime: SLOTS[e.slot].start, endTime: SLOTS[e.slot].end, room: e.room, facultyId: e.facultyId, facultyName: e.facultyName,
+        kind: "Cancelled", newDate: null, newSlot: null, newStart: null, newEnd: null, newRoom: null, substituteId: null, substituteName: null, reason: "", status: "Requested", activeKey: id, requestedById: by.id, requestedByName: by.name, note: null, decidedByName: null, createdAt: at(addDays(day, -1), "16:20"), decidedAt: null, ...extra(e, today.filter((x) => x.slot === e.slot)),
+      });
+      return;
+    }
+  };
+  addChange(4, (e) => e.facultyId === "CSE-F02", meena, (e, busy) => {
+    const free = FACULTY.find((f) => f.departmentId === "CSE" && f.id !== e.facultyId && !busy.some((x) => x.facultyId === f.id));
+    return free ? { kind: "Substitute", substituteId: free.id, substituteName: free.name, reason: "Attending a conference in Chennai" } : { reason: "Attending a conference in Chennai" };
+  });
+  addChange(5, (e) => e.classId === A && e.facultyId !== "CSE-F02", hod, (e, busy) => {
+    const room = ["LHC 101", "LHC 102", "LHC 103", "LHC 104"].find((r) => r !== e.room && !busy.some((x) => x.room === r));
+    return { ...(room ? { kind: "Room changed" as const, newRoom: room } : {}), reason: "Projector repair", status: "Approved", decidedByName: hod.name, decidedAt: at(addDays(day, -1), "16:20") };
+  });
   const settings: Setting[] = [{ id: "global", value: DEFAULT_SETTINGS }];
   return {
     user: users, material: materials, materialVersion: materialVersions, attendanceDraft: attendanceDrafts, crRecord: crRecords, calendarEvent: [...calendarEvents, ev("Industry connect week", "Event", "2026-11-17", "2026-11-20", "Dates to be confirmed with departments.")],
     calendarVersion: [{ id: "cv-1", version: 1, note: "First issue for 2026-27", publishedByName: dean.name, publishedAt: "2026-07-10T10:00:00.000Z", snapshot: snapshot.filter((e) => e.type !== "Event") }, { id: "cv-2", version: 2, note: "Added institute events and revised cycle test 2", publishedByName: dean.name, publishedAt: at(addDays(day, -12), "15:40"), snapshot }],
     calendarSheet: [], activity, notification: notifications, setting: settings,
-    guideAllotment: guideAllotments, reschedule: reschedules, timetableDecision: [],
+    guideAllotment: guideAllotments, reschedule: reschedules, timetableDecision: [], classChange: classChanges,
   };
 }

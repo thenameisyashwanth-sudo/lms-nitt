@@ -1,6 +1,6 @@
 import { can, type Module, type Programme, type Role, type RoleView } from "./permissions";
 
-export type IconName = "home" | "user" | "calendar" | "clock" | "book" | "marks" | "check" | "folder" | "project" | "advisor" | "activity" | "report" | "pending" | "external" | "building" | "move" | "link" | "shield" | "settings" | "plug" | "users" | "phd" | "institute";
+export type IconName = "home" | "user" | "calendar" | "clock" | "book" | "marks" | "check" | "folder" | "project" | "advisor" | "activity" | "report" | "pending" | "external" | "building" | "move" | "swap" | "link" | "shield" | "settings" | "plug" | "users" | "phd" | "institute";
 export interface NavItem { href: string; label: string; icon: IconName; external?: boolean; /** Shown in the phone's bottom bar */ primary?: string }
 export interface NavGroup { label: string; items: NavItem[] }
 
@@ -40,6 +40,7 @@ export function navFor({ roles, view, active, programme, misUrl, misInLms }: Nav
       { label: "Teaching", items: [
         ...allow("courses", { href: "/courses", label: "My courses", icon: "book" }),
         ...allow("courseMaterial", { href: "/materials", label: "Learning materials", icon: "folder", primary: "Materials" }),
+        ...allow("classChanges", { href: "/class-changes", label: "Class changes", icon: "swap" }, true),
         ...allow("guideAllotment", { href: "/guide-allotment", label: "My project students", icon: "project" }),
       ] },
       { label: "Attendance", items: [
@@ -56,6 +57,7 @@ export function navFor({ roles, view, active, programme, misUrl, misInLms }: Nav
       { label: "Department", items: [home, ...allow("departmentOverview", { href: "/department", label: "Department overview", icon: "building", primary: "Overview" }), ...allow("courses", { href: "/courses", label: "Department courses", icon: "book" }), ...calendar] },
       { label: "Timetables", items: [
         ...allow("timetable", { href: "/department/timetables", label: "Department timetables", icon: "clock", primary: "Timetables" }, true),
+        ...allow("classChanges", { href: "/class-changes", label: "Class changes", icon: "swap" }, true),
         ...allow("timetable", { href: "/department/reschedule", label: "Reschedule a working day", icon: "move", primary: "Reschedule" }, true),
       ] },
       { label: "People", items: [
