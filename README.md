@@ -2,6 +2,15 @@
 
 **LMS-NITT** is the institutional Learning Management System for the **National Institute of Technology, Tiruchirappalli (NIT Trichy)**. Built around zero-trust, server-enforced, scope-aware Role-Based Access Control (RBAC), it unifies academic master data, versioned course resources, conflict-checked timetabling, assessments and post-publish mark governance, project and doctoral evaluations, and administrative reporting in a single portal.
 
+## Two versions, side by side
+
+| Folder | What it is | Run it |
+| :--- | :--- | :--- |
+| `web/` | The redesigned LMS. It connects to the common database, MIS and the other teams' apps | `npm run dev` in this folder, then open http://localhost:3000. The first run installs everything and takes a few minutes. No database needed for the demo. See [web/README.md](web/README.md) |
+| `client/` and `server/` | The first version, unchanged. Everything below describes it | `npm run dev:old`, after the setup in Quick Start |
+
+They share no code, no database tables and no ports, so either one can be changed or removed without touching the other. Features move from the first version to `web/` one pull request at a time.
+
 ---
 
 ## Core Modules
@@ -85,7 +94,7 @@ For production initialization, apply migrations with `npm --prefix server run pr
 
 ### 5. Start Development Servers
 ```bash
-npm run dev
+npm run dev:old
 ```
 - **Web Portal:** `http://localhost:5173`
 - **REST API:** `http://localhost:4000/api/v1`
