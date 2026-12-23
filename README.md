@@ -6,8 +6,8 @@
 
 | Folder | What it is | Run it |
 | :--- | :--- | :--- |
-| `web/` | The redesigned LMS. It connects to the common database, MIS and the other teams' apps | `cd web && npm install && npm run dev`, then open http://localhost:3000. No database needed for the demo. See [web/README.md](web/README.md) |
-| `client/` and `server/` | The first version, unchanged. Everything below describes it | See Quick Start |
+| `web/` | The redesigned LMS. It connects to the common database, MIS and the other teams' apps | `npm run dev` in this folder, then open http://localhost:3000. The first run installs everything and takes a few minutes. No database needed for the demo. See [web/README.md](web/README.md) |
+| `client/` and `server/` | The first version, unchanged. Everything below describes it | `npm run dev:old`, after the setup in Quick Start |
 
 They share no code, no database tables and no ports, so either one can be changed or removed without touching the other. Features move from the first version to `web/` one pull request at a time.
 
@@ -94,7 +94,7 @@ For production initialization, apply migrations with `npm --prefix server run pr
 
 ### 5. Start Development Servers
 ```bash
-npm run dev
+npm run dev:old
 ```
 - **Web Portal:** `http://localhost:5173`
 - **REST API:** `http://localhost:4000/api/v1`
