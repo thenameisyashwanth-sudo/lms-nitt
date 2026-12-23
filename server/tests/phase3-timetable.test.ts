@@ -134,35 +134,39 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
       createdChangeRequestIds.push(row.id);
       fixtureIds.push(row.id);
     }
-    const own=fixtureIds[users.indexOf(hodCse)];
-    for (const status of ['UNDER_REVIEW','APPROVED','REJECTED']) {
-      const denied = await request(app).patch('/api/v1/timetables/change-requests/'+own)
-        .set('Authorization','Bearer '+hodCse.token).send({status}).expect(403);
-      expect(denied.body.error.code).toBe('SELF_REVIEW_DENIED');
-    }
-    await request(app).post('/api/v1/timetables/change-requests')
-      .set('Authorization','Bearer '+dean.token)
-      .send({draftId:draft.id,reason:'Move the tutorial to Friday'}).expect(403);
-    expect(await prisma.timetableChangeRequest.findUnique({where:{id:own}}))
-      .toMatchObject({status:'PENDING',reviewedById:null});
-    const list = (user: LoginState, filters: Record<string, string>) =>
-      request(app).get('/api/v1/timetables/change-requests').query({ limit: 100, ...filters })
-        .set('Authorization', `Bearer ${user.token}`);
-    for (const [index, user] of users.entries()) {
-      if(user===dean){await list(user,{}).expect(403);continue;}
-      const matches = await list(user, { semesterId: draft.semesterId, departmentId: cseDeptId }).expect(200);
-      const ids = matches.body.data.map((row: { id: string }) => row.id);
-      expect(ids).toContain(fixtureIds[index]);
-      if (user !== dean && user !== hodCse) {
-        expect(matches.body.data.every((row: { requestedBy: { id: string } }) => row.requestedBy.id === user.userId)).toBe(true);
+    try {
+      const own=fixtureIds[users.indexOf(hodCse)];
+      for (const status of ['UNDER_REVIEW','APPROVED','REJECTED']) {
+        const denied = await request(app).patch('/api/v1/timetables/change-requests/'+own)
+          .set('Authorization','Bearer '+hodCse.token).send({status}).expect(403);
+        expect(denied.body.error.code).toBe('SELF_REVIEW_DENIED');
       }
-      for (const mismatch of [{ departmentId: otherDept.id }, { semesterId: '00000000-0000-4000-8000-000000000000' }]) {
-        const result = await list(user, { draftId: draft.id, ...mismatch }).expect(200);
-        expect(result.body.data).toEqual([]);
-        expect(result.body.meta.total).toBe(0);
+      await request(app).post('/api/v1/timetables/change-requests')
+        .set('Authorization','Bearer '+dean.token)
+        .send({draftId:draft.id,reason:'Move the tutorial to Friday'}).expect(403);
+      expect(await prisma.timetableChangeRequest.findUnique({where:{id:own}}))
+        .toMatchObject({status:'PENDING',reviewedById:null});
+      const list = (user: LoginState, filters: Record<string, string>) =>
+        request(app).get('/api/v1/timetables/change-requests').query({ limit: 100, ...filters })
+          .set('Authorization', `Bearer ${user.token}`);
+      for (const [index, user] of users.entries()) {
+        if(user===dean || user===studentCse || user===phd){await list(user,{}).expect(403);continue;}
+        const matches = await list(user, { semesterId: draft.semesterId, departmentId: cseDeptId }).expect(200);
+        const ids = matches.body.data.map((row: { id: string }) => row.id);
+        expect(ids).toContain(fixtureIds[index]);
+        if (user !== dean && user !== hodCse) {
+          expect(matches.body.data.every((row: { requestedBy: { id: string } }) => row.requestedBy.id === user.userId)).toBe(true);
+        }
+        for (const mismatch of [{ departmentId: otherDept.id }, { semesterId: '00000000-0000-4000-8000-000000000000' }]) {
+          const result = await list(user, { draftId: draft.id, ...mismatch }).expect(200);
+          expect(result.body.data).toEqual([]);
+          expect(result.body.meta.total).toBe(0);
+        }
       }
+      await list(admin, { departmentId: cseDeptId }).expect(403);
+    } finally {
+      await prisma.timetableChangeRequest.deleteMany({ where: { id: { in: fixtureIds } } });
     }
-    await list(admin, { departmentId: cseDeptId }).expect(403);
   });
 
   it('allows only one of two departments to publish the same room and slot concurrently', async () => {
@@ -560,33 +564,76 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
     } finally {
       await prisma.semester.update({ where: { id: sem.id }, data: { startDate: sem.startDate } });
     }
-    // Submit change request
-    const reqRes = await request(app)
+    // Students are barred from submitting permanent timetable change requests (Faculty-only)
+    await request(app)
       .post('/api/v1/timetables/change-requests')
       .set('Authorization', `Bearer ${studentCse.token}`)
       .send({
         draftId: publishedCseDraftId,
-        reason: 'Requesting tutorial slot gap before CS302 lab.',
-        proposedDetails: 'Move Friday Slot F to Slot E',
-      });
-    expect(reqRes.status).toBe(201);
-    const changeReqId = reqRes.body.data.id as string;
-    createdChangeRequestIds.push(changeReqId);
-    const notices = {entityType:'TimetableChangeRequest',entityId:changeReqId};
-    expect(await prisma.notification.count({where:{...notices,userId:hodCse.userId}})).toBe(1);
-    await request(app).patch('/api/v1/timetables/change-requests/'+changeReqId).set('Authorization','Bearer '+dean.token).send({status:'APPROVED'}).expect(403);
+        reason: 'Student attempt on timetable change',
+      })
+      .expect(403);
 
-    // Student gets 403 reviewing change request & viewing drafts
-    const reviewRes = await request(app)
-      .patch(`/api/v1/timetables/change-requests/${changeReqId}`)
-      .set('Authorization', `Bearer ${studentCse.token}`)
-      .send({ status: 'APPROVED' });
-    expect(reviewRes.status).toBe(403);
-    const decide = () => request(app).patch(`/api/v1/timetables/change-requests/${changeReqId}`)
-      .set('Authorization','Bearer '+hodCse.token).send({status:'APPROVED'});
-    expect((await decide()).status).toBe(200);
-    expect((await decide()).status).toBe(409);
-    expect(await prisma.notification.count({where:{...notices,userId:studentCse.userId}})).toBe(1);
+    // Faculty submits change request; duplicate pending request for same timetable is blocked
+    const priorOpen = await prisma.timetableChangeRequest.findMany({
+      where: {
+        draftId: publishedCseDraftId,
+        requestedById: facultyCse.userId,
+        status: { in: ['PENDING', 'UNDER_REVIEW'] },
+      },
+      select: { id: true, status: true },
+    });
+    if (priorOpen.length) {
+      await prisma.timetableChangeRequest.updateMany({
+        where: { id: { in: priorOpen.map((r) => r.id) } },
+        data: { status: 'APPROVED' },
+      });
+    }
+    try {
+      const reqRes = await request(app)
+        .post('/api/v1/timetables/change-requests')
+        .set('Authorization', `Bearer ${facultyCse.token}`)
+        .send({
+          draftId: publishedCseDraftId,
+          reason: 'Requesting tutorial slot gap before CS302 lab.',
+          proposedDetails: 'Move Friday Slot F to Slot E',
+        });
+      expect(reqRes.status).toBe(201);
+      const changeReqId = reqRes.body.data.id as string;
+      createdChangeRequestIds.push(changeReqId);
+
+      const dupRes = await request(app)
+        .post('/api/v1/timetables/change-requests')
+        .set('Authorization', `Bearer ${facultyCse.token}`)
+        .send({
+          draftId: publishedCseDraftId,
+          reason: 'Duplicate pending timetable change request.',
+        });
+      expect(dupRes.status).toBe(409);
+
+      const notices = {entityType:'TimetableChangeRequest',entityId:changeReqId};
+      expect(await prisma.notification.count({where:{...notices,userId:hodCse.userId}})).toBe(1);
+      await request(app).patch('/api/v1/timetables/change-requests/'+changeReqId).set('Authorization','Bearer '+dean.token).send({status:'APPROVED'}).expect(403);
+
+      // Student gets 403 reviewing change request & viewing drafts
+      const reviewRes = await request(app)
+        .patch(`/api/v1/timetables/change-requests/${changeReqId}`)
+        .set('Authorization', `Bearer ${studentCse.token}`)
+        .send({ status: 'APPROVED' });
+      expect(reviewRes.status).toBe(403);
+      const decide = () => request(app).patch(`/api/v1/timetables/change-requests/${changeReqId}`)
+        .set('Authorization','Bearer '+hodCse.token).send({status:'APPROVED'});
+      expect((await decide()).status).toBe(200);
+      expect((await decide()).status).toBe(409);
+      expect(await prisma.notification.count({where:{...notices,userId:facultyCse.userId}})).toBe(1);
+    } finally {
+      for (const prev of priorOpen) {
+        await prisma.timetableChangeRequest.update({
+          where: { id: prev.id },
+          data: { status: prev.status },
+        });
+      }
+    }
 
     const draftsRes = await request(app)
       .get('/api/v1/timetables/drafts')
@@ -637,5 +684,36 @@ describe('LMS-NITT Phase 3 — Module 4: Timetable Management & Conflict Engine'
         reason: 'Admin change request attempt',
       });
     expect(changeReqRes.status).toBe(403);
+  });
+
+  it('7. HoD can clone a published timetable into a new draft revision; other roles get 403', async () => {
+    for (const actor of [dean, facultyCse, studentCse]) {
+      const forbiddenRes = await request(app)
+        .post(`/api/v1/timetables/drafts/${publishedCseDraftId}/clone`)
+        .set('Authorization', `Bearer ${actor.token}`);
+      expect(forbiddenRes.status).toBe(403);
+    }
+
+    const source = await prisma.timetableDraft.findUniqueOrThrow({
+      where: { id: publishedCseDraftId },
+      include: { _count: { select: { entries: true } } },
+    });
+
+    const cloneRes = await request(app)
+      .post(`/api/v1/timetables/drafts/${publishedCseDraftId}/clone`)
+      .set('Authorization', `Bearer ${hodCse.token}`);
+    expect(cloneRes.status).toBe(201);
+    const cloned = cloneRes.body.data;
+    createdDraftIds.push(cloned.id);
+
+    expect(cloned.status).toBe('DRAFT');
+    expect(cloned.versionNumber).toBeGreaterThan(source.versionNumber);
+    expect(cloned.entries).toHaveLength(source._count.entries);
+
+    // Cloning an already-DRAFT timetable is rejected
+    const secondClone = await request(app)
+      .post(`/api/v1/timetables/drafts/${cloned.id}/clone`)
+      .set('Authorization', `Bearer ${hodCse.token}`);
+    expect(secondClone.status).toBe(409);
   });
 });

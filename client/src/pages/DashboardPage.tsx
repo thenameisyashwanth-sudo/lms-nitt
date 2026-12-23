@@ -224,15 +224,12 @@ export function DashboardPage() {
   const date = todayIST();
   const datedSchedule = useQuery({
     queryKey: ['day', activeAssignment?.id, date],
-    enabled: canViewTimetable && !committeeView && (roleCode === 'FACULTY' || (isStudentRole && !isPhdStudent)),
+    enabled: canViewTimetable && !committeeView && (roleCode === 'FACULTY' || isStudentRole),
     queryFn: async () => (await apiRequest<DayData>(dayPath + '?from=' + date + '&to=' + date)).data,
     refetchInterval: 15000,
   });
-  const todaysEntries = datedSchedule.data?.entries.filter(s => !s.cancelled).map(s => ({
-    id: s.id, startTime: s.startTime, endTime: s.endTime,
-    courseOffering: { section: s.section, course: { code: s.code, title: s.title } },
-    room: { code: s.room }, faculty: { user: { fullName: s.teacher } },
-  })) ?? data?.todaysSchedule ?? [];
+  const dailyClasses = datedSchedule.data?.entries ?? [];
+  const todaysEntries = dailyClasses.filter(s => !s.cancelled);
   const profileName = user?.fullName.trim();
   const semesterLabel = formatSemesterBadge(
     data?.academicContext.activeSemester,
@@ -604,14 +601,12 @@ export function DashboardPage() {
         )}
 
         {/* 2. UG/PG Student & Faculty Primary Panels */}
-        {canViewTimetable && (roleCode === 'FACULTY' || (isStudentRole && !isPhdStudent)) && (
+        {canViewTimetable && (roleCode === 'FACULTY' || isStudentRole) && (
           <Card>
             <CardHeader className="flex flex-row flex-wrap gap-3 items-center justify-between space-y-0">
               <div>
-                <CardTitle>{isSunday && !datedSchedule.data ? "Monday's schedule" : "Today's schedule"}</CardTitle>
-                <CardDescription>
-                  {isSunday ? (datedSchedule.data ? 'Sunday' : 'Upcoming Monday') : formatDayName(todayDayNum)} classes
-                </CardDescription>
+                <CardTitle>Today's schedule</CardTitle>
+                <CardDescription>{isSunday ? 'Sunday' : formatDayName(todayDayNum)} · {date}</CardDescription>
               </div>
               <Link
                 to="/timetable"
@@ -622,38 +617,41 @@ export function DashboardPage() {
               </Link>
             </CardHeader>
             <CardContent className="space-y-2.5">
-              {isLoading ? (
+              {datedSchedule.isLoading ? (
                 <Skeleton className="h-24" />
-              ) : todaysEntries.length > 0 ? (
-                todaysEntries.map((slot) => (
-                  <div
-                    key={slot.id}
-                    className="rounded-lg border border-border bg-canvas p-3 text-xs space-y-1"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="tabular-nums font-semibold text-[#0F294A] dark:text-[#38BDF8]">
-                        {slot.courseOffering.course.code} · Sec {slot.courseOffering.section}
-                      </span>
-                      <span className="inline-flex items-center gap-1 tabular-nums text-[11px] text-text-muted">
-                        <Clock className="h-3 w-3" />
-                        {slot.startTime}–{slot.endTime}
-                      </span>
+              ) : datedSchedule.isError ? (
+                <div role="alert" className="text-sm">
+                  Unable to refresh today's schedule.{' '}
+                  <button className="underline" onClick={() => datedSchedule.refetch()}>Retry</button>
+                </div>
+              ) : dailyClasses.length ? (
+                dailyClasses.map(slot => (
+                  <div key={slot.changeId ?? slot.id} className="space-y-1.5 rounded-lg border border-border bg-canvas p-3 text-sm">
+                    <div className="flex flex-wrap justify-between gap-2 font-semibold">
+                      <span>{slot.code} · Sec {slot.section}</span>
+                      {!slot.cancelled && <span className="inline-flex items-center gap-1 tabular-nums">
+                        <Clock className="size-4" />{slot.startTime}–{slot.endTime}
+                      </span>}
                     </div>
-                    <div className="font-medium text-text-primary truncate">
-                      {slot.courseOffering.course.title}
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] text-text-muted">
-                      <span className="truncate">{slot.faculty.user.fullName}</span>
-                      <span className="inline-flex items-center gap-0.5 tabular-nums shrink-0">
-                        <MapPin className="h-3 w-3" />
-                        {slot.room.code}
-                      </span>
-                    </div>
+                    <div>{slot.title}</div>
+                    {slot.changeId && (
+                      <p className="font-medium text-amber-800 dark:text-amber-300">
+                        {slot.cancelled
+                          ? slot.newDate && slot.newDate !== date ? 'Moved to ' + slot.newDate
+                            : slot.actionType === 'SUBSTITUTE_FACULTY' ? 'Covered by ' + slot.teacher : 'Class cancelled'
+                          : slot.actionType === 'SWAP_ROOM' ? 'Room changed'
+                            : slot.actionType === 'SUBSTITUTE_FACULTY' ? 'Substitute instructor' : 'Rescheduled'}
+                      </p>
+                    )}
+                    {!slot.cancelled && <div className="flex flex-wrap justify-between gap-2 text-xs text-text-secondary">
+                      <span>{slot.teacher}</span>
+                      <span className="inline-flex items-center gap-1"><MapPin className="size-3" />{slot.room}</span>
+                    </div>}
                   </div>
                 ))
               ) : (
                 <div className="rounded-lg border border-dashed border-border p-5 text-center text-xs text-text-muted">
-                  No classes scheduled for {formatDayName(todayDayNum)}.
+                  No classes scheduled today.
                 </div>
               )}
             </CardContent>

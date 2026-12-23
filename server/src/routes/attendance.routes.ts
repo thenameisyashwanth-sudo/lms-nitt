@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
+import { MarkStatus } from '@prisma/client';
 import { z } from 'zod';
 import { authenticate } from '../middleware/auth.middleware.js';
 import { prisma } from '../lib/prisma.js';
@@ -16,7 +17,7 @@ import {
   clock,
   Tx,
 } from '../services/academicStore.js';
-import { day } from './calendarData.js';
+import { dateIST, day } from './calendarData.js';
 const input = z
   .object({
     date: day,
@@ -30,7 +31,7 @@ const input = z
     version: z.number().int().optional(),
   })
   .refine((s) => s.startTime < s.endTime, 'End time must follow start time.');
-type Session = z.infer<typeof input> & { id: string };
+type Session = z.infer<typeof input> & { id: string; recordedAt?: string };
 function stats(rows: Session[], id: string) {
   const records = rows.flatMap((s) => s.records.filter((r) => r.studentId === id));
   const attendedCount = records.filter((r) => r.status === 'PRESENT').length,
@@ -107,6 +108,9 @@ router
         )
           deny();
         const payload = input.parse(req.body);
+        if (payload.date > dateIST(new Date())) {
+          conflict('Attendance cannot be marked for a future date.');
+        }
         const result = await write(async (tx) => {
           const [offering] = await offerings(tx);
           if (!offering) deny();
@@ -114,15 +118,50 @@ router
           const existing = req.params.sessionId
             ? (rows.find((s) => s.id === req.params.sessionId) ?? missing())
             : undefined;
-          if (existing && payload.version !== undefined && payload.version !== existing.version)
-            conflict('This session was updated. Reload and try again.');
+          if (existing) {
+            if (payload.version !== undefined && payload.version !== existing.version)
+              conflict('This session was updated. Reload and try again.');
+            const endSemPublished = await tx.studentMark.findFirst({
+              where: {
+                status: MarkStatus.PUBLISHED,
+                component: { courseOfferingId: offering.id, isInternal: false },
+              },
+              select: { id: true },
+            });
+            if (endSemPublished) {
+              conflict('Attendance cannot be edited after end-semester marks are published.');
+            }
+            if (existing.recordedAt) {
+              const setting = await tx.lmsSetting.findUnique({
+                where: { key: 'attendance_edit_window_days' },
+              });
+              const configured = Number(
+                typeof setting?.value === 'object' &&
+                  setting?.value !== null &&
+                  'days' in setting.value
+                  ? (setting.value as { days?: unknown }).days
+                  : setting?.value,
+              );
+              const editDays = Number.isFinite(configured) && configured > 0 ? configured : 14;
+              if (Date.now() - Date.parse(existing.recordedAt) > editDays * 86_400_000) {
+                conflict(
+                  `Attendance sessions can only be edited within ${editDays} days of recording.`,
+                );
+              }
+            }
+          }
           const roster = new Set(offering.enrolments.map((s) => s.studentId));
+          const existingIds = new Set(existing?.records.map((r) => r.studentId) ?? []);
+          const allowed = new Set([...roster, ...existingIds]);
           const ids = new Set(payload.records.map((r) => r.studentId));
-          if (
-            ids.size !== payload.records.length ||
-            ids.size !== roster.size ||
-            payload.records.some((r) => !roster.has(r.studentId))
-          )
+          const validRoster =
+            ids.size === payload.records.length &&
+            (existing
+              ? payload.records.every((r) => allowed.has(r.studentId)) &&
+                ((ids.size === roster.size && [...roster].every((sid) => ids.has(sid))) ||
+                  (ids.size === existingIds.size && [...existingIds].every((sid) => ids.has(sid))))
+              : ids.size === roster.size && payload.records.every((r) => roster.has(r.studentId)));
+          if (!validRoster)
             conflict('Mark each enrolled student exactly once.');
           if (
             rows.some(
@@ -134,13 +173,14 @@ router
             )
           )
             conflict('An attendance session already exists for this time or slot.');
-          const session = {
+          const session: Session = {
             ...payload,
             id: existing?.id ?? randomUUID(),
             version: (existing?.version ?? 0) + 1,
+            recordedAt: existing?.recordedAt ?? new Date().toISOString(),
           };
           if (existing) {
-            session.records.push(...existing.records.filter((r) => !roster.has(r.studentId)));
+            session.records.push(...existing.records.filter((r) => !ids.has(r.studentId)));
             rows[rows.indexOf(existing)] = session;
           } else rows.push(session);
           await save(tx, key, rows, auth.user.id);

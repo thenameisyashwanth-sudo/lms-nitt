@@ -182,32 +182,16 @@ export default function AcademicCalendarPage() {
     shift(first, i - offset),
   );
 
-  const summaryStats = [
-    {
-      label: 'Exams & Term Dates',
-      count: monthEvents.filter((e) => ['EXAM_WINDOW', 'SEMESTER_DATE'].includes(e.category)).length,
-      cat: 'EXAM_WINDOW' as Category,
-    },
-    {
-      label: 'Project & Ph.D. Reviews',
-      count: monthEvents.filter((e) =>
-        ['PG_REVIEW', 'BTP_HONOURS_REVIEW', 'PHD_MILESTONE'].includes(e.category),
-      ).length,
-      cat: 'PG_REVIEW' as Category,
-    },
-    {
-      label: 'CR Meetings & Results',
-      count: monthEvents.filter((e) => ['CR_MEETING', 'MARKS_RESULTS'].includes(e.category)).length,
-      cat: 'MARKS_RESULTS' as Category,
-    },
-    {
-      label: 'Holidays & Events',
-      count: monthEvents.filter((e) => ['GOVT_HOLIDAY', 'INSTITUTE_EVENT'].includes(e.category)).length,
-      cat: 'GOVT_HOLIDAY' as Category,
-    },
-  ];
+  const [showDay, setShowDay] = useState(false);
+  function inspectDate(day: string, id = '') {
+    choose(day, id);
+    setShowDay(true);
+  }
+
+  const periods = events.filter(e => e.startDate !== e.endDate && e.category !== 'GOVT_HOLIDAY');
 
   function open(item: Item | null) {
+    setShowDay(false);
     setRemove(false);
     edit(item);
     setTimed(!!item && !item.isAllDay);
@@ -445,28 +429,6 @@ export default function AcademicCalendarPage() {
         </div>
       </header>
 
-      {/* Subtle Monthly Colour-Coded Highlights */}
-      <section className="no-print grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {summaryStats.map((s) => (
-          <div
-            key={s.label}
-            data-cat={s.cat}
-            className="flex items-center justify-between rounded-xl border border-border bg-canvas-surface px-4 py-3 shadow-xs"
-            style={{ borderLeftWidth: '4px', borderLeftColor: 'var(--tone)' }}
-          >
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-text-secondary">{s.label}</p>
-              <p className="mt-0.5 text-xl font-bold tracking-tight text-text-primary">{s.count}</p>
-            </div>
-            <span
-              className="size-2.5 shrink-0 rounded-full"
-              style={{ backgroundColor: 'var(--tone)' }}
-              aria-hidden="true"
-            />
-          </div>
-        ))}
-      </section>
-
       {data && (hod || dean) && (
         <CalendarRequests
           scope={activeAssignment!.id}
@@ -593,6 +555,11 @@ export default function AcademicCalendarPage() {
             <option value="LIVE">Live LMS milestones</option>
             <option value="CALENDAR">Scheduled calendar</option>
           </select>
+          <select className="cal-field" aria-label="Event category" value={category}
+            onChange={e => setCategory(e.target.value as Category | '')}>
+            <option value="">All categories</option>
+            {categories.map(c => <option key={c} value={c}>{labels[c]} ({monthEvents.filter(e => e.category === c).length})</option>)}
+          </select>
           {data?.institute && (
             <select
               className="cal-field"
@@ -624,27 +591,6 @@ export default function AcademicCalendarPage() {
           )}
         </div>
 
-        {/* Clean Coloured Dot Legend (Replaces cluttered 9-button wall) */}
-        <div className="cal-legend" role="group" aria-label="Filter by academic category">
-          {categories.map((c) => {
-            const count = monthEvents.filter((e) => e.category === c).length;
-            return (
-              <button
-                key={c}
-                type="button"
-                data-cat={c}
-                data-empty={count === 0}
-                className="cal-legend-item"
-                aria-pressed={category === c}
-                onClick={() => setCategory(category === c ? '' : c)}
-              >
-                <span className="cal-dot" aria-hidden="true" />
-                <span>{labels[c]}</span>
-                <span className="cal-legend-count">{count}</span>
-              </button>
-            );
-          })}
-        </div>
       </section>
 
       {query.isLoading ? (
@@ -652,9 +598,21 @@ export default function AcademicCalendarPage() {
           Loading academic calendar…
         </div>
       ) : (
-        <div className="cal-layout" data-wide={semesterPrint}>
+        <div className="cal-layout" data-wide="true">
           <section className="cal-panel self-start">
             {view === 'Month' ? (
+            <>
+            {periods.length > 0 && (
+              <div className="cal-periods">
+                {periods.map(e => (
+                  <button key={e.id} type="button" data-cat={e.category}
+                    onClick={() => inspectDate(e.startDate < first ? first : e.startDate, e.id)}>
+                    <strong>{format(e.startDate)} – {format(e.endDate)}</strong>
+                    <span>{e.title}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <table className="cal-month-table">
               <caption className="sr-only">
                 Academic calendar, {format(first, { month: 'long', year: 'numeric' })}
@@ -675,6 +633,7 @@ export default function AcademicCalendarPage() {
                       const inMonth = d >= first && d <= last;
                       const isSunday = colIdx === 6;
                       const list = inMonth ? onDay(d).sort(byPriority) : [];
+                      const highlights = list.filter(e => !periods.includes(e));
                       const holiday = list.some((e) => e.category === 'GOVT_HOLIDAY');
                       const art = inMonth
                         ? resolveDayIllustration(holiday ? list : list.filter(e => e.startDate === d), isSunday)
@@ -701,7 +660,7 @@ export default function AcademicCalendarPage() {
                             aria-pressed={selected === d}
                             aria-current={today === d ? 'date' : undefined}
                             className="cal-month-cell"
-                            onClick={() => choose(d)}
+                            onClick={() => inspectDate(d)}
                           >
                             <span className="cal-month-top">
                               <span className="cal-month-num">{Number(d.slice(-2))}</span>
@@ -712,7 +671,7 @@ export default function AcademicCalendarPage() {
                                 />
                               )}
                             </span>
-                            {list.slice(0, 3).map((e) => (
+                            {highlights.slice(0, 1).map((e) => (
                               <span
                                 key={e.id}
                                 data-cat={e.category}
@@ -725,9 +684,9 @@ export default function AcademicCalendarPage() {
                             {list.length === 0 && inMonth && isSunday && (
                               <span className="cal-rest-label">Rest day</span>
                             )}
-                            {list.length > 3 && (
+                            {highlights.length > 1 && (
                               <span className="cal-month-more">
-                                +{list.length - 3} more
+                                +{highlights.length - 1} more
                               </span>
                             )}
                           </button>
@@ -738,6 +697,7 @@ export default function AcademicCalendarPage() {
                 ))}
               </tbody>
             </table>
+            </>
           ) : view === 'Full semester' ? (
             <div className="cal-sem-wrap" tabIndex={0} role="region" aria-label="Full semester calendar matrix">
               <table className="cal-sem-table">
@@ -776,7 +736,7 @@ export default function AcademicCalendarPage() {
                                 className="cal-sem-cell"
                                 aria-pressed={selected === iso}
                                 aria-current={today === iso ? 'date' : undefined}
-                                onClick={() => choose(iso)}
+                                onClick={() => inspectDate(iso)}
                               >
                                 <span
                                   className={cn(
@@ -824,25 +784,11 @@ export default function AcademicCalendarPage() {
             )}
           </section>
 
-          <aside className="space-y-5">
-            {(view === 'Month'||semesterPrint) && (
-              <section className="cal-panel space-y-4 p-5" aria-live="polite">
-                <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-3">
-                  <div className="flex items-center gap-2.5">
-                    <span className="grid size-9 place-items-center rounded-xl bg-[#0B1F3A] text-sm font-bold text-white dark:bg-sky-600">
-                      {Number(selected.slice(-2))}
-                    </span>
-                    <div>
-                      <h2 className="text-sm font-bold text-text-primary">
-                        {format(selected, { weekday: 'long', month: 'long' })}
-                      </h2>
-                      <p className="text-xs text-text-muted">{selected.slice(0, 4)}</p>
-                    </div>
-                  </div>
-                  <span className="rounded-full bg-canvas-subtle px-2.5 py-0.5 text-xs font-semibold text-text-secondary">
-                    {dayItems.length} {dayItems.length === 1 ? 'item' : 'items'}
-                  </span>
-                </div>
+          <Dialog open={showDay} onOpenChange={setShowDay}>
+            <DialogContent aria-describedby={undefined} className="academic-cal max-h-[80dvh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>{format(selected, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</DialogTitle>
+              </DialogHeader>
                 {dayItems.length ? (
                   <div className="space-y-3">{dayItems.map(details)}</div>
                 ) : (
@@ -850,21 +796,14 @@ export default function AcademicCalendarPage() {
                     No scheduled academic activities on this date.
                   </p>
                 )}
-              </section>
-            )}
-
-            <section className="cal-panel space-y-4 p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold uppercase tracking-wider text-text-secondary">
-                  Upcoming Timeline
-                </h2>
-                <span className="text-xs text-text-muted">Next 90 days</span>
-              </div>
-
+            </DialogContent>
+          </Dialog>
+          <details className="cal-panel no-print p-4">
+            <summary className="cursor-pointer font-semibold text-text-primary">Upcoming events</summary>
               {!upcoming.length ? (
                 <p className="text-sm text-text-secondary">No upcoming events in this period.</p>
               ) : (
-                <div className="cal-timeline">
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {upcoming.map((e) => {
                     const n = Math.round((Date.parse(e.startDate) - Date.parse(today)) / 86400000);
                     const badgeLabel =
@@ -891,7 +830,7 @@ export default function AcademicCalendarPage() {
                         data-cat={e.category}
                         className="cal-next"
                         onClick={() => {
-                          choose(e.startDate < today ? today : e.startDate, e.id);
+                          inspectDate(e.startDate < today ? today : e.startDate, e.id);
                           setView('Month');
                         }}
                       >
@@ -907,8 +846,7 @@ export default function AcademicCalendarPage() {
                   })}
                 </div>
               )}
-            </section>
-          </aside>
+          </details>
         </div>
       )}
 

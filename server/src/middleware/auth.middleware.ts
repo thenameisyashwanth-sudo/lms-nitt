@@ -115,7 +115,7 @@ export async function loadAuthContext(userId: string): Promise<AuthContext | nul
     // Older seeds granted the reviewing office the submission permission.
     permissions: a.role.permissions.map((rp) => rp.permission.code).concat(a.role.code==='HOD'?['timetable:withdraw']:[])
       .filter(code => !code.startsWith('material:') || ['STUDENT','FACULTY'].includes(a.role.code) && !['PROJECT_PANEL','PHD_COMMITTEE'].includes(a.scopeType))
-      .filter(code => !['timetable:approve','timetable:submit'].includes(code) && (a.role.code !== 'DEAN_ACADEMICS' || !['timetable:request_change','timetable:withdraw'].includes(code)) && (a.role.code!=='HOD'||code!=='timetable:request_change')),
+      .filter(code => !['timetable:approve','timetable:submit'].includes(code) && (a.role.code !== 'DEAN_ACADEMICS' || !['timetable:request_change','timetable:withdraw'].includes(code)) && (a.role.code!=='HOD'||code!=='timetable:request_change') && (a.role.code!=='STUDENT'||code!=='timetable:request_change')),
   }));
 
   if (!assignments.length && user.roleAssignments.length) return null;

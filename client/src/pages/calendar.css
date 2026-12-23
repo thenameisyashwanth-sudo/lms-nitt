@@ -824,3 +824,33 @@
 .cal-sem-cell[aria-current='date'] {
   background: color-mix(in srgb, #d99a1c 14%, var(--bg-surface));
 }
+
+@media screen {
+  .cal-periods {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 28px;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border-color);
+  }
+  .cal-periods button {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    text-align: left;
+    border-left: 3px solid var(--tone);
+    padding-left: 12px;
+    font-size: 0.9375rem;
+    overflow-wrap: anywhere;
+  }
+  .cal-periods strong { color: var(--ink); font-weight: 600; }
+  .cal-periods button:hover span { text-decoration: underline; }
+  .cal-next::before { display: none; }
+  .cal-field[type=search] { padding-left: 36px; }
+  .cal-month-table tbody td { height: 1px; }
+  .cal-month-cell { height: 100%; gap: 4px; }
+  .cal-month-top + .cal-entry { margin-top: 2px; }
+}
+@media screen and (min-width: 641px) {
+  .cal-month-cell { min-height: 112px; padding: 10px clamp(9px, 1vw, 16px) 12px; }
+}

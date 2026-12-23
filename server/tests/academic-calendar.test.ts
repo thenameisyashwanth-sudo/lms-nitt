@@ -59,6 +59,11 @@ it('isolates student, scholar, teaching, committee and department calendars, aud
       .set(hod)
       .send({ actionType: 'ADD', proposed: event, reason: 'Test date' })
       .expect(201);
+    await request(app)
+      .post(requestPath)
+      .set(hod)
+      .send({ actionType: 'ADD', proposed: event, reason: 'Duplicate date' })
+      .expect(409);
     const decide = requestPath + '/' + proposal.body.data.id + '/decision';
     await request(app).post(decide).set(hod).send({ decision: 'APPROVE' }).expect(403);
     const approved = await request(app).post(decide).set(dean).send({ decision: 'APPROVE' }).expect(200);
@@ -69,6 +74,11 @@ it('isolates student, scholar, teaching, committee and department calendars, aud
       .set(hod)
       .send({ actionType: 'REMOVE', targetEventId: created.body.data.id, reason: 'Test removal' })
       .expect(201);
+    await request(app)
+      .post(requestPath)
+      .set(hod)
+      .send({ actionType: 'REMOVE', targetEventId: created.body.data.id, reason: 'Duplicate removal' })
+      .expect(409);
     await request(app)
       .post(requestPath + '/' + rejected.body.data.id + '/decision')
       .set(dean)

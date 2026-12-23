@@ -75,6 +75,29 @@ router.route(['/', '/:id/decision']).all(async (req, res, next) => {
             missing();
           after = { ...data, id: before?.id ?? randomUUID(), owner: 'DEAN_ACADEMICS' };
         }
+        const duplicatePending = requests.some((r) => {
+          if (r.status !== 'PENDING' || r.departmentId !== department) return false;
+          if (input.actionType !== 'ADD') {
+            const targetId = r.before?.id ?? r.after?.id;
+            return r.actionType !== 'ADD' && !!before && targetId === before.id;
+          }
+          return (
+            r.actionType === 'ADD' &&
+            !!r.after &&
+            !!after &&
+            r.after.category === after.category &&
+            r.after.startDate === after.startDate &&
+            r.after.endDate === after.endDate &&
+            r.after.title.trim().toLowerCase() === after.title.trim().toLowerCase()
+          );
+        });
+        if (duplicatePending) {
+          conflict(
+            input.actionType === 'ADD'
+              ? 'An identical calendar proposal is already awaiting Dean review.'
+              : 'A pending change request already exists for this calendar event.',
+          );
+        }
         item = {
           id: randomUUID(),
           departmentId: department,

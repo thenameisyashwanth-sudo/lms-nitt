@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiRequest, downloadAuthorizedFile } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
-import { ArrowLeft, Check, FileUp, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, FileUp, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -168,15 +168,36 @@ export default function Attendance() {
     refetchInterval: draft === undefined ? 10000 : false,
   });
 
-  const slots = useQuery({
+  const maxDate = todayIST();
+
+  const daySchedule = useQuery({
     queryKey: ['slot-suggestions', ...scope, id, date],
     enabled: teacher && draft !== undefined && !!date,
     queryFn: async () =>
-      (await apiRequest<DayData>(dayPath + '?from=' + date + '&to=' + date)).data.entries.filter(
-        (s) => s.courseOfferingId === id && !s.cancelled,
-      ),
+      (await apiRequest<DayData>(dayPath + '?from=' + date + '&to=' + date)).data,
     staleTime: 0,
   });
+
+  const holidayCheck = useQuery({
+    queryKey: ['attendance-holiday-check', date],
+    enabled: teacher && draft !== undefined && !!date,
+    queryFn: async () =>
+      (
+        await apiRequest<{ items: { id: string; title: string; category: string }[] }>(
+          '/calendar?from=' + date + '&to=' + date + '&category=GOVT_HOLIDAY',
+        )
+      ).data.items,
+    staleTime: 60_000,
+  });
+
+  const slots = {
+    data: daySchedule.data?.entries.filter((s) => s.courseOfferingId === id && !s.cancelled),
+  };
+  const isCompensatedDay = (daySchedule.data?.requests ?? []).some(
+    (r) => r.actionType === 'FULL_DAY' && r.status === 'APPROVED' && r.newDate === date,
+  );
+  const holidaysOnDate = holidayCheck.data ?? [];
+  const isSunday = !!date && new Date(date + 'T00:00:00Z').getUTCDay() === 0;
 
   const data = register.data;
   const roster = useMemo(() => data?.roster ?? [], [data?.roster]);
@@ -267,6 +288,10 @@ export default function Attendance() {
 
   async function submitSession(ev: React.FormEvent) {
     ev.preventDefault();
+    if (date > maxDate) {
+      setError('Attendance cannot be marked for a future date.');
+      return;
+    }
     if (found.matched.length > 0) {
       setError(`You entered roll numbers not applied yet. Click "Mark ${found.matched.length} ${word}" or clear the box.`);
       quickRef.current?.focus();
@@ -354,6 +379,7 @@ export default function Attendance() {
                 <Input
                   required
                   type="date"
+                  max={maxDate}
                   value={date}
                   onChange={(e) => {
                     setDate(e.target.value);
@@ -416,6 +442,27 @@ export default function Attendance() {
                 ))}
               </div>
             )}
+            {date > maxDate ? (
+              <div
+                role="alert"
+                className="mt-3 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200"
+              >
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <span>Attendance cannot be marked for a future date.</span>
+              </div>
+            ) : !isCompensatedDay && (holidaysOnDate.length > 0 || isSunday) ? (
+              <div
+                role="status"
+                className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+              >
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  {holidaysOnDate.length > 0
+                    ? `Holiday notice: ${holidaysOnDate.map((h) => h.title).join(', ')} is listed on the academic calendar for this date. Submit only for an approved makeup or special session.`
+                    : `Weekend notice: ${formatDay(date)} is a Sunday with no scheduled compensation day. Submit only if a special session was conducted.`}
+                </span>
+              </div>
+            ) : null}
           </Card>
 
           {/* Two-Panel Mode Switch & Quick Roll Entry */}

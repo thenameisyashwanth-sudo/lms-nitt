@@ -87,7 +87,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const notificationsQuery = useQuery({
     queryKey: ['portal-notifications'],
     enabled: Boolean(user),
-    refetchInterval: 30_000,
+    refetchInterval: activeAssignment?.roleCode === 'STUDENT' ? 15_000 : 30_000,
     refetchOnWindowFocus: true,
     queryFn: async () =>
       (await apiRequest<NotificationsResponse>('/notifications?page=1&limit=25')).data,
@@ -527,6 +527,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               ) : (
                 notificationsList.map((n) => {
                   const targetRoute =
+                    n.entityType === 'OneDayChange' && activeAssignment?.roleCode === 'STUDENT' ? '/' :
                     n.module === 'ACADEMIC_CALENDAR' ? '/academic-calendar' : n.module === 'LEARNING_MATERIALS'
                       ? '/materials'
                       : n.module === 'TIMETABLE'
@@ -559,6 +560,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           markOneReadMutation.mutate(n.id);
                         }
                         setNotifOpen(false);
+                        if (n.entityType === 'OneDayChange') qc.invalidateQueries({ queryKey: ['day'] });
                         navigate(targetRoute);
                       }}
                       className={cn(

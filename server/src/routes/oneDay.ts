@@ -401,18 +401,20 @@ router.post(['/request', '/direct', '/requests/:id/decision'], async (req, res, 
             ];
             const substitute = state.teachers.find((t) => t.id === item.substituteFacultyId);
             if (substitute) recipients.push(substitute.userId);
+            const next = effective(slot, item);
+            const room = state.rooms.find(r => r.id === next.roomId)?.code ?? slot.room.code;
+            const cancelled = item.actionType === 'CANCEL_CLASS';
+            const course = slot.courseOffering.course.code;
+            const original = item.targetDate + ' · ' + slot.startTime + '–' + slot.endTime;
             await notify(
               tx,
               recipients,
               'OneDayChange',
               item.id,
-              'Class change approved',
-              item.label +
-                ' · ' +
-                item.targetDate +
-                ' · ' +
-                item.actionType.toLowerCase().replaceAll('_', ' ') +
-                (item.newDate ? ' → ' + item.newDate : ''),
+              course + (cancelled ? ' · Class cancelled' : ' · Class updated'),
+              cancelled ? original : original + ' → ' + (item.newDate ?? item.targetDate) +
+                ' · ' + next.startTime + '–' + next.endTime + ' · ' + room +
+                (substitute ? ' · Substitute instructor: ' + substitute.user.fullName : ''),
             );
           }
         }

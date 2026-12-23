@@ -425,6 +425,12 @@ describe('LMS-NITT Phase 4 — Module 5A: Semester Assessments, Marks Pipeline &
       }
     }
 
+    const noOpCorrection = await request(app).post('/api/v1/assessments/corrections')
+      .set('Authorization', `Bearer ${studentCse.token}`)
+      .send({ studentMarkId: markRow.id, requestedMarks: 9, reason: 'Requesting unchanged published score.' });
+    expect(noOpCorrection.status).toBe(400);
+    expect(noOpCorrection.body.error.code).toBe('NO_MARK_CHANGE');
+
     const second = await request(app).post('/api/v1/assessments/corrections')
       .set('Authorization', `Bearer ${studentCse.token}`)
       .send({ studentMarkId: markRow.id, requestedMarks: 8, reason: 'Verify the revised total.' });

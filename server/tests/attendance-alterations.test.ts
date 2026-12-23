@@ -53,6 +53,11 @@ it('publishes only personal attendance, edits and exports the register, applies 
       .send({ ...body, records: [{ studentId: roster[0].studentId, status: 'LATE' }] })
       .expect(400);
     await request(app).post(sessions).set(student).send(body).expect(403);
+    await request(app)
+      .post(sessions)
+      .set(faculty)
+      .send({ ...body, date: '2099-01-01' })
+      .expect(409);
     const saved = await request(app).post(sessions).set(faculty).send(body).expect(201);
     const outside=await prisma.courseOffering.findFirstOrThrow({where:{course:{department:{code:'ECE'}}}});
     await request(app).get(path+'/'+outside.id).set(hod).expect(403);
@@ -74,6 +79,28 @@ it('publishes only personal attendance, edits and exports the register, applies 
       .set(faculty)
       .send(body)
       .expect(200);
+    const storedAtt = await prisma.lmsSetting.findUniqueOrThrow({
+      where: { key: 'attendance_offering_v1:' + course.id },
+    });
+    const staleDate = new Date(Date.now() - 20 * 86_400_000).toISOString();
+    await prisma.lmsSetting.update({
+      where: { key: storedAtt.key },
+      data: {
+        value: (storedAtt.value as Array<Record<string, unknown>>).map((row) => ({
+          ...row,
+          recordedAt: staleDate,
+        })) as any,
+      },
+    });
+    await request(app)
+      .patch(sessions + '/' + saved.body.data.id)
+      .set(faculty)
+      .send(body)
+      .expect(409);
+    await prisma.lmsSetting.update({
+      where: { key: storedAtt.key },
+      data: { value: storedAtt.value as any },
+    });
     expect((await get(url, student)).percentage).toBe(100);
     await request(app)
       .get(url + '/export.csv')
@@ -103,9 +130,19 @@ it('publishes only personal attendance, edits and exports the register, applies 
       .set(faculty)
       .send(change)
       .expect(201);
+    const studentAlerts = async () => (await get('/api/v1/notifications?limit=25', student))
+      .notifications.filter((n: { entityId: string }) => n.entityId === proposal.body.data.id);
+    expect(await studentAlerts()).toHaveLength(0);
     const decide = day + '/requests/' + proposal.body.data.id + '/decision';
     await request(app).post(decide).set(dean).send({ decision: 'APPROVE' }).expect(403);
     await request(app).post(decide).set(hod).send({ decision: 'APPROVE' }).expect(200);
+    expect(await studentAlerts()).toEqual([expect.objectContaining({
+      entityType: 'OneDayChange', isRead: false, message: expect.stringContaining('18:30–19:30'),
+    })]);
+    const daily = await get(day + '?from=' + slot.date + '&to=' + slot.date, student);
+    expect(daily.entries.find((s: any) => s.id === slot.id)).toMatchObject({
+      cancelled: false, startTime: '18:30', endTime: '19:30',
+    });
     expect((await get(day + week, student)).overrides[0].startTime).toBe('18:30');
     expect((await get(day + '?from=2026-11-16&to=2026-11-22', student)).overrides).toHaveLength(0);
     const other = (await get(day + week)).entries[1];

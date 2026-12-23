@@ -732,6 +732,10 @@ router.get('/drafts/:id', authenticate, async (req: Request, res: Response, next
         canApprove,
         canPublish: canPublishDraft(auth,draft) && draft.entries.length > 0,
         canWithdraw: departmentHod(auth,draft.departmentId) && draft.status === TimetableStatus.PUBLISHED,
+        canClone:
+          departmentHod(auth, draft.departmentId) &&
+          (draft.status === TimetableStatus.PUBLISHED ||
+            draft.status === TimetableStatus.WITHDRAWN),
         technicalSupportOnly: adminFlag && !deanFlag && !instHod && hodDepts.size === 0,
       },
     });
@@ -812,6 +816,107 @@ router.post('/drafts', authenticate, async (req: Request, res: Response, next) =
     });
 
     sendSuccess(res, created, 201);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/v1/timetables/drafts/:id/clone
+ */
+router.post('/drafts/:id/clone', authenticate, async (req: Request, res: Response, next) => {
+  try {
+    const auth = req.auth!;
+    const source = await prisma.timetableDraft.findUnique({
+      where: { id: String(req.params.id) },
+      include: {
+        entries: true,
+      },
+    });
+    if (!source) {
+      throw new AppError(404, 'TIMETABLE_DRAFT_NOT_FOUND', 'Timetable draft not found.');
+    }
+    if (!departmentHod(auth, source.departmentId)) {
+      throw new AppError(403, 'FORBIDDEN', 'Only the department HoD may clone its timetable.');
+    }
+    if (
+      source.status !== TimetableStatus.PUBLISHED &&
+      source.status !== TimetableStatus.WITHDRAWN
+    ) {
+      throw new AppError(
+        409,
+        'INVALID_STATE_TRANSITION',
+        'Only published or withdrawn timetables can be cloned into a new revision.'
+      );
+    }
+
+    const cloned = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM semesters WHERE id = ${source.semesterId} FOR UPDATE`;
+      const agg = await tx.timetableDraft.aggregate({
+        where: { semesterId: source.semesterId, departmentId: source.departmentId },
+        _max: { versionNumber: true },
+      });
+      const versionNumber = (agg._max.versionNumber ?? 0) + 1;
+      const baseTitle = source.title.replace(/\s*\(Rev v\d+\)$/i, '').slice(0, 120);
+
+      const created = await tx.timetableDraft.create({
+        data: {
+          semesterId: source.semesterId,
+          departmentId: source.departmentId,
+          programmeId: source.programmeId,
+          section: source.section,
+          batchLabel: source.batchLabel,
+          title: `${baseTitle} (Rev v${versionNumber})`,
+          versionNumber,
+          isDepartmentProposal: true,
+          status: TimetableStatus.DRAFT,
+          createdById: auth.user.id,
+        },
+      });
+
+      if (source.entries.length > 0) {
+        await tx.timetableEntry.createMany({
+          data: source.entries.map((e) => ({
+            draftId: created.id,
+            courseOfferingId: e.courseOfferingId,
+            facultyId: e.facultyId,
+            roomId: e.roomId,
+            dayOfWeek: e.dayOfWeek,
+            startTime: e.startTime,
+            endTime: e.endTime,
+            slotLabel: e.slotLabel,
+          })),
+        });
+      }
+
+      await recomputeDraftConflicts(created.id, tx);
+
+      const full = await tx.timetableDraft.findUniqueOrThrow({
+        where: { id: created.id },
+        include: draftDetailInclude,
+      });
+
+      await auditLog({
+        action: 'CLONE_TIMETABLE_DRAFT',
+        module: 'TIMETABLE',
+        auditScope: AuditScope.DEPARTMENT,
+        departmentId: source.departmentId,
+        entityType: 'TimetableDraft',
+        entityId: created.id,
+        newValue: {
+          sourceDraftId: source.id,
+          sourceVersion: source.versionNumber,
+          versionNumber: full.versionNumber,
+          copiedEntries: source.entries.length,
+        },
+        req,
+        tx,
+      });
+
+      return full;
+    });
+
+    sendSuccess(res, cloned, 201);
   } catch (err) {
     next(err);
   }
@@ -1343,8 +1448,7 @@ router.get('/change-requests', authenticate, async (req: Request, res: Response,
     const hasAcademicRole =
       instHod ||
       hodDepts.size > 0 ||
-      hasRole(auth, RoleCode.FACULTY) ||
-      hasRole(auth, RoleCode.STUDENT);
+      hasRole(auth, RoleCode.FACULTY);
 
     if (!hasAcademicRole) {
       throw new AppError(403, 'FORBIDDEN', 'Change requests are restricted to academic roles.');
@@ -1414,20 +1518,18 @@ router.get('/change-requests', authenticate, async (req: Request, res: Response,
 
 /**
  * POST /api/v1/timetables/change-requests
- * Students and faculty request changes from their department head.
+ * Faculty only; requests changes from their department head (at most 1 open request per timetable).
  */
 router.post('/change-requests', authenticate, async (req: Request, res: Response, next) => {
   try {
     const auth = req.auth!;
-    const hasAcademicRole =
-      hasRole(auth, RoleCode.FACULTY) ||
-      hasRole(auth, RoleCode.STUDENT);
+    const hasAcademicRole = hasRole(auth, RoleCode.FACULTY);
 
     if (hasRole(auth,RoleCode.HOD) || isDean(auth) || !hasAcademicRole || !auth.permissionSet.has('timetable:request_change')) {
       throw new AppError(
         403,
         'FORBIDDEN',
-        'Only students and faculty may submit timetable change requests.'
+        'Only faculty may submit timetable change requests.'
       );
     }
 
@@ -1443,6 +1545,22 @@ router.post('/change-requests', authenticate, async (req: Request, res: Response
       throw new AppError(403, 'FORBIDDEN', 'Choose a published timetable available to you.');
     }
     const created = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM timetable_drafts WHERE id = ${draft.id} FOR UPDATE`;
+      const existingPending = await tx.timetableChangeRequest.findFirst({
+        where: {
+          draftId: draft.id,
+          requestedById: auth.user.id,
+          status: { in: [ChangeRequestStatus.PENDING, ChangeRequestStatus.UNDER_REVIEW] },
+        },
+      });
+      if (existingPending) {
+        throw new AppError(
+          409,
+          'PENDING_CHANGE_REQUEST_EXISTS',
+          'You already have a pending change request for this timetable.'
+        );
+      }
+
       const reqRecord = await tx.timetableChangeRequest.create({
         data: {
           draftId: draft.id,

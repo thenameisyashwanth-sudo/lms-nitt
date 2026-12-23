@@ -3,7 +3,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
+  BookOpen,
+  Building2,
   CheckCircle2,
+  ChevronLeft,
   Edit3,
   FileSpreadsheet,
   Globe,
@@ -11,6 +14,7 @@ import {
   MessageSquarePlus,
   Plus,
   Save,
+  Search,
   ShieldCheck,
   X,
   XCircle,
@@ -124,23 +128,29 @@ export function AssessmentsPage() {
   }, [allOfferings]);
 
   const [deptFilter, setDeptFilter] = useState('');
+  const [courseSearch, setCourseSearch] = useState('');
   const [selectedSemFilter, setSemFilter] = useState<string | null>(null);
   const semFilter =
     selectedSemFilter ?? availableSemesters.find((s) => s.isActive)?.id ?? '';
 
-  const offerings = useMemo(
-    () =>
-      allOfferings.filter(
-        (o) =>
-          (!deptFilter || o.course.department.id === deptFilter) &&
-          (!semFilter || o.semester.id === semFilter)
-      ),
-    [allOfferings, deptFilter, semFilter]
+  const offeringsInSemester = useMemo(
+    () => allOfferings.filter((o) => !semFilter || o.semester.id === semFilter),
+    [allOfferings, semFilter]
   );
 
+  const offerings = useMemo(
+    () =>
+      offeringsInSemester.filter(
+        (o) => !deptFilter || o.course.department.id === deptFilter
+      ),
+    [offeringsInSemester, deptFilter]
+  );
+
+  const requiresExplicitSelection = isDean || availableDepts.length > 1;
   const [selectedOfferingId, setSelectedOfferingId] = useState('');
   const activeOffering =
-    offerings.find((o) => o.id === selectedOfferingId) ?? offerings[0] ?? null;
+    offerings.find((o) => o.id === selectedOfferingId) ??
+    (requiresExplicitSelection ? null : offerings[0] ?? null);
   const activeOfferingId = activeOffering?.id ?? '';
 
   const [selectedComponentId, setSelectedComponentId] = useState('');
@@ -150,6 +160,37 @@ export function AssessmentsPage() {
   const [dirtyMarks, setDirtyMarks] = useState(false);
   const syncedKeyRef = useRef<string>('');
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
+
+  useEffect(() => {
+    setDeptFilter('');
+    setCourseSearch('');
+    setSelectedOfferingId('');
+    setSelectedComponentId('');
+    setDraftMarks({});
+    setDirtyMarks(false);
+    syncedKeyRef.current = '';
+  }, [activeAssignment?.id]);
+
+  const deptCourseCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const o of offeringsInSemester) {
+      counts.set(o.course.department.id, (counts.get(o.course.department.id) ?? 0) + 1);
+    }
+    return counts;
+  }, [offeringsInSemester]);
+
+  const visiblePickerOfferings = useMemo(() => {
+    const q = courseSearch.trim().toLowerCase();
+    return offerings.filter((o) => {
+      if (!q) return true;
+      return (
+        o.course.code.toLowerCase().includes(q) ||
+        o.course.title.toLowerCase().includes(q) ||
+        o.course.department.code.toLowerCase().includes(q) ||
+        o.course.department.name.toLowerCase().includes(q)
+      );
+    });
+  }, [offerings, courseSearch]);
 
   // Component modal
   const [compModal, setCompModal] = useState<{
@@ -637,10 +678,14 @@ export function AssessmentsPage() {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => handleExport(isStudent ? undefined : activeOfferingId)}
+            onClick={() => handleExport(isStudent ? undefined : activeOfferingId || undefined)}
           >
             <FileSpreadsheet className="h-3.5 w-3.5" />
-            {isStudent ? 'Export My Results CSV' : 'Export Marks CSV'}
+            {isStudent
+              ? 'Export My Results CSV'
+              : activeOfferingId
+              ? 'Export Course Marks CSV'
+              : 'Export All Marks CSV'}
           </Button>
         )}
       </div>
@@ -835,29 +880,8 @@ export function AssessmentsPage() {
       {/* TAB 2 (FACULTY / HOD / DEAN): COURSE MARKS */}
       {tab === 'marks' && !isStudent && (
         <div className="space-y-5">
-          <section aria-label="Course selection" className="flex flex-wrap items-end gap-4 rounded-md border border-border bg-canvas-surface p-4 text-xs font-medium text-text-secondary sm:p-5">
-              {availableDepts.length > 1 && (
-                <label className="grid min-w-0 gap-1.5">Department
-                <SelectInput
-                  aria-label="Filter assessment courses by department"
-                  value={deptFilter}
-                  onChange={(e) =>
-                    confirmDiscardIfDirty(() => {
-                      setDeptFilter(e.target.value);
-                      setSelectedOfferingId('');
-                      setSelectedComponentId('');
-                    })
-                  }
-                  className="w-full"
-                >
-                  <option value="">All Departments</option>
-                  {availableDepts.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.code} — {d.name}
-                    </option>
-                  ))}
-                </SelectInput></label>
-              )}
+          {!requiresExplicitSelection ? (
+            <section aria-label="Course selection" className="flex flex-wrap items-end gap-4 rounded-md border border-border bg-canvas-surface p-4 text-xs font-medium text-text-secondary sm:p-5">
               {availableSemesters.length > 0 && (
                 <label className="grid min-w-0 gap-1.5">Semester
                 <SelectInput
@@ -880,40 +904,109 @@ export function AssessmentsPage() {
                   ))}
                 </SelectInput></label>
               )}
-            <label className="grid min-w-0 flex-[2_1_16rem] gap-1.5">Course offering
-              <SelectInput value={activeOfferingId} onChange={e => confirmDiscardIfDirty(() => {
-                setSelectedOfferingId(e.target.value);
-                setSelectedComponentId('');
-              })}>
-                {!offerings.length && <option value="">No course offerings</option>}
-                {offerings.map(o => <option key={o.id} value={o.id}>
-                  {o.course.department.code} · {o.course.code} — {o.course.title} (Section {o.section})
-                </option>)}
-              </SelectInput>
-            </label>
-            {caps?.canCreateComponent && (instructor || (!caps.isAssignedFaculty && hasPermission('assessment:create'))) && (
-              <Button
-                size="sm"
-                onClick={() => {
-                  setInternal(Boolean(instructor));
-                  setCompName('');
-                  setCompMaxMarks('20');
-                  setCompWeightage('20');
-                  setCompModal({ open: true, editingId: null });
-                }}
-                className="bg-[#174650] hover:bg-[#103841] text-white"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add Component
-              </Button>
-            )}
-          </section>
+              <label className="grid min-w-0 flex-[2_1_16rem] gap-1.5">Course offering
+                <SelectInput value={activeOfferingId} onChange={e => confirmDiscardIfDirty(() => {
+                  setSelectedOfferingId(e.target.value);
+                  setSelectedComponentId('');
+                })}>
+                  {!offerings.length && <option value="">No course offerings</option>}
+                  {offerings.map(o => <option key={o.id} value={o.id}>
+                    {o.course.department.code} · {o.course.code} — {o.course.title} (Section {o.section})
+                  </option>)}
+                </SelectInput>
+              </label>
+              {caps?.canCreateComponent && (instructor || (!caps.isAssignedFaculty && hasPermission('assessment:create'))) && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setInternal(Boolean(instructor));
+                    setCompName('');
+                    setCompMaxMarks('20');
+                    setCompWeightage('20');
+                    setCompModal({ open: true, editingId: null });
+                  }}
+                  className="bg-[#174650] hover:bg-[#103841] text-white"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Component
+                </Button>
+              )}
+            </section>
+          ) : activeOffering ? (
+            <section aria-label="Selected course" className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-md border border-border bg-canvas-surface p-4 sm:p-5">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="navy">{activeOffering.course.department.code}</Badge>
+                  <span className="text-xs font-semibold tabular-nums text-[#0F294A] dark:text-[#38BDF8]">
+                    {activeOffering.course.code}
+                  </span>
+                  <span className="text-xs text-text-muted">
+                    Sec {activeOffering.section} · {activeOffering.semester.name} ({activeOffering.semester.academicYear.label})
+                  </span>
+                </div>
+                <h2 className="font-sans text-base font-semibold text-text-primary truncate">
+                  {activeOffering.course.title}
+                </h2>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {offerings.length > 1 && (
+                  <SelectInput
+                    aria-label="Switch course offering"
+                    value={activeOfferingId}
+                    onChange={(e) =>
+                      confirmDiscardIfDirty(() => {
+                        setSelectedOfferingId(e.target.value);
+                        setSelectedComponentId('');
+                      })
+                    }
+                    className="w-full sm:w-64"
+                  >
+                    {offerings.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.course.code} — {o.course.title} (Sec {o.section})
+                      </option>
+                    ))}
+                  </SelectInput>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    confirmDiscardIfDirty(() => {
+                      setSelectedOfferingId('');
+                      setSelectedComponentId('');
+                    })
+                  }
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  Change Course
+                </Button>
+                {caps?.canCreateComponent && (instructor || (!caps.isAssignedFaculty && hasPermission('assessment:create'))) && (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setInternal(Boolean(instructor));
+                      setCompName('');
+                      setCompMaxMarks('20');
+                      setCompWeightage('20');
+                      setCompModal({ open: true, editingId: null });
+                    }}
+                    className="bg-[#174650] hover:bg-[#103841] text-white"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Component
+                  </Button>
+                )}
+              </div>
+            </section>
+          ) : null}
 
-          {contextsQuery.isLoading || courseMarksQuery.isLoading ? (
+          {contextsQuery.isLoading || (Boolean(activeOfferingId) && courseMarksQuery.isLoading) ? (
             <Card>
               <TableSkeleton rows={5} cols={5} />
             </Card>
-          ) : contextsQuery.isError || courseMarksQuery.isError ? (
+          ) : contextsQuery.isError || (Boolean(activeOfferingId) && courseMarksQuery.isError) ? (
             <Card className="flex items-center justify-between gap-3 p-5">
               <p className="text-sm text-[#BE123C]">
                 Unable to load course assessments. Please retry.
@@ -923,12 +1016,168 @@ export function AssessmentsPage() {
                 size="sm"
                 onClick={() => {
                   contextsQuery.refetch();
-                  courseMarksQuery.refetch();
+                  if (activeOfferingId) courseMarksQuery.refetch();
                 }}
               >
                 Retry
               </Button>
             </Card>
+          ) : !activeOffering ? (
+            <div className="space-y-4">
+              <Card>
+                <CardContent className="p-5 sm:p-6 space-y-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-sans text-base font-semibold text-text-primary">
+                        {deptFilter
+                          ? `${availableDepts.find((d) => d.id === deptFilter)?.code ?? ''} — ${
+                              availableDepts.find((d) => d.id === deptFilter)?.name ?? 'Department Courses'
+                            }`
+                          : 'Select a Department or Course Offering'}
+                      </h2>
+                      <p className="mt-1 text-xs text-text-secondary">
+                        {deptFilter
+                          ? 'Choose a course offering below to inspect components, approve final marks, or publish results.'
+                          : 'Choose a department below or search directly for any course code or title to view its marks register.'}
+                      </p>
+                    </div>
+                    {deptFilter && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setDeptFilter('');
+                          setCourseSearch('');
+                        }}
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                        All Departments
+                      </Button>
+                    )}
+                  </div>
+
+                  {(allOfferings.length > 0 || availableSemesters.length > 0) && (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="relative flex-1 max-w-md">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" />
+                        <Input
+                          aria-label="Search course offerings or departments"
+                          placeholder="Search by course code, title, or department (e.g., CS301, CSE)..."
+                          value={courseSearch}
+                          onChange={(e) => setCourseSearch(e.target.value)}
+                          className="pl-9"
+                        />
+                      </div>
+                      {availableSemesters.length > 0 && (
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-xs font-medium text-text-secondary">Semester</span>
+                          <SelectInput
+                            aria-label="Filter assessment courses by semester"
+                            value={semFilter}
+                            onChange={(e) => {
+                              setSemFilter(e.target.value);
+                              setSelectedOfferingId('');
+                              setSelectedComponentId('');
+                            }}
+                            className="w-48"
+                          >
+                            <option value="">All Semesters</option>
+                            {availableSemesters.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.name} ({s.yearLabel})
+                              </option>
+                            ))}
+                          </SelectInput>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {!offeringsInSemester.length ? (
+                    <div className="rounded-md border border-dashed border-border p-8 text-center space-y-2">
+                      <div className="text-sm font-medium text-text-primary">
+                        No course offerings in this semester
+                      </div>
+                      <p className="text-xs text-text-muted">
+                        Select another semester from the filter bar above.
+                      </p>
+                    </div>
+                  ) : !deptFilter && !courseSearch.trim() ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {availableDepts.map((d) => {
+                        const count = deptCourseCounts.get(d.id) ?? 0;
+                        if (count === 0) return null;
+                        return (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => setDeptFilter(d.id)}
+                            className="group flex items-start justify-between gap-3 rounded-lg border border-border bg-canvas p-4 text-left transition-colors hover:border-[#ac915d] hover:bg-canvas-subtle"
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex items-center gap-2">
+                                <Badge variant="navy">{d.code}</Badge>
+                                <span className="text-xs text-text-muted tabular-nums">
+                                  {count} {count === 1 ? 'course' : 'courses'}
+                                </span>
+                              </div>
+                              <div className="text-sm font-semibold text-text-primary line-clamp-1">
+                                {d.name}
+                              </div>
+                            </div>
+                            <Building2 className="h-4 w-4 shrink-0 text-text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-text-primary" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : visiblePickerOfferings.length === 0 ? (
+                    <div className="rounded-md border border-dashed border-border p-8 text-center space-y-2">
+                      <div className="text-sm font-medium text-text-primary">
+                        No matching course offerings found
+                      </div>
+                      <p className="text-xs text-text-muted">
+                        Try another search term or reset your department filter.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {visiblePickerOfferings.map((o) => (
+                        <button
+                          key={o.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedOfferingId(o.id);
+                            setSelectedComponentId('');
+                          }}
+                          className="group flex items-center justify-between gap-3 rounded-lg border border-border bg-canvas p-4 text-left transition-colors hover:border-[#ac915d] hover:bg-canvas-subtle"
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge variant="default">{o.course.department.code}</Badge>
+                              <span className="text-xs font-semibold tabular-nums text-[#0F294A] dark:text-[#38BDF8]">
+                                {o.course.code}
+                              </span>
+                              <span className="text-xs text-text-muted">
+                                · Sec {o.section} · {o.semester.name}
+                              </span>
+                            </div>
+                            <div className="text-sm font-semibold text-text-primary truncate">
+                              {o.course.title}
+                            </div>
+                          </div>
+                          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
+                            <BookOpen className="h-3.5 w-3.5" />
+                            View
+                            <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
           ) : components.length === 0 ? (
             <Card className="p-10 text-center space-y-2">
               <div className="text-sm font-semibold">No assessment components defined yet</div>
@@ -1648,6 +1897,14 @@ export function AssessmentsPage() {
                 onChange={(e) => setCorrRequestedMarks(e.target.value)}
                 className="font-mono"
               />
+              {corrModal &&
+                corrModal.currentMarks !== null &&
+                corrRequestedMarks.trim() !== '' &&
+                Number(corrRequestedMarks) === corrModal.currentMarks && (
+                  <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                    Requested marks match the current published score. Enter a different value.
+                  </p>
+                )}
             </div>
             <div className="space-y-1">
               <label className="text-xs font-semibold">Reason</label>
@@ -1666,7 +1923,13 @@ export function AssessmentsPage() {
               </Button>
               <Button
                 type="submit"
-                disabled={createCorrectionMutation.isPending}
+                disabled={
+                  createCorrectionMutation.isPending ||
+                  (corrModal !== null &&
+                    corrModal.currentMarks !== null &&
+                    corrRequestedMarks.trim() !== '' &&
+                    Number(corrRequestedMarks) === corrModal.currentMarks)
+                }
                 className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
               >
                 Submit Request

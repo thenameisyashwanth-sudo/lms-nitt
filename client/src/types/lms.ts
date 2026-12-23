@@ -490,6 +490,7 @@ export interface TimetableDraftDetail extends TimetableDraftSummary {
     canApprove: boolean;
     canPublish: boolean;
     canWithdraw: boolean;
+    canClone?: boolean;
     technicalSupportOnly: boolean;
   };
 }

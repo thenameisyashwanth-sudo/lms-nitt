@@ -327,7 +327,6 @@ export const ROLE_PERMISSIONS_MAP: Record<RoleCode, string[]> = {
     'material:view_published',
     'material:download',
     'timetable:view_published',
-    'timetable:request_change',
     'timetable:export',
     'marks:view_own_published',
     'marks:request_correction',

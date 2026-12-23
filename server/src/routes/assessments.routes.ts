@@ -1617,6 +1617,18 @@ router.post('/corrections', authenticate, async (req: Request, res: Response, ne
       );
     }
 
+    if (
+      !mark.isAbsent &&
+      mark.marksObtained !== null &&
+      Number(mark.marksObtained) === input.requestedMarks
+    ) {
+      throw new AppError(
+        400,
+        'NO_MARK_CHANGE',
+        'Requested marks must differ from the current published marks.'
+      );
+    }
+
     const created = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM student_marks WHERE id = ${mark.id} FOR UPDATE`;
       const existingPending = await tx.markCorrectionRequest.findFirst({
