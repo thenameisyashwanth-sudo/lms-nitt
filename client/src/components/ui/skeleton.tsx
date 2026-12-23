@@ -35,7 +35,7 @@ export function PaginationBar({
   if (!meta || !meta.total) return null;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-text-secondary">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs sm:px-5 text-text-secondary">
       <span className="tabular-nums">
         Page {meta.page} of {meta.totalPages} · {meta.total} total record{meta.total === 1 ? '' : 's'}
       </span>

@@ -6,7 +6,7 @@ import { useToast } from '@/context/ToastContext';
 import { apiRequest } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { SelectInput } from '@/components/ui/input';
+import { SelectInput, Textarea } from '@/components/ui/input';
 import type { PhdScholarItem } from '@/types/lms';
 
 type Person = {
@@ -122,7 +122,7 @@ export function DoctoralPanel({ scholar, refresh }: { scholar: PhdScholarItem; r
     </label>
   );
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-y border-border py-3">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
       <CommitteeStatus scholar={scholar} />
       {action && (
         <Button
@@ -242,8 +242,8 @@ export function DoctoralPanel({ scholar, refresh }: { scholar: PhdScholarItem; r
                   {returning && (
                     <label className="block text-sm">
                       Reason for returning the proposal
-                      <textarea
-                        className="mt-2 w-full rounded border border-border bg-canvas p-3"
+                      <Textarea
+                        className="mt-2"
                         required
                         maxLength={500}
                         value={reason}

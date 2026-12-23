@@ -110,7 +110,7 @@ function DirectoryResults({group, query, assignment}: {group:string; query:strin
             <div className="space-y-3 border-t border-border p-5 text-sm">
               {f && <p>{f.designation} · {f.department.name}</p>}
               <h3 className="font-semibold">Active appointments</h3>
-              {person.appointments.map(a=><p key={a.title+(a.department??'')}>{a.title} {a.department} · Since {new Date(a.since).toLocaleDateString('en-IN')}</p>)}
+              {person.appointments.map(a=><p key={a.title+(a.department??'')}>{a.title} {a.department} · Since {date(a.since)}</p>)}
               {f && <>
                 <h3 className="font-semibold">Current teaching</h3>
                 {!f.courseAssignments.length && <p>No current courses assigned.</p>}

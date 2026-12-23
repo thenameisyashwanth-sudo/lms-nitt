@@ -2,10 +2,23 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest, downloadAuthorizedFile } from '@/lib/api';
+import { ChevronDown, Download } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, CardHeader } from '@/components/ui/card';
+import { Input, SelectInput, Textarea } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import './academicTools.css';
 export const todayIST = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+export const formatDay = (d: string) =>
+  new Date(d).toLocaleDateString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
 export const dayPath = '/timetables/one-day-alterations';
 const actions: Record<string, string> = {
   CANCEL_CLASS: 'Cancel class',
@@ -52,6 +65,13 @@ export type DayData = {
   requests: Change[];
   rooms: { id: string; code: string }[];
   teachers: { id: string; name: string }[];
+};
+const alertText = 'text-sm font-medium text-[#BE123C] dark:text-[#FDA4AF]';
+const fieldLabel = 'grid gap-1.5 text-xs font-semibold text-text-secondary';
+const statusBadge: Record<string, 'warning' | 'success' | 'danger'> = {
+  PENDING: 'warning',
+  APPROVED: 'success',
+  REJECTED: 'danger',
 };
 export function DayChanges({ department, semester }: { department: string; semester: string }) {
   const { activeAssignment: a } = useAuth();
@@ -101,12 +121,15 @@ export function DayChanges({ department, semester }: { department: string; semes
   }
   if (a?.scopeType === 'PHD_COMMITTEE' || a?.scopeType === 'PROJECT_PANEL') return null;
   return (
-    <div className="academic-tools">
-      <section>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2>Classes by date</h2>
-          <input
-            className="max-w-48"
+    <>
+      <Card className="overflow-hidden">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
+          <div>
+            <h2 className="text-base font-semibold">Classes by date</h2>
+            {date && <p className="mt-1 text-[13px] text-text-muted">{formatDay(date)}</p>}
+          </div>
+          <Input
+            className="w-full sm:w-44"
             aria-label="Schedule date"
             type="date"
             value={date}
@@ -115,123 +138,177 @@ export function DayChanges({ department, semester }: { department: string; semes
               setNotice('');
             }}
           />
-        </div>
-        {query.isError && (
-          <p role="alert">
-            Schedule unavailable. <button onClick={() => query.refetch()}>Retry</button>
-          </p>
+        </CardHeader>
+        {query.isLoading && (
+          <div className="p-4 sm:p-5">
+            <Skeleton className="h-16" />
+          </div>
         )}
-        {data && !rows.length && <p>No active classes on this date.</p>}
-        {rows.map((s) => (
-          <div key={s.id + s.changeId} className="academic-row">
-            <div>
-              <strong>
-                {s.startTime}–{s.endTime} · {s.code} · {s.section}
-              </strong>
-              <p>
-                {s.teacher} · {s.room}
-              </p>
-              {s.changeId && (
-                <strong className="text-amber-700 dark:text-amber-300">
-                  {s.actionType === 'SUBSTITUTE_FACULTY'
-                    ? 'Substitute instructor'
-                    : s.cancelled
-                      ? s.newDate
-                        ? 'Moved to ' + s.newDate
-                        : 'Cancelled'
-                      : s.actionType === 'SWAP_ROOM'
-                        ? 'Room changed'
-                        : 'Rescheduled'}{' '}
-                  · {date} only
-                </strong>
+        {query.isError && (
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
+            <p role="alert" className={alertText}>
+              Schedule unavailable.
+            </p>
+            <Button variant="outline" size="sm" onClick={() => query.refetch()}>
+              Retry
+            </Button>
+          </div>
+        )}
+        {data && !rows.length && (
+          <p className="px-5 py-8 text-center text-sm text-text-secondary">No active classes on this date.</p>
+        )}
+        <ul className="divide-y divide-border empty:hidden">
+          {rows.map((s) => (
+            <li key={s.id + s.changeId} className="att-row">
+              <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1 sm:flex-row sm:gap-5">
+                <span className="shrink-0 text-sm font-semibold text-[#0F294A] sm:w-24 dark:text-[#38BDF8]">
+                  {s.startTime}–{s.endTime}
+                </span>
+                <div className="min-w-0">
+                  <p className={'text-sm font-semibold' + (s.cancelled ? ' line-through decoration-text-muted' : '')}>
+                    {s.code} · {s.title} · Section {s.section}
+                  </p>
+                  <p className="mt-0.5 text-sm text-text-secondary">
+                    {s.teacher} · {s.room}
+                  </p>
+                  {s.changeId && (
+                    <Badge variant="warning" className="mt-2">
+                      {s.actionType === 'SUBSTITUTE_FACULTY'
+                        ? 'Substitute instructor'
+                        : s.cancelled
+                          ? s.newDate
+                            ? 'Moved to ' + formatDay(s.newDate)
+                            : 'Cancelled'
+                          : s.actionType === 'SWAP_ROOM'
+                            ? 'Room changed'
+                            : 'Rescheduled'}{' '}
+                      · {formatDay(date)} only
+                    </Badge>
+                  )}
+                </div>
+              </div>
+              {!s.changeId && (hod || s.canRequest) && (
+                <Button variant="outline" size="sm" onClick={() => open(s)}>
+                  {hod ? 'Change class' : 'Request 1-day alteration'}
+                </Button>
               )}
+            </li>
+          ))}
+        </ul>
+        {rows.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-canvas px-4 py-3 sm:px-5">
+            <div className="flex flex-wrap gap-2">
+              {['csv', 'ics'].map((format) => (
+                <Button
+                  key={format}
+                  variant="ghost"
+                  size="sm"
+                  onClick={() =>
+                    downloadAuthorizedFile(url + '&format=' + format, 'classes.' + format).catch((e) =>
+                      setError(e.message),
+                    )
+                  }
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Day · {format.toUpperCase()}
+                </Button>
+              ))}
             </div>
-            {!s.changeId && (hod || s.canRequest) && (
-              <Button variant="outline" onClick={() => open(s)}>
-                {hod ? 'Change class' : 'Request 1-day alteration'}
+            {hod && (
+              <Button size="sm" onClick={() => open(null)}>
+                Move full department day
               </Button>
             )}
+            {rows.some((s) => s.changeId) && (
+              <p className="w-full text-xs text-text-secondary">
+                Temporary adjustment · The regular weekly timetable resumes next week.
+              </p>
+            )}
           </div>
-        ))}
-        {rows.some((s) => s.changeId) && (
-          <p>Temporary adjustment · The regular weekly timetable resumes next week.</p>
         )}
-        <div className="flex flex-wrap gap-2">
-          {hod && !!rows.length && <Button onClick={() => open(null)}>Move full department day</Button>}
-          {rows.length > 0 &&
-            ['csv', 'ics'].map((format) => (
-              <Button
-                key={format}
-                variant="outline"
-                onClick={() =>
-                  downloadAuthorizedFile(url + '&format=' + format, 'classes.' + format).catch((e) =>
-                    setError(e.message),
-                  )
-                }
-              >
-                Day · {format.toUpperCase()}
-              </Button>
-            ))}
-        </div>
         {(teacher || hod) && (
-          <details>
-            <summary>
+          <details className="att-details border-t border-border">
+            <summary className="px-4 py-4 sm:px-5">
               {hod ? 'Department alterations' : 'My 1-day requests'} · {data?.requests.length ?? 0}
+              <ChevronDown aria-hidden="true" />
             </summary>
-            {data?.requests.map((r) => (
-              <div className="academic-row" key={r.id}>
-                <div>
-                  <strong>
-                    {r.label} · {r.targetDate} · {r.status.toLowerCase()}
-                  </strong>
-                  <p>
-                    {[
-                      actions[r.actionType],
-                      r.newDate,
-                      r.newStartTime,
-                      r.newEndTime,
-                      data.rooms.find((x) => x.id === r.newRoomId)?.code,
-                      data.teachers.find((x) => x.id === r.substituteFacultyId)?.name,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
-                  <p>{r.reason}</p>
-                  {r.reviewNote && <p>HoD · {r.reviewNote}</p>}
-                  {r.clash && <p role="alert">{r.clash}</p>}
-                </div>
-                {hod && r.status === 'PENDING' && (
-                  <form
-                    className="flex flex-wrap gap-2"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void submit('/requests/' + r.id + '/decision', {
-                        decision: (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value'),
-                        reviewNote: new FormData(e.currentTarget).get('reviewNote'),
-                      });
-                    }}
-                  >
-                    <input
-                      name="reviewNote"
-                      placeholder="Remarks (optional)"
-                      aria-label="Review remarks"
-                      maxLength={500}
-                    />
-                    <Button type="submit" value="APPROVE" disabled={busy || !!r.clash}>
-                      Approve
-                    </Button>
-                    <Button type="submit" value="REJECT" variant="outline" disabled={busy}>
-                      Reject
-                    </Button>
-                  </form>
-                )}
-              </div>
-            ))}
+            {data && !data.requests.length && (
+              <p className="border-t border-border px-5 py-6 text-center text-sm text-text-secondary">
+                No 1-day alterations to show.
+              </p>
+            )}
+            <ul className="divide-y divide-border border-t border-border empty:hidden">
+              {data?.requests.map((r) => (
+                <li className="att-row items-start" key={r.id}>
+                  <div className="min-w-0 flex-1 basis-64 space-y-1 text-sm text-text-secondary">
+                    <p className="flex flex-wrap items-center gap-2 font-semibold text-text-primary">
+                      {r.label} · {formatDay(r.targetDate)}
+                      <Badge variant={statusBadge[r.status] ?? 'default'} className="capitalize">
+                        {r.status.toLowerCase()}
+                      </Badge>
+                    </p>
+                    <p>
+                      {[
+                        actions[r.actionType],
+                        r.newDate && formatDay(r.newDate),
+                        r.newStartTime,
+                        r.newEndTime,
+                        data.rooms.find((x) => x.id === r.newRoomId)?.code,
+                        data.teachers.find((x) => x.id === r.substituteFacultyId)?.name,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                    <p>{r.reason}</p>
+                    {r.reviewNote && <p>HoD · {r.reviewNote}</p>}
+                    {r.clash && (
+                      <p role="alert" className={alertText}>
+                        {r.clash}
+                      </p>
+                    )}
+                  </div>
+                  {hod && r.status === 'PENDING' && (
+                    <form
+                      className="flex w-full flex-wrap gap-2 md:w-[26rem] md:flex-nowrap"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void submit('/requests/' + r.id + '/decision', {
+                          decision: (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value'),
+                          reviewNote: new FormData(e.currentTarget).get('reviewNote'),
+                        });
+                      }}
+                    >
+                      <Input
+                        className="h-9 min-w-0 flex-1 basis-full md:basis-0"
+                        name="reviewNote"
+                        placeholder="Remarks (optional)"
+                        aria-label="Review remarks"
+                        maxLength={500}
+                      />
+                      <Button type="submit" value="APPROVE" disabled={busy || !!r.clash}>
+                        Approve
+                      </Button>
+                      <Button type="submit" value="REJECT" variant="outline" disabled={busy}>
+                        Reject
+                      </Button>
+                    </form>
+                  )}
+                </li>
+              ))}
+            </ul>
           </details>
         )}
-        {notice && <p role="status">{notice}</p>}
-        {error && chosen === undefined && <p role="alert">{error}</p>}
-      </section>
+        {notice && (
+          <p role="status" className="border-t border-border px-4 py-3 text-sm font-medium sm:px-5">
+            {notice}
+          </p>
+        )}
+        {error && chosen === undefined && (
+          <p role="alert" className={alertText + ' border-t border-border px-4 py-3 sm:px-5'}>
+            {error}
+          </p>
+        )}
+      </Card>
       <Dialog
         open={chosen !== undefined}
         onOpenChange={(v) => {
@@ -241,11 +318,11 @@ export function DayChanges({ department, semester }: { department: string; semes
         <DialogContent aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle>
-              {chosen ? chosen.code + ' · ' + date : 'Move all department classes · ' + date}
+              {chosen ? chosen.code + ' · ' + formatDay(date) : 'Move all department classes · ' + formatDay(date)}
             </DialogTitle>
           </DialogHeader>
           <form
-            className="academic-tools"
+            className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault();
               const fields = Object.fromEntries(new FormData(e.currentTarget));
@@ -258,9 +335,9 @@ export function DayChanges({ department, semester }: { department: string; semes
             }}
           >
             {chosen && (
-              <label>
+              <label className={fieldLabel}>
                 Change
-                <select value={action} onChange={(e) => setAction(e.target.value)}>
+                <SelectInput value={action} onChange={(e) => setAction(e.target.value)}>
                   {Object.entries(actions)
                     .filter(([v]) => v !== 'FULL_DAY')
                     .map(([v, l]) => (
@@ -268,64 +345,64 @@ export function DayChanges({ department, semester }: { department: string; semes
                         {l}
                       </option>
                     ))}
-                </select>
+                </SelectInput>
               </label>
             )}
             {['RESCHEDULE_SLOT', 'FULL_DAY'].includes(action) && (
-              <label>
+              <label className={fieldLabel}>
                 New date
-                <input type="date" required name="newDate" defaultValue={date} />
+                <Input type="date" required name="newDate" defaultValue={date} />
               </label>
             )}
             {action === 'RESCHEDULE_SLOT' && (
               <div className="grid grid-cols-2 gap-3">
-                <label>
+                <label className={fieldLabel}>
                   Start
-                  <input name="newStartTime" type="time" required defaultValue={chosen?.startTime} />
+                  <Input name="newStartTime" type="time" required defaultValue={chosen?.startTime} />
                 </label>
-                <label>
+                <label className={fieldLabel}>
                   End
-                  <input name="newEndTime" type="time" required defaultValue={chosen?.endTime} />
+                  <Input name="newEndTime" type="time" required defaultValue={chosen?.endTime} />
                 </label>
               </div>
             )}
             {action === 'SWAP_ROOM' && (
-              <label>
+              <label className={fieldLabel}>
                 New room
-                <select name="newRoomId" required>
+                <SelectInput name="newRoomId" required>
                   <option value="">Select room</option>
                   {data?.rooms.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.code}
                     </option>
                   ))}
-                </select>
+                </SelectInput>
               </label>
             )}
             {action === 'SUBSTITUTE_FACULTY' && (
-              <label>
+              <label className={fieldLabel}>
                 Substitute
-                <select name="substituteFacultyId" required>
+                <SelectInput name="substituteFacultyId" required>
                   <option value="">Select instructor</option>
                   {data?.teachers.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.name}
                     </option>
                   ))}
-                </select>
+                </SelectInput>
               </label>
             )}
-            <label>
+            <label className={fieldLabel}>
               Reason
-              <textarea required name="reason" maxLength={500} />
+              <Textarea required name="reason" maxLength={500} />
             </label>
-            {error && <p role="alert">{error}</p>}
-            <Button disabled={busy} type="submit">
+            {error && <p role="alert" className={alertText}>{error}</p>}
+            <Button className="w-full sm:w-auto" disabled={busy} type="submit">
               {hod ? 'Apply change' : 'Submit request'}
             </Button>
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }

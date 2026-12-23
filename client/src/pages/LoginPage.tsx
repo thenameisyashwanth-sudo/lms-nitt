@@ -230,7 +230,7 @@ export function LoginPage() {
               <button
                 type="button"
                 onClick={openResetModal}
-                className="text-xs font-medium text-[#174650] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1F3A]/30 rounded"
+                className="text-xs font-medium text-[#0F294A] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1F3A]/30 rounded"
               >
                 Forgot password?
               </button>
@@ -260,7 +260,7 @@ export function LoginPage() {
           <Button
             ref={signInButton}
             type="submit"
-            className="w-full h-12 rounded-lg bg-[#174650] hover:bg-[#103841] text-white font-medium"
+            className="w-full h-12 rounded-lg bg-[#0F294A] hover:bg-[#163A66] dark:bg-[#0F294A] dark:hover:bg-[#163A66] dark:text-white text-white font-medium"
             disabled={submitting}
           >
             {submitting ? 'Signing in...' : 'Sign in'}
@@ -352,7 +352,6 @@ export function LoginPage() {
                 <Button
                   type="submit"
                   disabled={resetBusy}
-                  className="bg-[#174650] hover:bg-[#103841] text-white"
                 >
                   {resetBusy ? 'Sending...' : 'Send Reset Code'}
                 </Button>
@@ -441,7 +440,6 @@ export function LoginPage() {
                 <Button
                   type="submit"
                   disabled={resetBusy}
-                  className="bg-[#174650] hover:bg-[#103841] text-white"
                 >
                   {resetBusy ? 'Resetting...' : 'Reset Password'}
                 </Button>

@@ -12,6 +12,7 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
+  Clock,
   Command,
   FileBarChart2,
   FileSearch,
@@ -23,6 +24,7 @@ import {
   PanelLeftOpen,
   ShieldCheck,
   Sun,
+  UserCheck,
   X,
   Zap,
 } from 'lucide-react';
@@ -31,7 +33,7 @@ import { BrandCrest } from '@/components/ui/brand-crest';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest } from '@/lib/api';
-import { canAccessAcademics, cn, formatRelativeTime, formatRolePill, formatScopeType } from '@/lib/utils';
+import { canAccessAcademics, cn, formatRelativeTime, formatRolePill, formatScopeType, getProjectsModuleLabel } from '@/lib/utils';
 import type { NotificationsResponse } from '@/types/lms';
 import { CommandPalette } from './CommandPalette';
 
@@ -113,6 +115,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const activePerms = useMemo(() => new Set(activePermissions), [activePermissions]);
 
+  const projectsLabel = getProjectsModuleLabel(
+    activeAssignment ?? assignments[0],
+    user?.programme?.level
+  );
+
   const navItems = useMemo(() => {
     const items = [
       {
@@ -122,7 +129,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         visible: true,
       },
       {
-        to: '/attendance', label: 'Attendance', icon: CalendarDays, visible: activeAssignment?.roleCode==='HOD'||activePerms.has('material:view_published'),
+        to: '/attendance', label: 'Attendance', icon: UserCheck, visible: activeAssignment?.roleCode==='HOD'||activePerms.has('material:view_published'),
       },
       {
         to: '/materials',
@@ -138,7 +145,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {
         to: '/timetable',
         label: 'Timetable',
-        icon: CalendarDays,
+        icon: Clock,
         visible: activePerms.has('timetable:view_published'),
       },
       {
@@ -152,7 +159,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       },
       {
         to: '/projects-phd',
-        label: 'Projects & Ph.D.',
+        label: projectsLabel,
         icon: Award,
         visible:
           activeAssignment?.roleCode !== 'ADMIN' &&
@@ -196,9 +203,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       },
     ];
     return items.filter((i) => i.visible);
-  }, [activePerms, activeAssignment?.roleCode]);
+  }, [activePerms, activeAssignment?.roleCode, projectsLabel]);
 
-  const currentBreadcrumb = ROUTE_LABELS[location.pathname] ?? 'Overview';
+  const currentBreadcrumb =
+    location.pathname === '/projects-phd'
+      ? projectsLabel
+      : ROUTE_LABELS[location.pathname] ?? 'Overview';
 
   const handleLogout = async () => {
     await logout();
@@ -554,7 +564,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         navigate(targetRoute);
                       }}
                       className={cn(
-                        'flex w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-canvas-subtle/60',
+                        'flex w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-canvas-subtle',
                         !n.isRead && 'bg-amber-50/40 dark:bg-amber-950/15'
                       )}
                     >

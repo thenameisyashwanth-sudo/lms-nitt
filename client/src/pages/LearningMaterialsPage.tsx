@@ -22,7 +22,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input, SelectInput } from '@/components/ui/input';
+import { Input, SelectInput, Textarea } from '@/components/ui/input';
 import { PaginationBar, Skeleton, TableSkeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/context/ToastContext';
 import { ApiClientError, apiRequest, downloadAuthorizedFile } from '@/lib/api';
@@ -54,7 +54,7 @@ const CATEGORY_OPTIONS = [
 const STATUS_BADGE: Record<MaterialStatus, 'success' | 'warning' | 'default' | 'danger'> = {
   PUBLISHED: 'success',
   UNPUBLISHED: 'default',
-  ARCHIVED: 'danger',
+  ARCHIVED: 'default',
 };
 
 function FileTypeBadge({ fileName }: { fileName?: string | null }) {
@@ -387,12 +387,13 @@ export function LearningMaterialsPage() {
           <h1 className="font-sans text-2xl font-semibold tracking-tight text-text-primary">
             Learning Materials
           </h1>
-
+          <p className="mt-0.5 text-sm text-text-secondary">
+            {isStudentOnly ? 'Resources shared by your course instructors.' : 'Course resources and their published versions.'}
+          </p>
         </div>
         {uploadableOfferings.length > 0 && (
           <Button
             onClick={openUploadModal}
-            className="bg-[#174650] hover:bg-[#103841] text-white"
           >
             <Plus className="h-4 w-4" />
             Upload Material
@@ -412,7 +413,7 @@ export function LearningMaterialsPage() {
         </div>
       )}
 
-      <section aria-label="Filter learning materials" className="rounded-md border border-border bg-canvas-surface p-4 sm:p-5">
+      <section aria-label="Filter learning materials" className="rounded-lg border border-border bg-canvas-surface p-4 sm:p-5">
         {(availableDepts.length > 1 || availableSemesters.length > 1) && (
           <div className="mb-4 grid gap-4 border-b border-border pb-4 text-xs font-medium text-text-secondary sm:grid-cols-2">
               {availableDepts.length > 1 && (
@@ -508,7 +509,7 @@ export function LearningMaterialsPage() {
           {uploadableOfferings.length > 0 && (
             <Button
               onClick={openUploadModal}
-              className="mt-4 bg-[#174650] hover:bg-[#103841] text-white"
+              className="mt-4"
               size="sm"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -524,7 +525,7 @@ export function LearningMaterialsPage() {
               const fileName = m.latestVersion?.fileName ?? m.latestFileName;
               const versionNum = m.latestVersion?.versionNumber ?? m.latestVersionNumber ?? 1;
               return (
-                <article key={m.id} className="flex min-w-0 flex-col rounded-md border border-border border-t-2 border-t-[#ad925e] bg-canvas-surface">
+                <article key={m.id} className="flex min-w-0 flex-col rounded-lg border border-border border-t-2 border-t-[#b29559] bg-canvas-surface">
                   <div className="flex flex-1 flex-col gap-3 p-5">
                     <div className="flex items-center justify-between gap-3 text-xs font-medium text-text-secondary">
                       <span>{m.courseOffering.course.code} · Section {m.courseOffering.section}</span>
@@ -696,12 +697,11 @@ export function LearningMaterialsPage() {
               <label htmlFor="upload-description" className="text-xs font-semibold text-text-secondary">
                 Description <span className="font-normal text-text-muted">(Optional)</span>
               </label>
-              <textarea
+              <Textarea
                 rows={2}
                 id="upload-description" value={upDescription}
                 onChange={(e) => setUpDescription(e.target.value)}
                 placeholder="Brief summary for enrolled students..."
-                className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#24656b]/50"
               />
             </div>
 
@@ -729,7 +729,6 @@ export function LearningMaterialsPage() {
               <Button
                 type="submit"
                 disabled={!uploadFile || uploadMutation.isPending}
-                className="bg-[#174650] hover:bg-[#103841] text-white"
               >
                 {uploadMutation.isPending ? 'Publishing...' : 'Upload and publish'}
               </Button>
@@ -893,7 +892,6 @@ export function LearningMaterialsPage() {
                           type="submit"
                           size="sm"
                           disabled={!verFile || versionMutation.isPending}
-                          className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
                         >
                           {versionMutation.isPending ? 'Uploading...' : 'Save Version'}
                         </Button>
@@ -936,12 +934,11 @@ export function LearningMaterialsPage() {
                           onChange={(e) => setEditRetention(e.target.value)}
                         />
                       </div>
-                      <textarea
+                      <Textarea
                         rows={2}
                         value={editDescription}
                         onChange={(e) => setEditDescription(e.target.value)}
                         placeholder="Description"
-                        className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-xs text-text-primary"
                       />
                       <div className="flex justify-end gap-2">
                         <Button
@@ -956,7 +953,6 @@ export function LearningMaterialsPage() {
                           type="submit"
                           size="sm"
                           disabled={editMutation.isPending}
-                          className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
                         >
                           Save Details
                         </Button>
@@ -1022,7 +1018,7 @@ export function LearningMaterialsPage() {
                       <div className="text-[11px] text-text-muted">Retention Policy</div>
                       <div className="tabular-nums mt-0.5">
                         {detail.retentionUntil
-                          ? new Date(detail.retentionUntil).toLocaleDateString('en-IN')
+                          ? new Date(detail.retentionUntil).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
                           : 'End of Academic Term'}
                       </div>
                     </div>

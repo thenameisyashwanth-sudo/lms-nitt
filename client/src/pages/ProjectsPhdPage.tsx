@@ -1,7 +1,7 @@
 import { DoctoralPanel } from './DoctoralPanel';
 import { AcademicDirectory } from './AcademicDirectory';
 import { useSearchParams } from 'react-router-dom';
-import { ResearchRecord, ProgressReviews } from './ResearchRecord';
+import { ResearchRecord, ProgressReviews, dateLabel } from './ResearchRecord';
 import { doctoralLabel } from '@/lib/utils';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input, SelectInput } from '@/components/ui/input';
+import { Input, SelectInput, Textarea } from '@/components/ui/input';
 import { TableSkeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -29,6 +29,7 @@ import {
   formatPhdEvalType,
   formatPhdOutcome,
   formatProjectReviewStatus,
+  getProjectsModuleLabel,
 } from '@/lib/utils';
 import {
   PhdEvaluationOutcome,
@@ -73,11 +74,17 @@ export function ProjectsPhdPage() {
     : assignments.some((a) => a.roleCode === 'STUDENT') &&
       !assignments.some((a) => ['FACULTY', 'HOD', 'DEAN_ACADEMICS'].includes(a.roleCode));
   const isPhdScholar = isStudentOnly && user?.programme?.level === 'PHD';
+  const moduleLabel = getProjectsModuleLabel(
+    activeAssignment ?? assignments[0],
+    user?.programme?.level
+  );
 
   const [params, setParams] = useSearchParams();
   const requestedTab = params.get('tab');
-  const tab: PageTab = committeeView || (isPhdScholar && requestedTab !== 'projects') ||
-    (!isStudentOnly && requestedTab === 'phd') ? 'phd' : 'projects';
+  const tab: PageTab =
+    committeeView || isPhdScholar || (!isStudentOnly && requestedTab === 'phd')
+      ? 'phd'
+      : 'projects';
   const setTab = (value: PageTab) => setParams({ tab: value }, { replace: true });
 
   // Create Project Modal
@@ -135,13 +142,13 @@ export function ProjectsPhdPage() {
 
   const projectsQuery = useQuery({
     queryKey: ['projects-list', activeAssignment?.id],
-    enabled: !isAdminOnly && !committeeView,
+    enabled: !isAdminOnly && !committeeView && (!isStudentOnly || !isPhdScholar),
     queryFn: async () => (await apiRequest<ProjectsListResponse>('/projects')).data,
   });
 
   const phdQuery = useQuery({
     queryKey: ['phd-scholars', activeAssignment?.id],
-    enabled: !isAdminOnly && !!activeAssignment,
+    enabled: !isAdminOnly && !!activeAssignment && (!isStudentOnly || isPhdScholar),
     queryFn: async () => (await apiRequest<PhdScholarItem[]>(
       `/phd/scholars?assignmentId=${activeAssignment!.id}`
     )).data,
@@ -301,7 +308,7 @@ export function ProjectsPhdPage() {
       <div className="space-y-6">
         <div>
           <h1 className="workspace-title flex items-center gap-2">
-            {committeeView ? 'Doctoral Committee' : 'Projects & Ph.D.'}
+            {moduleLabel}
           </h1>
         </div>
         <Card className="max-w-xl rounded-md">
@@ -354,10 +361,16 @@ export function ProjectsPhdPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="workspace-title flex items-center gap-2">
-            Projects &amp; Ph.D.
+            {moduleLabel}
           </h1>
           <p className="text-sm text-text-secondary mt-0.5">
-            {committeeView ? activeAssignment.scopeLabel : isPhdScholar ? 'Research profile, coursework, committee and academic reviews.' : 'Project reviews, doctoral coursework and academic milestones.'}
+            {committeeView
+              ? activeAssignment.scopeLabel
+              : isPhdScholar
+                ? 'Research profile, coursework, doctoral committee and academic reviews.'
+                : isStudentOnly
+                  ? 'Project allocation, review panels, schedules and published scores.'
+                  : 'Project reviews, doctoral coursework and academic milestones.'}
           </p>
         </div>
 
@@ -370,7 +383,6 @@ export function ProjectsPhdPage() {
               setProjSupervisorId('');
               setCreateProjOpen(true);
             }}
-            className="bg-[#174650] hover:bg-[#103841] text-white"
           >
             <Plus className="h-3.5 w-3.5" />
             Register Project
@@ -429,7 +441,7 @@ export function ProjectsPhdPage() {
             {proj => (
               <div
                 key={proj.id}
-                className="rounded-md bg-white dark:bg-canvas-surface border border-slate-200 dark:border-border p-5 space-y-5"
+                className="space-y-5 rounded-lg border border-border bg-canvas-surface p-4 sm:p-5"
               >
                 {/* Project Header */}
                 <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
@@ -601,7 +613,7 @@ export function ProjectsPhdPage() {
               return (
                 <div
                   key={scholar.id}
-                  className="rounded-md bg-white dark:bg-canvas-surface border border-slate-200 dark:border-border p-5 space-y-5"
+                  className="space-y-5 rounded-lg border border-border bg-canvas-surface p-4 sm:p-5"
                 >
                   {/* Scholar Header + Doctoral Committee Chips */}
                   <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
@@ -611,7 +623,7 @@ export function ProjectsPhdPage() {
                           {scholar.rollNumber}
                         </Badge>
                         <Badge variant="default">{scholar.department.code}</Badge>
-                        <span className="text-xs text-text-muted font-mono">
+                        <span className="text-xs text-text-muted">
                           Admitted {scholar.admissionYear}
                         </span>
                         {!isStudentOnly && !scholar.canRecordEvaluation && (
@@ -640,7 +652,7 @@ export function ProjectsPhdPage() {
 
                   <DoctoralPanel key={scholar.id + activeAssignment?.id + scholar.panel.revision} scholar={scholar} refresh={invalidateAll} />
                   <ResearchRecord scholar={scholar} />
-                  <h3 className="text-base font-semibold">Academic milestones</h3>
+                  <h3 className="border-t border-border pt-5 text-base font-semibold">Academic milestones</h3>
                   <div className="grid gap-4 lg:grid-cols-2">
                     {(
                       [
@@ -672,8 +684,8 @@ export function ProjectsPhdPage() {
 
                             <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
                               {record?.evaluationDate && (
-                                <span className="font-mono">
-                                  {new Date(record.evaluationDate).toLocaleDateString('en-IN')}
+                                <span className="text-xs">
+                                  {dateLabel(record.evaluationDate)}
                                 </span>
                               )}
                               {record?.isPublished && (
@@ -807,7 +819,6 @@ export function ProjectsPhdPage() {
               <Button
                 type="submit"
                 disabled={createProjectMutation.isPending}
-                className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
               >
                 Register Project
               </Button>
@@ -892,7 +903,6 @@ export function ProjectsPhdPage() {
               <Button
                 type="submit"
                 disabled={updateProjectMutation.isPending}
-                className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
               >
                 Save Project
               </Button>
@@ -945,7 +955,6 @@ export function ProjectsPhdPage() {
               <Button
                 type="submit"
                 disabled={scheduleReviewMutation.isPending}
-                className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
               >
                 Schedule Review
               </Button>
@@ -966,7 +975,7 @@ export function ProjectsPhdPage() {
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
             onClick={() => setGradeDrawer(null)}
           />
-          <aside className="relative z-10 flex h-full w-full max-w-md flex-col bg-white dark:bg-canvas-surface shadow-2xl border-l border-slate-200 dark:border-border">
+          <aside className="relative z-10 flex h-full w-full max-w-md flex-col bg-canvas-surface shadow-2xl border-l border-slate-200 dark:border-border">
             <div className="flex items-center justify-between border-b border-border px-6 py-4">
               <div>
                 <Badge variant="navy" className="font-mono">
@@ -1017,13 +1026,12 @@ export function ProjectsPhdPage() {
 
               <div className="space-y-1">
                 <label className="font-semibold text-text-secondary">Panel Remarks</label>
-                <textarea
+                <Textarea
                   rows={4}
                   required
                   value={gradeRemarks}
                   onChange={(e) => setGradeRemarks(e.target.value)}
                   placeholder="Evaluation feedback, implementation quality, and next milestone notes..."
-                  className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-xs text-text-primary"
                 />
               </div>
 
@@ -1044,7 +1052,6 @@ export function ProjectsPhdPage() {
                 <Button
                   type="submit"
                   disabled={gradeReviewMutation.isPending}
-                  className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
                 >
                   Save Review Results
                 </Button>
@@ -1066,7 +1073,7 @@ export function ProjectsPhdPage() {
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
             onClick={() => setPhdDrawer(null)}
           />
-          <aside className="relative z-10 flex h-full w-full max-w-md flex-col bg-white dark:bg-canvas-surface shadow-2xl border-l border-slate-200 dark:border-border">
+          <aside className="relative z-10 flex h-full w-full max-w-md flex-col bg-canvas-surface shadow-2xl border-l border-slate-200 dark:border-border">
             <div className="flex items-center justify-between border-b border-border px-6 py-4">
               <div>
                 <Badge variant="navy">
@@ -1120,12 +1127,11 @@ export function ProjectsPhdPage() {
 
               <div className="space-y-1">
                 <label className="font-semibold text-text-secondary">Committee Remarks</label>
-                <textarea
+                <Textarea
                   rows={4}
                   value={evalRemarks}
                   onChange={(e) => setEvalRemarks(e.target.value)}
                   placeholder="Doctoral committee assessment remarks..."
-                  className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-xs text-text-primary"
                 />
               </div>
 
@@ -1148,7 +1154,6 @@ export function ProjectsPhdPage() {
                   type="button"
                   disabled={evalPublish && evalOutcome === 'PENDING'}
                   onClick={() => setConfirmPhdOpen(true)}
-                  className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
                 >
                   Record Outcome
                 </Button>

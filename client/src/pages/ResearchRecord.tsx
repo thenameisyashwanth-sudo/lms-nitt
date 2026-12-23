@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input, SelectInput } from '@/components/ui/input';
+import { Input, SelectInput, Textarea } from '@/components/ui/input';
 import { apiRequest } from '@/lib/api';
 import { doctoralLabel } from '@/lib/utils';
 import type { Course, PhdScholarItem } from '@/types/lms';
@@ -18,7 +18,7 @@ const modes = ['FULL_TIME_HTRA', 'FULL_TIME_EXTERNAL', 'PART_TIME', 'LATERAL', '
 const stages = ['COURSEWORK', 'COMPREHENSIVE_EXAM', 'RESEARCH_SEMINARS', 'SYNOPSIS_THESIS', 'COMPLETED'];
 const heading = 'flex flex-wrap items-center justify-between gap-3';
 const section = 'space-y-4 border-t border-border pt-5 text-sm break-words';
-const dateLabel = (date: string) => new Date(date).toLocaleDateString('en-IN', {
+export const dateLabel = (date: string) => new Date(date).toLocaleDateString('en-IN', {
   day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata',
 });
 
@@ -86,7 +86,7 @@ export function ResearchRecord({ scholar }: Props) {
         <p>{requirement}</p>
         <p>Minimum coursework CGPA {summary.minimumCgpa.toFixed(1)} · Eligibility requires a verified academic record.</p>
       </div>
-      <Link to="/assessments"  className="font-semibold underline underline-offset-4">Assessments &amp; marks</Link>
+      <Link to="/assessments"  className="inline-block text-sm font-semibold text-[#0F294A] underline underline-offset-4 dark:text-[#38BDF8]">Assessments &amp; marks</Link>
     </section>
     {editor && <ResearchEditor scholar={scholar} editor={editor} close={() => setEditor(null)} />}
   </>;
@@ -208,7 +208,7 @@ function ResearchEditor({ scholar, editor, close }: Props & { editor: Editor; cl
           <label>Topic<Input name="topicTitle" maxLength={240} defaultValue={review?.topicTitle ?? ''} /></label>
           <label>Outcome<SelectInput name="outcome" defaultValue={review?.outcome ?? ''} required>
             <option value="">Select outcome</option>{choices(['SATISFACTORY','NEEDS_IMPROVEMENT','COMPLETED'])}</SelectInput></label>
-          <label>Remarks<textarea className="block w-full rounded-md border border-border bg-canvas-surface p-3" name="remarks" rows={3} maxLength={4000} defaultValue={review?.remarks ?? ''} /></label>
+          <label>Remarks<Textarea name="remarks" rows={3} maxLength={4000} defaultValue={review?.remarks ?? ''} /></label>
           <label><input type="checkbox" name="isPublished" /> Publish final review and notify the scholar</label>
         </>}
         {save.error && <p role="alert" className="text-red-700 dark:text-red-300">{save.error.message}</p>}

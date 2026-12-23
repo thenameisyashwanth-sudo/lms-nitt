@@ -1,6 +1,6 @@
 import { dayPath, todayIST, type DayData } from './DayChanges';
 import { CommitteeStatus } from './CommitteeStatus';
-import { doctoralLabel } from '@/lib/utils';
+import { cn, doctoralLabel } from '@/lib/utils';
 import { ResearchTimeline } from './ResearchTimeline';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -325,7 +325,7 @@ export function DashboardPage() {
       ]
     : roleCode === 'DEAN_ACADEMICS'
     ? [
-        { label: 'Timetable approvals', to: '/timetable?tab=drafts' },
+        { label: 'Published timetables', to: '/timetable' },
         { label: 'Institute reports', to: '/reports' },
       ]
     : [
@@ -365,7 +365,10 @@ export function DashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Link className="text-sm font-semibold text-text-secondary hover:underline" to="/academic-calendar">Academic Calendar ↗</Link>
+          <Link className="mr-1 inline-flex items-center gap-1.5 py-2 text-xs font-semibold text-[#0F294A] hover:underline dark:text-[#38BDF8]" to="/academic-calendar">
+            Academic Calendar
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </Link>
           {headerActions.map((act, idx) => (
             <Link
               key={act.to}
@@ -411,7 +414,7 @@ export function DashboardPage() {
       )}
 
       {/* Balanced 2-Column Role Workspaces */}
-      <div className="grid items-start gap-5 min-[1152px]:grid-cols-2">
+      <div className="grid gap-5 min-[1152px]:grid-cols-2">
         {/* 1. Ph.D. Scholar Primary Panels */}
         {isPhdStudent && (
           <>
@@ -562,7 +565,7 @@ export function DashboardPage() {
                             .join(', ') || 'TBA'}
                         </div>
                       </div>
-                      <Badge variant="success">{enr.courseOffering.course.credits} Cr</Badge>
+                      <Badge variant="navy">{enr.courseOffering.course.credits} Cr</Badge>
                     </div>
                   ))
                 ) : (
@@ -704,7 +707,7 @@ export function DashboardPage() {
                             .join(', ') || 'TBA'}
                         </div>
                       </div>
-                      <Badge variant="success" className="shrink-0">
+                      <Badge variant="navy" className="shrink-0 self-start sm:self-auto">
                         {enr.courseOffering.course.credits} Credits
                       </Badge>
                     </div>
@@ -931,12 +934,13 @@ export function DashboardPage() {
                     to={roleCode==='HOD'?'/timetable?tab=drafts':'/timetable'}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline shrink-0"
                   >
-                    Open drafts
+                    {roleCode === 'HOD' ? 'Open drafts' : 'View timetables'}
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </Link>
                 </CardHeader>
-                <CardContent className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="rounded-lg border border-border bg-canvas p-3.5">
+                <CardContent className="space-y-2.5 text-xs">
+                  <div className={cn('grid gap-3', roleCode === 'HOD' && 'grid-cols-2 sm:grid-cols-3')}>
+                  <div className={cn('rounded-lg border border-border bg-canvas p-3.5', roleCode === 'HOD' && 'col-span-2 sm:col-span-1')}>
                     <div className="text-text-muted">Published schedules</div>
                     <div className="mt-1 text-xl font-semibold tabular-nums text-[#047857] dark:text-[#6EE7B7]">
                       {data.timetableGovernance.publishedTimetables}
@@ -957,6 +961,42 @@ export function DashboardPage() {
                     </div>
                   </div>
                   </>}
+                  </div>
+                  {roleCode === 'HOD' ? (
+                    <>
+                      <Link
+                        to="/timetable"
+                        className="flex items-center justify-between rounded-lg border border-border bg-canvas px-3.5 py-2.5 transition-colors hover:bg-canvas-subtle"
+                      >
+                        <span className="font-medium text-text-primary">Published weekly timetable</span>
+                        <ChevronRight className="h-3.5 w-3.5 text-text-muted" />
+                      </Link>
+                      <Link
+                        to="/timetable?tab=requests"
+                        className="flex items-center justify-between rounded-lg border border-border bg-canvas px-3.5 py-2.5 transition-colors hover:bg-canvas-subtle"
+                      >
+                        <span className="font-medium text-text-primary">Review change requests</span>
+                        <ChevronRight className="h-3.5 w-3.5 text-text-muted" />
+                      </Link>
+                    </>
+                  ) : (
+                    <>
+                      <Link
+                        to="/timetable"
+                        className="flex items-center justify-between rounded-lg border border-border bg-canvas px-3.5 py-2.5 transition-colors hover:bg-canvas-subtle"
+                      >
+                        <span className="font-medium text-text-primary">Weekly timetables by department</span>
+                        <ChevronRight className="h-3.5 w-3.5 text-text-muted" />
+                      </Link>
+                      <Link
+                        to="/academic-calendar"
+                        className="flex items-center justify-between rounded-lg border border-border bg-canvas px-3.5 py-2.5 transition-colors hover:bg-canvas-subtle"
+                      >
+                        <span className="font-medium text-text-primary">Semester dates and calendar requests</span>
+                        <ChevronRight className="h-3.5 w-3.5 text-text-muted" />
+                      </Link>
+                    </>
+                  )}
                 </CardContent>
               </Card>
             )}
@@ -1031,7 +1071,7 @@ export function DashboardPage() {
               </CardContent>
             </Card>
 
-            <Card>
+            <Card className={cn(data.timetableGovernance && 'min-[1152px]:col-span-2')}>
               <CardHeader className="flex flex-row flex-wrap gap-3 items-center justify-between space-y-0">
                 <div>
                   <CardTitle>
@@ -1089,12 +1129,12 @@ export function DashboardPage() {
                         to="/timetable"
                         className="font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline tabular-nums"
                       >
-                        {todaysEntries.length} session(s)
+                        {todaysEntries.length} {todaysEntries.length === 1 ? 'session' : 'sessions'}
                       </Link>
                     </div>
                   </>
                 ) : (
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <div className="rounded-lg border border-border bg-canvas p-3.5">
                       <div className="text-text-muted">Departments</div>
                       <div className="mt-1 text-xl font-semibold tabular-nums text-text-primary">
@@ -1145,9 +1185,8 @@ export function DashboardPage() {
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </Link>
               </CardHeader>
-              <CardContent className="grid grid-cols-2 gap-3 text-xs">
-
-                <div className="rounded-lg border border-border bg-canvas p-3.5">
+              <CardContent className="grid grid-cols-2 content-start gap-3 text-xs">
+                <div className="col-span-2 rounded-lg border border-border bg-canvas p-3.5">
                   <div className="text-text-muted">Repository storage</div>
                   <div className="mt-1 text-xl font-semibold tabular-nums text-text-primary">
                     {data.systemSummary.storageUsedMb} MB

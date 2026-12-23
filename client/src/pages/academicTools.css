@@ -1,85 +1,127 @@
-.academic-tools {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+/* Attendance and one-day changes. Cards, inputs and badges come from components/ui. */
+.att-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   min-width: 0;
-  font-size: 14px;
-  color: var(--text-primary);
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-}
-form.academic-tools {
-  margin-top: 16px;
-}
-.academic-tools section,
-.academic-tools .att-card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  padding: clamp(14px, 2vw, 24px);
+  padding: 18px 20px;
   text-align: left;
-  min-width: 0;
-}
-.academic-tools section > * + * {
-  margin-top: 14px;
-}
-.academic-tools .att-card[aria-pressed='true'] {
-  box-shadow: inset 0 0 0 2px #b29559;
-}
-.academic-tools progress {
-  width: 100%;
-  height: 9px;
-}
-.academic-tools :is(h2, h3, summary, label) {
-  font-weight: 600;
-}
-.academic-tools summary {
-  cursor: pointer;
-}
-.academic-tools h2 {
-  font-size: 18px;
-}
-.academic-tools p {
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.6;
-  margin-top: 5px;
-}
-.academic-tools [role='alert'] {
-  color: #be123c;
-}
-.dark .academic-tools [role='alert'] {
-  color: #fda4af;
-}
-.academic-tools :is(input, textarea, select) {
-  min-width: 0;
-  width: 100%;
-  display: block;
-  padding: 10px;
+  color: var(--text-primary);
   background: var(--bg-surface);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
-  font-weight: 400;
-  margin-top: 4px;
+  border-radius: 10px;
+  box-shadow: 0 2px 5px rgba(15, 41, 74, 0.04);
+  transition: background-color 0.15s ease;
 }
-.academic-row {
-  border-top: 1px solid var(--border-color);
-  padding: 12px 0;
+.att-card:hover {
+  background: color-mix(in srgb, var(--brand-primary) 3%, var(--bg-surface));
+}
+.att-card[aria-pressed='true'] {
+  border-color: #b29559;
+  box-shadow: inset 0 0 0 1px #b29559;
+}
+
+.att-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 640px) {
+  .att-row {
+    padding-inline: 20px;
+  }
+}
+
+.att-details > summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 14px;
+  font-weight: 600;
 }
-.academic-row > * {
-  min-width: 0;
-  max-width: 100%;
+.att-details > summary::-webkit-details-marker {
+  display: none;
+}
+.att-details > summary > svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  transition: transform 0.15s ease;
+}
+.att-details[open] > summary > svg {
+  transform: rotate(180deg);
+}
+
+/* Attendance bar with a tick at the 75% requirement */
+.att-meter {
+  position: relative;
+  display: block;
+}
+.att-meter::after {
+  content: '';
+  position: absolute;
+  left: 75%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--text-primary);
+}
+.att-meter progress {
+  --fill: #047857;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--bg-subtle);
+}
+.att-meter progress[data-low='true'] {
+  --fill: #be123c;
+}
+.dark .att-meter progress {
+  --fill: #34d399;
+}
+.dark .att-meter progress[data-low='true'] {
+  --fill: #fb7185;
+}
+.att-meter progress::-webkit-progress-bar {
+  background: var(--bg-subtle);
+}
+.att-meter progress::-webkit-progress-value {
+  background: var(--fill);
+}
+.att-meter progress::-moz-progress-bar {
+  background: var(--fill);
+}
+
+.mark-group {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
 }
 .mark {
-  padding: 8px 13px;
-  border: 1px solid var(--border-color);
+  min-height: 36px;
+  padding: 6px 14px;
   border-radius: 8px;
+  font-size: 13px;
   font-weight: 600;
+  color: var(--text-secondary);
+  transition: background-color 0.15s ease;
+}
+.mark:hover {
+  color: var(--text-primary);
 }
 .mark[aria-pressed='true'] {
   background: #047857;
@@ -88,10 +130,15 @@ form.academic-tools {
 .mark[data-status='ABSENT'][aria-pressed='true'] {
   background: #be123c;
 }
+
 .calendar-print {
   display: none;
 }
 @media print {
+  @page calendarMonth { size: A4 landscape; margin: 12mm; }
+  @page calendarSemester { size: A4 portrait; margin: 11mm; }
+  body:has(.calendar-print) { page: calendarMonth; }
+  body:has(.calendar-print[data-semester='true']) { page: calendarSemester; }
   body:has(.academic-cal) :is(aside, nav, header, .no-print),
   .academic-cal > :not(.calendar-print) {
     display: none !important;
@@ -108,6 +155,54 @@ form.academic-tools {
   }
   .calendar-print {
     display: block;
+    margin: 0 !important;
+    font: 9pt/1.25 Arial, sans-serif;
+  }
+  .calendar-print h2 {
+    margin: 3pt 0 10pt;
+    font-size: 15pt;
+    font-weight: 700;
+  }
+  .calendar-print table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+  }
+  .calendar-print tr { break-inside: avoid; }
+  .calendar-print :is(th,td) {
+    border: 1px solid #acbacb;
+    vertical-align: top;
+    padding: 5pt;
+    overflow-wrap: anywhere;
+  }
+  .calendar-print thead th {
+    color: #102946 !important;
+    background: #edf1f6 !important;
+    border-top: 2px solid #102946;
+  }
+  .calendar-print td span {
+    display: block;
+    margin-top: 3pt;
+  }
+  .calendar-print td [data-cat='GOVT_HOLIDAY'] {
+    color: #962039 !important;
+    font-weight: bold;
+  }
+  .calendar-print[data-semester='false'] td {
+    height: 63pt !important;
+  }
+  .calendar-print[data-semester='true'] table {
+    font: 8pt/1.15 Arial, sans-serif;
+  }
+  .calendar-print[data-semester='true'] tr > :first-child { width: 24pt; }
+  .calendar-print[data-semester='true'] :is(th,td) { padding: 3pt; }
+  .calendar-print[data-semester='true'] td strong {
+    float: left;
+    margin-right: 3pt;
+    font-size: 7pt;
+  }
+  .calendar-print[data-semester='true'] td span {
+    margin: 0;
   }
   .calendar-print article {
     break-inside: avoid;

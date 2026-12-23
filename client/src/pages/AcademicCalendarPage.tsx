@@ -1,9 +1,9 @@
+import { DayIllustration, resolveDayIllustration } from './CalendarArt';
 import { CalendarRequests } from './CalendarRequests';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  CalendarDays,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -14,12 +14,20 @@ import {
   Printer,
   RefreshCw,
   Search,
-  Sparkles,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest, downloadAuthorizedFile } from '@/lib/api';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardHeader } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input, SelectInput, Textarea } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
+import { cn, getProjectsModuleLabel } from '@/lib/utils';
 import './calendar.css';
+
+const alertText = 'text-sm font-medium text-[#BE123C] dark:text-[#FDA4AF]';
+const fieldLabel = 'grid content-start gap-1.5 text-xs font-semibold text-text-secondary';
 
 const labels = {
   SEMESTER_DATE: 'Semester',
@@ -84,6 +92,32 @@ const shift = (d: string, n: number) =>
 const format = (d: string, options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }) =>
   new Date(d).toLocaleDateString('en-GB', { ...options, timeZone: 'UTC' });
 
+/** Holidays first, then the shortest events, so a long vacation never hides a review or a holiday. */
+const byPriority = (a: Item, b: Item) =>
+  Number(b.category === 'GOVT_HOLIDAY') - Number(a.category === 'GOVT_HOLIDAY') ||
+  Date.parse(a.endDate) - Date.parse(a.startDate) - (Date.parse(b.endDate) - Date.parse(b.startDate)) ||
+  a.startDate.localeCompare(b.startDate);
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const semesterMonthsFrom = (baseFirst: string) => {
+  const y = Number(baseFirst.slice(0, 4));
+  const m = Number(baseFirst.slice(5, 7)) - 1;
+  return Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(Date.UTC(y, m + i, 1));
+    return d.toISOString().slice(0, 7);
+  });
+};
+const daysInMonth = (ym: string) => {
+  const y = Number(ym.slice(0, 4));
+  const m = Number(ym.slice(5, 7));
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+};
+
+/** Live milestones carry a status code such as SCHEDULED as their description. */
+const readable = (text: string) =>
+  /^[A-Z_]+$/.test(text) ? (text[0] + text.slice(1).toLowerCase()).replaceAll('_', ' ') : text;
+
 function period(e: Item) {
   return (
     format(e.startDate) +
@@ -132,10 +166,11 @@ export default function AcademicCalendarPage() {
   if (source) params.set('source', source);
   if (search.trim()) params.set('search', search.trim());
 
+  const queryRangeTo = view === 'Full semester' ? shift(first, 190) : shift(last, 90);
   const query = useQuery({
-    queryKey: ['academic-calendar', user?.id, activeAssignment?.id, first],
+    queryKey: ['academic-calendar', user?.id, activeAssignment?.id, first, view === 'Full semester' ? 'sem' : 'std'],
     queryFn: async () =>
-      (await apiRequest<Data>('/calendar?from=' + first + '&to=' + shift(last, 90))).data,
+      (await apiRequest<Data>('/calendar?from=' + first + '&to=' + queryRangeTo)).data,
     refetchInterval: 30000,
   });
 
@@ -147,7 +182,7 @@ export default function AcademicCalendarPage() {
       [e.title, e.description, e.location].join(' ').toLowerCase().includes(search.trim().toLowerCase()),
   );
   const filtered = matching.filter((e) => !category || e.category === category);
-  const events = filtered.filter((e) => e.startDate <= last);
+  const events = view === 'Full semester' ? filtered : filtered.filter((e) => e.startDate <= last);
   const monthEvents = matching.filter((e) => e.startDate <= last);
   const onDay = (d: string) => events.filter((e) => e.startDate <= d && e.endDate >= d);
   const dayItems = onDay(selected).sort((a, b) => Number(b.id === focus) - Number(a.id === focus));
@@ -158,30 +193,17 @@ export default function AcademicCalendarPage() {
     shift(first, i - offset),
   );
 
-  const summaryStats = [
-    {
-      label: 'Exams & Term Dates',
-      count: monthEvents.filter((e) => ['EXAM_WINDOW', 'SEMESTER_DATE'].includes(e.category)).length,
-      cat: 'EXAM_WINDOW' as Category,
-    },
-    {
-      label: 'Project & Ph.D. Reviews',
-      count: monthEvents.filter((e) =>
-        ['PG_REVIEW', 'BTP_HONOURS_REVIEW', 'PHD_MILESTONE'].includes(e.category),
-      ).length,
-      cat: 'PG_REVIEW' as Category,
-    },
-    {
-      label: 'CR Meetings & Results',
-      count: monthEvents.filter((e) => ['CR_MEETING', 'MARKS_RESULTS'].includes(e.category)).length,
-      cat: 'MARKS_RESULTS' as Category,
-    },
-    {
-      label: 'Holidays & Events',
-      count: monthEvents.filter((e) => ['GOVT_HOLIDAY', 'INSTITUTE_EVENT'].includes(e.category)).length,
-      cat: 'GOVT_HOLIDAY' as Category,
-    },
-  ];
+  const nextHoliday = (data?.items ?? [])
+    .filter((e) => e.category === 'GOVT_HOLIDAY' && e.endDate >= today)
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
+  const nextAssessment = (data?.items ?? [])
+    .filter(
+      (e) =>
+        ['EXAM_WINDOW', 'PG_REVIEW', 'BTP_HONOURS_REVIEW', 'PHD_MILESTONE'].includes(e.category) &&
+        e.endDate >= today,
+    )
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
+  const semesterMonths = semesterMonthsFrom(first);
 
   function open(item: Item | null) {
     setRemove(false);
@@ -233,11 +255,14 @@ export default function AcademicCalendarPage() {
     ].filter(Boolean);
 
     return (
-      <article key={e.id} data-cat={e.category} className="cal-detail space-y-2.5">
+      <article key={e.id} data-cat={e.category} className="cal-detail space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="cal-badge">{labels[e.category]}</span>
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-            {e.source === 'LIVE' ? 'Live LMS' : e.reference ? 'Official Schedule' : 'Institutional'}
+          <span className="cal-badge">
+            <span className="cal-dot" aria-hidden="true" />
+            {labels[e.category]}
+          </span>
+          <span className="text-xs text-text-muted">
+            {e.source === 'LIVE' ? 'Live LMS' : e.reference ? 'Official schedule' : 'Institutional'}
           </span>
         </div>
 
@@ -257,7 +282,7 @@ export default function AcademicCalendarPage() {
           {metaParts.length > 0 && <p className="text-text-muted">{metaParts.join(' · ')}</p>}
         </div>
 
-        {e.description && <p className="text-[13px] leading-relaxed text-text-secondary">{e.description}</p>}
+        {e.description && <p className="text-[13px] leading-relaxed text-text-secondary">{readable(e.description)}</p>}
 
         {(e.linkTo ||
           e.reference ||
@@ -267,13 +292,16 @@ export default function AcademicCalendarPage() {
             e.source === 'CALENDAR' &&
             !e.reference &&
             e.category !== 'GOVT_HOLIDAY')) && (
-          <div className="flex flex-wrap items-center gap-4 border-t border-border/60 pt-2.5 text-xs font-semibold">
+          <div className="flex flex-wrap items-center gap-4 pt-1 text-xs font-semibold">
             {e.linkTo && (
               <Link
                 to={e.linkTo}
                 className="inline-flex items-center gap-1 text-[var(--ink)] hover:underline"
               >
-                Open {e.linkTo === '/assessments' ? 'assessments' : 'Projects & Ph.D.'}
+                Open{' '}
+                {e.linkTo === '/assessments'
+                  ? 'assessments'
+                  : getProjectsModuleLabel(activeAssignment, user?.programme?.level)}
                 <ExternalLink className="size-3" />
               </Link>
             )}
@@ -296,14 +324,14 @@ export default function AcademicCalendarPage() {
                 <>
                   <button
                     type="button"
-                    className="text-[#0B1F3A] hover:underline dark:text-[#60A5FA]"
+                    className="text-[#0F294A] hover:underline dark:text-[#38BDF8]"
                     onClick={() => open(e)}
                   >
                     Request edit
                   </button>
                   <button
                     type="button"
-                    className="text-rose-600 hover:underline dark:text-rose-400"
+                    className="text-[#BE123C] hover:underline dark:text-[#FDA4AF]"
                     onClick={() => {
                       open(e);
                       setRemove(true);
@@ -317,7 +345,7 @@ export default function AcademicCalendarPage() {
               <>
                 <button
                   type="button"
-                  className="text-[#0B1F3A] hover:underline dark:text-[#60A5FA]"
+                  className="text-[#0F294A] hover:underline dark:text-[#38BDF8]"
                   onClick={() => open(e)}
                 >
                   Edit
@@ -325,7 +353,7 @@ export default function AcademicCalendarPage() {
                 <button
                   type="button"
                   disabled={busy}
-                  className="text-rose-600 hover:underline dark:text-rose-400"
+                  className="text-[#BE123C] hover:underline dark:text-[#FDA4AF]"
                   onClick={() => {
                     if (confirm('Delete ' + e.title + '?')) void change('/' + e.id, 'DELETE');
                   }}
@@ -341,96 +369,121 @@ export default function AcademicCalendarPage() {
   }
 
   const filters = !!(category || source || department || search);
-  const views = ['Month', 'Agenda', 'Academic windows'];
+  const views = ['Month', 'Full semester', 'List', 'Academic windows'];
   const visible =
-    view === 'Agenda'
+    view === 'List'
       ? events
       : events.filter(
           (e) =>
             e.startDate !== e.endDate ||
             ['EXAM_WINDOW', 'PG_REVIEW', 'BTP_HONOURS_REVIEW', 'SEMESTER_DATE'].includes(e.category),
         );
+  const weeks = Array.from({ length: days.length / 7 }, (_, i) => i);
+  const semesterPrint = view === 'Full semester';
+  const printCell = (date: string) => (
+    <td key={date}>
+      <strong>{semesterPrint ? DAY_SHORT[new Date(date).getUTCDay()] : Number(date.slice(-2))}</strong>
+      {onDay(date).sort(byPriority).map(event => (
+        <span key={event.id} data-cat={event.category}>{event.title}</span>
+      ))}
+    </td>
+  );
 
   return (
     <div className="academic-cal space-y-6">
-      {/* Executive Header */}
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border/70 pb-4">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="workspace-title flex items-center gap-2.5">
-              <CalendarDays className="size-6 text-[#B29559]" />
-              <span>Academic Calendar</span>
-            </h1>
-            {data?.context && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0B1F3A]/8 px-3 py-1 text-xs font-semibold text-[#0B1F3A] dark:bg-sky-500/15 dark:text-sky-300">
-                <Sparkles className="size-3 text-[#B29559]" />
-                {data.context}
-              </span>
-            )}
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h1 className="workspace-title">Academic Calendar</h1>
+            {data?.context && <Badge variant="navy">{data.context}</Badge>}
           </div>
-          <p className="text-sm text-text-secondary">
-            Live semester milestones, examination schedules, reviews, and holidays · India Standard Time
+          <p className="mt-1 text-sm text-text-secondary">
+            Semester dates, examinations, reviews and holidays · India Standard Time
           </p>
         </div>
 
-        <div className="cal-header-actions no-print">
-          <button
+        <div className="no-print flex flex-wrap items-center gap-1">
+          <Button
             type="button"
-            className="cal-ghost-btn"
+            variant="ghost"
+            className="px-2.5 sm:px-4"
             onClick={() =>
               downloadAuthorizedFile('/calendar/export.ics?' + params, 'academic-calendar.ics').catch(
                 (e) => setError(e.message),
               )
             }
           >
-            <Download />
+            <Download className="h-4 w-4" />
             Export .ics
-          </button>
-          <button type="button" className="cal-ghost-btn" onClick={() => window.print()}>
-            <Printer />
+          </Button>
+          <Button type="button" variant="ghost" className="px-2.5 sm:px-4" disabled={!data || query.isError} onClick={() => window.print()}>
+            <Printer className="h-4 w-4" />
             Print / PDF
-          </button>
+          </Button>
           {data?.canSync && [2026, 2027].includes(year) && (
-            <button
+            <Button
               type="button"
-              className="cal-ghost-btn"
+              variant="ghost"
               disabled={busy}
               onClick={() => change('/sync-holidays', 'POST', { year })}
             >
-              <RefreshCw />
+              <RefreshCw className="h-4 w-4" />
               Sync holidays
-            </button>
+            </Button>
           )}
           {(data?.canManage || hod) && (
-            <button type="button" className="cal-primary" onClick={() => open(null)}>
-              <Plus />
+            <Button type="button" className="sm:ml-1" onClick={() => open(null)}>
+              <Plus className="h-4 w-4" />
               {hod ? 'Request change' : admin ? 'Add holiday' : 'Add event'}
-            </button>
+            </Button>
           )}
         </div>
       </header>
 
-      {/* Subtle Monthly Colour-Coded Highlights */}
-      <section className="no-print grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {summaryStats.map((s) => (
-          <div
-            key={s.label}
-            data-cat={s.cat}
-            className="flex items-center justify-between rounded-xl border border-border bg-canvas-surface px-4 py-3 shadow-xs"
-            style={{ borderLeftWidth: '4px', borderLeftColor: 'var(--tone)' }}
-          >
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-text-secondary">{s.label}</p>
-              <p className="mt-0.5 text-xl font-bold tracking-tight text-text-primary">{s.count}</p>
-            </div>
-            <span
-              className="size-2.5 shrink-0 rounded-full"
-              style={{ backgroundColor: 'var(--tone)' }}
-              aria-hidden="true"
-            />
-          </div>
-        ))}
-      </section>
+      <dl className="no-print grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
+        <div className="bg-canvas-surface px-4 py-4 sm:px-5">
+          <dt className="text-xs text-text-secondary">Today · IST</dt>
+          <dd className="mt-1 text-lg font-semibold leading-snug text-text-primary">
+            {format(today, { weekday: 'short', day: 'numeric', month: 'short' })}
+          </dd>
+          <p className="mt-0.5 text-xs text-text-muted">
+            {data?.semesters[0]?.name ?? 'Active academic session'}
+          </p>
+        </div>
+        <div className="bg-canvas-surface px-4 py-4 sm:px-5">
+          <dt className="text-xs text-text-secondary">Events in {MONTH_SHORT[Number(first.slice(5, 7)) - 1]}</dt>
+          <dd className="mt-1 text-2xl font-semibold leading-none text-text-primary">
+            {data ? monthEvents.length : '—'}
+          </dd>
+          <p className="mt-1 text-xs text-text-muted">
+            {data ? upcoming.length + ' upcoming in next 90 days' : 'Loading…'}
+          </p>
+        </div>
+        <div data-cat="GOVT_HOLIDAY" className="bg-canvas-surface px-4 py-4 sm:px-5">
+          <dt className="flex items-center gap-2 text-xs text-text-secondary">
+            <span className="cal-dot" aria-hidden="true" />
+            Next holiday
+          </dt>
+          <dd className="mt-1 text-base font-semibold leading-snug text-text-primary">
+            {nextHoliday ? format(nextHoliday.startDate) : 'None scheduled'}
+          </dd>
+          <p className="mt-0.5 truncate text-xs text-text-muted" title={nextHoliday?.title}>
+            {nextHoliday?.title ?? 'No upcoming holiday in range'}
+          </p>
+        </div>
+        <div data-cat="EXAM_WINDOW" className="bg-canvas-surface px-4 py-4 sm:px-5">
+          <dt className="flex items-center gap-2 text-xs text-text-secondary">
+            <span className="cal-dot" aria-hidden="true" />
+            Next exam / review
+          </dt>
+          <dd className="mt-1 text-base font-semibold leading-snug text-text-primary">
+            {nextAssessment ? format(nextAssessment.startDate) : 'None scheduled'}
+          </dd>
+          <p className="mt-0.5 truncate text-xs text-text-muted" title={nextAssessment?.title}>
+            {nextAssessment?.title ?? 'No upcoming exam or review'}
+          </p>
+        </div>
+      </dl>
 
       {data && (hod || dean) && (
         <CalendarRequests
@@ -442,309 +495,429 @@ export default function AcademicCalendarPage() {
         />
       )}
 
-      <div className="calendar-print">
+      <div className="calendar-print" data-semester={semesterPrint}>
+        <p>National Institute of Technology, Tiruchirappalli · Academic Calendar</p>
         <h2>
-          {format(first, { month: 'long', year: 'numeric' })} · {data?.context}
+          {format(first, { month: 'long', year: 'numeric' })}
+          {semesterPrint && ' – ' + format(month(5), { month: 'long', year: 'numeric' })} · {data?.context}
         </h2>
-        {events.map(details)}
+        {view === 'Month' ? (
+          <table>
+            <thead><tr>{[...DAY_SHORT.slice(1), DAY_SHORT[0]].map(day => <th key={day}>{day}</th>)}</tr></thead>
+            <tbody>{weeks.map(w => (
+              <tr key={w}>{days.slice(w * 7, w * 7 + 7).map(date =>
+                date < first || date > last ? <td key={date} /> : printCell(date)
+              )}</tr>
+            ))}</tbody>
+          </table>
+        ) : semesterPrint ? (
+          <table>
+            <thead><tr><th>Day</th>{semesterMonths.map(ym => (
+              <th key={ym}>{format(ym + '-01', { month: 'short', year: 'numeric' })}</th>
+            ))}</tr></thead>
+            <tbody>{Array.from({length: 31}, (_, i) => (
+              <tr key={i}>
+                <th>{i + 1}</th>
+                {semesterMonths.map(ym => i >= daysInMonth(ym)
+                  ? <td key={ym} />
+                  : printCell(ym + '-' + String(i + 1).padStart(2, '0')))}
+              </tr>
+            ))}</tbody>
+          </table>
+        ) : visible.map(details)}
       </div>
 
       {query.isError && (
-        <div
-          role="alert"
-          className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-200"
-        >
-          <span>Unable to load academic calendar.</span>
-          <button type="button" className="font-semibold underline" onClick={() => query.refetch()}>
+        <Card className="no-print flex flex-wrap items-center justify-between gap-3 border-rose-200 p-5 dark:border-rose-900">
+          <p role="alert" className={alertText}>
+            Unable to load academic calendar.
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={() => query.refetch()}>
             Retry
-          </button>
-        </div>
+          </Button>
+        </Card>
       )}
 
       {(notice || error) && editor === undefined && (
-        <div
+        <p
           role="status"
-          className={`rounded-xl border px-4 py-2.5 text-sm font-medium ${
-            error
-              ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-200'
-              : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200'
-          }`}
+          className={cn(
+            'no-print rounded-lg border border-border border-l-4 bg-canvas-surface px-4 py-3 text-sm font-medium',
+            error ? 'border-l-[#BE123C] text-[#BE123C] dark:text-[#FDA4AF]' : 'border-l-[#b29559]',
+          )}
         >
           {error || notice}
-        </div>
+        </p>
       )}
 
-      {/* Unified Controls & Interactive Legend */}
-      <section className="cal-panel no-print">
-        <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              className="cal-nav-btn"
-              aria-label="Previous month"
-              onClick={() => choose(month(-1))}
-            >
-              <ChevronLeft />
-            </button>
-            <h2 className="min-w-40 text-center text-lg font-bold tracking-tight text-text-primary">
-              {format(first, { month: 'long', year: 'numeric' })}
-            </h2>
-            <button
-              type="button"
-              className="cal-nav-btn"
-              aria-label="Next month"
-              onClick={() => choose(month(1))}
-            >
-              <ChevronRight />
-            </button>
-            <button type="button" className="cal-today-pill ml-1" onClick={() => choose(today)}>
-              Today
-            </button>
+      <div className="cal-layout no-print" data-wide={view === 'Full semester'}>
+        <Card className="self-start overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Previous month"
+                onClick={() => choose(month(-1))}
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </Button>
+              <h2 className="min-w-36 text-center text-lg font-semibold tracking-tight">
+                {format(first, { month: 'long', year: 'numeric' })}
+              </h2>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Next month"
+                onClick={() => choose(month(1))}
+              >
+                <ChevronRight className="h-5 w-5" />
+              </Button>
+              <Button type="button" variant="outline" size="sm" className="ml-2" onClick={() => choose(today)}>
+                Today
+              </Button>
+            </div>
+            <div className="cal-segmented" role="group" aria-label="Calendar view">
+              {views.map((v) => (
+                <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>
+                  {v}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="cal-segmented" role="group" aria-label="Calendar view">
-            {views.map((v) => (
-              <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>
-                {v}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 border-t border-border/70 px-5 py-3">
-          <div className="relative min-w-0 flex-1 basis-52">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-muted" />
-            <input
-              className="cal-field w-full pl-9"
-              type="search"
-              placeholder="Search exams, courses, venues or holidays…"
-              aria-label="Search calendar"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-          <select
-            className="cal-field"
-            aria-label="Event source"
-            value={source}
-            onChange={(e) => setSource(e.target.value)}
-          >
-            <option value="">All sources</option>
-            <option value="LIVE">Live LMS milestones</option>
-            <option value="CALENDAR">Scheduled calendar</option>
-          </select>
-          {data?.institute && (
-            <select
-              className="cal-field"
-              aria-label="Filter by department"
-              value={department}
-              onChange={(e) => setDepartment(e.target.value)}
+          <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3 sm:px-5">
+            <div className="relative min-w-0 flex-1 basis-52">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-text-muted"
+              />
+              <Input
+                className="pl-9"
+                type="search"
+                placeholder="Search events or venues"
+                aria-label="Search calendar"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <SelectInput
+              className="flex-1 basis-36 sm:max-w-44"
+              aria-label="Filter by type"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
             >
-              <option value="">All departments</option>
-              {data.departments.map((d) => (
-                <option value={d.id} key={d.id}>
-                  {d.code}
+              <option value="">All types</option>
+              {categories.map((c) => (
+                <option value={c} key={c}>
+                  {labels[c]} ({monthEvents.filter((e) => e.category === c).length})
                 </option>
               ))}
-            </select>
-          )}
-          {filters && (
-            <button
-              type="button"
-              className="text-xs font-semibold text-[#0B1F3A] hover:underline dark:text-sky-400"
-              onClick={() => {
-                setDepartment('');
-                setCategory('');
-                setSearch('');
-                setSource('');
-              }}
+            </SelectInput>
+            <SelectInput
+              className="flex-1 basis-36 sm:max-w-44"
+              aria-label="Event source"
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
             >
-              Clear filters
-            </button>
-          )}
-        </div>
-
-        {/* Clean Coloured Dot Legend (Replaces cluttered 9-button wall) */}
-        <div className="cal-legend" role="group" aria-label="Filter by academic category">
-          {categories.map((c) => {
-            const count = monthEvents.filter((e) => e.category === c).length;
-            return (
-              <button
-                key={c}
-                type="button"
-                data-cat={c}
-                data-empty={count === 0}
-                className="cal-legend-item"
-                aria-pressed={category === c}
-                onClick={() => setCategory(category === c ? '' : c)}
+              <option value="">All sources</option>
+              <option value="LIVE">Live LMS milestones</option>
+              <option value="CALENDAR">Scheduled calendar</option>
+            </SelectInput>
+            {data?.institute && (
+              <SelectInput
+                className="flex-1 basis-36 sm:max-w-40"
+                aria-label="Filter by department"
+                value={department}
+                onChange={(e) => setDepartment(e.target.value)}
               >
-                <span className="cal-dot" aria-hidden="true" />
-                <span>{labels[c]}</span>
-                <span className="cal-legend-count">{count}</span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {query.isLoading ? (
-        <div className="cal-panel p-8 text-center text-sm text-text-secondary" role="status">
-          Loading academic calendar…
-        </div>
-      ) : (
-        <div className="cal-layout">
-          <section className="cal-panel self-start">
-            {view === 'Month' ? (
-              <div className="cal-grid">
-                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((s) => (
-                  <div key={s} className="cal-week">
-                    {s}
-                  </div>
+                <option value="">All departments</option>
+                {data.departments.map((d) => (
+                  <option value={d.id} key={d.id}>
+                    {d.code}
+                  </option>
                 ))}
-                {days.map((d) => {
-                  const list = onDay(d);
-                  if (d < first || d > last) {
+              </SelectInput>
+            )}
+            {filters && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setDepartment('');
+                  setCategory('');
+                  setSearch('');
+                  setSource('');
+                }}
+              >
+                Clear
+              </Button>
+            )}
+          </div>
+
+          {query.isLoading ? (
+            <div role="status" aria-label="Loading academic calendar" className="p-4 sm:p-5">
+              <Skeleton className="h-96" />
+            </div>
+          ) : view === 'Month' ? (
+            <table className="cal-month-table">
+              <caption className="sr-only">
+                Academic calendar, {format(first, { month: 'long', year: 'numeric' })}
+              </caption>
+              <thead>
+                <tr>
+                  {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((s) => (
+                    <th key={s} scope="col">
+                      {s}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {weeks.map((_, w) => (
+                  <tr key={days[w * 7]}>
+                    {days.slice(w * 7, w * 7 + 7).map((d, colIdx) => {
+                      const inMonth = d >= first && d <= last;
+                      const isSunday = colIdx === 6;
+                      const list = inMonth ? onDay(d).sort(byPriority) : [];
+                      const holiday = list.some((e) => e.category === 'GOVT_HOLIDAY');
+                      const art = inMonth
+                        ? resolveDayIllustration(holiday ? list : list.filter(e => e.startDate === d), isSunday)
+                        : null;
+                      return (
+                        <td
+                          key={d}
+                          data-festival={holiday ? art?.kind : undefined}
+                          className={cn(
+                            !inMonth && 'cal-td-muted',
+                            inMonth && holiday
+                              ? 'cal-td-holiday'
+                              : inMonth && isSunday
+                                ? 'cal-td-sunday'
+                                : '',
+                          )}
+                        >
+                          <button
+                            type="button"
+                            data-out={!inMonth}
+                            aria-label={
+                              format(d) + (list.length ? ' · ' + list.map((e) => e.title).join(', ') : '')
+                            }
+                            aria-pressed={selected === d}
+                            aria-current={today === d ? 'date' : undefined}
+                            className="cal-month-cell"
+                            onClick={() => choose(d)}
+                          >
+                            <span className="cal-month-top">
+                              <span className="cal-month-num">{Number(d.slice(-2))}</span>
+                              {art && (
+                                <DayIllustration
+                                  kind={art.kind}
+                                  className="h-5 w-5 shrink-0 opacity-90"
+                                />
+                              )}
+                            </span>
+                            {list.slice(0, 3).map((e) => (
+                              <span
+                                key={e.id}
+                                data-cat={e.category}
+                                className="cal-entry"
+                                title={e.title}
+                              >
+                                <span>{e.title}</span>
+                              </span>
+                            ))}
+                            {list.length === 0 && inMonth && isSunday && (
+                              <span className="cal-rest-label">Rest day</span>
+                            )}
+                            {list.length > 3 && (
+                              <span className="cal-month-more">
+                                +{list.length - 3} more
+                              </span>
+                            )}
+                          </button>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : view === 'Full semester' ? (
+            <div className="cal-sem-wrap" tabIndex={0} role="region" aria-label="Full semester calendar matrix">
+              <table className="cal-sem-table">
+                <thead>
+                  <tr>
+                    <th scope="col">
+                      <span className="sr-only">Date</span>#
+                    </th>
+                    {semesterMonths.map((ym) => (
+                      <th key={ym} scope="col">
+                        {MONTH_SHORT[Number(ym.slice(5, 7)) - 1]} {ym.slice(0, 4)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from({ length: 31 }, (_, idx) => idx + 1).map((dayNum) => {
+                    const dd = String(dayNum).padStart(2, '0');
                     return (
-                      <div key={d} className="cal-out" aria-hidden="true">
-                        <span className="cal-number">{Number(d.slice(-2))}</span>
-                      </div>
+                      <tr key={dd}>
+                        <th scope="row">{dayNum}</th>
+                        {semesterMonths.map((ym) => {
+                          if (dayNum > daysInMonth(ym)) {
+                            return <td key={ym} className="cal-sem-blank" />;
+                          }
+                          const iso = `${ym}-${dd}`;
+                          const dow = new Date(iso + 'T00:00:00Z').getUTCDay();
+                          const weekend = dow === 0 || dow === 6;
+                          const cellEvents = onDay(iso).sort(byPriority);
+                          const isHol = cellEvents.some((e) => e.category === 'GOVT_HOLIDAY');
+                          return (
+                            <td key={ym} className={cn(weekend && 'cal-sem-weekend')}
+                              data-festival={isHol ? resolveDayIllustration(cellEvents, false)?.kind : undefined}>
+                              <button
+                                type="button"
+                                className="cal-sem-cell"
+                                aria-pressed={selected === iso}
+                                aria-current={today === iso ? 'date' : undefined}
+                                onClick={() => choose(iso)}
+                              >
+                                <span
+                                  className={cn(
+                                    'text-[11px] font-medium',
+                                    weekend || isHol ? 'text-[#c2410c] dark:text-[#fb923c]' : 'text-text-muted',
+                                  )}
+                                >
+                                  {DAY_SHORT[dow]}
+                                </span>
+                                {cellEvents.slice(0, 2).map((e) => (
+                                  <span
+                                    key={e.id}
+                                    data-cat={e.category}
+                                    className="cal-entry"
+                                    title={e.title}
+                                  >
+                                    <span>{e.title}</span>
+                                  </span>
+                                ))}
+                                {cellEvents.length > 2 && (
+                                  <span className="text-[10.5px] font-semibold text-text-muted">
+                                    +{cellEvents.length - 2} more
+                                  </span>
+                                )}
+                              </button>
+                            </td>
+                          );
+                        })}
+                      </tr>
                     );
-                  }
-                  const hasHoliday = list.some((e) => e.category === 'GOVT_HOLIDAY');
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : view === 'List' ? (
+            visible.length ? (
+              <div className="divide-y divide-border">{visible.map(details)}</div>
+            ) : (
+              <p className="px-5 py-12 text-center text-sm text-text-secondary">
+                No matching events for this month.
+              </p>
+            )
+          ) : visible.length ? (
+            <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">{visible.map(details)}</div>
+          ) : (
+            <p className="px-5 py-12 text-center text-sm text-text-secondary">
+              No matching events for this month.
+            </p>
+          )}
+        </Card>
+
+        <aside className="cal-aside">
+          {(view === 'Month' || view === 'Full semester') && (() => {
+            const selectedSunday = new Date(selected + 'T00:00:00Z').getUTCDay() === 0;
+            const selectedArt = resolveDayIllustration(dayItems, selectedSunday);
+            return (
+              <Card aria-live="polite">
+                <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
+                  <div className="flex items-center gap-3">
+                    <span className="cal-date">{Number(selected.slice(-2))}</span>
+                    <div>
+                      <h2 className="text-base font-semibold leading-snug">
+                        {format(selected, { weekday: 'long' })}
+                      </h2>
+                      <p className="text-[13px] text-text-muted">
+                        {format(selected, { month: 'long', year: 'numeric' })}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    {selectedArt && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-canvas-subtle px-2.5 py-1 text-xs font-medium text-text-secondary">
+                        <DayIllustration kind={selectedArt.kind} className="h-5 w-5" />
+                        <span>{selectedArt.caption}</span>
+                      </span>
+                    )}
+                    <Badge>
+                      {dayItems.length} {dayItems.length === 1 ? 'item' : 'items'}
+                    </Badge>
+                  </div>
+                </CardHeader>
+                {dayItems.length ? (
+                  <div className="cal-day-list divide-y divide-border">{dayItems.map(details)}</div>
+                ) : (
+                  <p className="px-5 py-8 text-center text-sm text-text-secondary">
+                    {selectedSunday
+                      ? 'Sunday — no classes scheduled. Enjoy your rest day!'
+                      : 'No scheduled academic activities on this date.'}
+                  </p>
+                )}
+              </Card>
+            );
+          })()}
+
+          <Card className="overflow-hidden">
+            <CardHeader>
+              <h2 className="text-base font-semibold leading-snug">Upcoming timeline</h2>
+              <p className="text-[13px] text-text-muted">Next 90 days</p>
+            </CardHeader>
+            {!upcoming.length ? (
+              <p className="px-5 py-8 text-center text-sm text-text-secondary">
+                No upcoming events in this period.
+              </p>
+            ) : (
+              <div className="cal-timeline">
+                {upcoming.map((e) => {
+                  const n = Math.round((Date.parse(e.startDate) - Date.parse(today)) / 86400000);
                   return (
                     <button
                       type="button"
-                      key={d}
-                      aria-label={format(d) + (list.length ? ' · ' + list.map((e) => e.title).join(', ') : '')}
-                      aria-pressed={selected === d}
-                      aria-current={today === d ? 'date' : undefined}
-                      className={'cal-day ' + (hasHoliday ? 'cal-holiday' : '')}
-                      onClick={() => choose(d)}
+                      key={e.id}
+                      data-cat={e.category}
+                      className="cal-next"
+                      onClick={() => {
+                        choose(e.startDate < today ? today : e.startDate, e.id);
+                        setView('Month');
+                      }}
                     >
-                      <div className="flex w-full items-center justify-between gap-1">
-                        <span className="cal-number">{Number(d.slice(-2))}</span>
-                        {hasHoliday && (
-                          <span className="hidden rounded-full bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-orange-700 sm:inline dark:text-orange-300">
-                            Holiday
-                          </span>
-                        )}
-                      </div>
-                      <span className="cal-dots">
-                        {list.slice(0, 3).map((e) => (
-                          <span key={e.id} data-cat={e.category} className="cal-event" title={e.title}>
-                            <span className="cal-event-text">{e.title}</span>
-                          </span>
-                        ))}
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[var(--ink)]">{format(e.startDate)}</span>
+                        <Badge variant={n === 0 ? 'success' : n === 1 ? 'warning' : n < 0 ? 'info' : 'default'}>
+                          {n < 0 ? 'Ongoing' : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : 'In ' + n + ' days'}
+                        </Badge>
                       </span>
-                      {list.length > 3 && (
-                        <span className="px-1 text-[11px] font-semibold text-text-muted">
-                          +{list.length - 3} more
-                        </span>
-                      )}
+                      <span className="mt-1 block text-sm font-medium leading-snug">{e.title}</span>
                     </button>
                   );
                 })}
               </div>
-            ) : (
-              <div className="grid gap-3.5 p-5 sm:grid-cols-2">
-                {visible.length ? (
-                  visible.map(details)
-                ) : (
-                  <p className="col-span-full py-6 text-center text-sm text-text-secondary">
-                    No matching events for this month.
-                  </p>
-                )}
-              </div>
             )}
-          </section>
-
-          <aside className="space-y-5">
-            {view === 'Month' && (
-              <section className="cal-panel space-y-4 p-5" aria-live="polite">
-                <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-3">
-                  <div className="flex items-center gap-2.5">
-                    <span className="grid size-9 place-items-center rounded-xl bg-[#0B1F3A] text-sm font-bold text-white dark:bg-sky-600">
-                      {Number(selected.slice(-2))}
-                    </span>
-                    <div>
-                      <h2 className="text-sm font-bold text-text-primary">
-                        {format(selected, { weekday: 'long', month: 'long' })}
-                      </h2>
-                      <p className="text-xs text-text-muted">{selected.slice(0, 4)}</p>
-                    </div>
-                  </div>
-                  <span className="rounded-full bg-canvas-subtle px-2.5 py-0.5 text-xs font-semibold text-text-secondary">
-                    {dayItems.length} {dayItems.length === 1 ? 'item' : 'items'}
-                  </span>
-                </div>
-                {dayItems.length ? (
-                  <div className="space-y-3">{dayItems.map(details)}</div>
-                ) : (
-                  <p className="py-3 text-sm text-text-secondary">
-                    No scheduled academic activities on this date.
-                  </p>
-                )}
-              </section>
-            )}
-
-            <section className="cal-panel space-y-4 p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold uppercase tracking-wider text-text-secondary">
-                  Upcoming Timeline
-                </h2>
-                <span className="text-xs text-text-muted">Next 90 days</span>
-              </div>
-
-              {!upcoming.length ? (
-                <p className="text-sm text-text-secondary">No upcoming events in this period.</p>
-              ) : (
-                <div className="cal-timeline">
-                  {upcoming.map((e) => {
-                    const n = Math.round((Date.parse(e.startDate) - Date.parse(today)) / 86400000);
-                    const badgeLabel =
-                      n < 0
-                        ? 'Ongoing'
-                        : n === 0
-                          ? 'Today'
-                          : n === 1
-                            ? 'Tomorrow'
-                            : 'In ' + n + ' days';
-                    const badgeStyle =
-                      n === 0
-                        ? 'bg-emerald-600 text-white'
-                        : n === 1
-                          ? 'bg-amber-500 text-white'
-                          : n < 0
-                            ? 'bg-teal-600 text-white'
-                            : 'bg-canvas-subtle text-text-secondary';
-
-                    return (
-                      <button
-                        type="button"
-                        key={e.id}
-                        data-cat={e.category}
-                        className="cal-next"
-                        onClick={() => {
-                          choose(e.startDate < today ? today : e.startDate, e.id);
-                          setView('Month');
-                        }}
-                      >
-                        <div className="mb-1 flex items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-[var(--ink)]">{format(e.startDate)}</span>
-                          <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${badgeStyle}`}>
-                            {badgeLabel}
-                          </span>
-                        </div>
-                        <p className="leading-snug text-text-primary">{e.title}</p>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          </aside>
-        </div>
-      )}
+          </Card>
+        </aside>
+      </div>
 
       <Dialog
         open={editor !== undefined}
@@ -767,7 +940,7 @@ export default function AcademicCalendarPage() {
             </DialogTitle>
           </DialogHeader>
           <form
-            className="cal-form"
+            className="grid gap-4 sm:grid-cols-2"
             onSubmit={(ev) => {
               ev.preventDefault();
               const values = Object.fromEntries(new FormData(ev.currentTarget));
@@ -788,18 +961,18 @@ export default function AcademicCalendarPage() {
             }}
           >
             {remove ? (
-              <p className="col-span-full text-sm font-normal text-text-secondary">
+              <p className="sm:col-span-2 text-sm font-normal text-text-secondary">
                 Request removal of <strong className="text-text-primary">{editor?.title}</strong>?
               </p>
             ) : (
               <>
-                <label className="col-span-full">
+                <label className={cn(fieldLabel, 'sm:col-span-2')}>
                   Title
-                  <input required maxLength={150} name="title" defaultValue={editor?.title} />
+                  <Input required maxLength={150} name="title" defaultValue={editor?.title} />
                 </label>
-                <label>
+                <label className={fieldLabel}>
                   Category
-                  <select name="category" defaultValue={editor?.category ?? 'INSTITUTE_EVENT'}>
+                  <SelectInput name="category" defaultValue={editor?.category ?? 'INSTITUTE_EVENT'}>
                     {categories
                       .filter((c) => (admin ? c === 'GOVT_HOLIDAY' : dean || c !== 'GOVT_HOLIDAY'))
                       .map((c) => (
@@ -807,21 +980,21 @@ export default function AcademicCalendarPage() {
                           {labels[c]}
                         </option>
                       ))}
-                  </select>
+                  </SelectInput>
                 </label>
-                <label>
+                <label className={fieldLabel}>
                   Audience
-                  <select name="audience" defaultValue={editor?.audience}>
+                  <SelectInput name="audience" defaultValue={editor?.audience}>
                     {Object.entries(audiences).map(([v, l]) => (
                       <option key={v} value={v}>
                         {l}
                       </option>
                     ))}
-                  </select>
+                  </SelectInput>
                 </label>
-                <label>
+                <label className={fieldLabel}>
                   Department
-                  <select
+                  <SelectInput
                     name="departmentId"
                     disabled={!!data?.departmentId}
                     defaultValue={data?.departmentId || editor?.departmentId || department}
@@ -832,60 +1005,60 @@ export default function AcademicCalendarPage() {
                         {d.code}
                       </option>
                     ))}
-                  </select>
+                  </SelectInput>
                 </label>
-                <label>
+                <label className={fieldLabel}>
                   Semester
-                  <select name="semesterId" defaultValue={editor?.semesterId ?? ''}>
+                  <SelectInput name="semesterId" defaultValue={editor?.semesterId ?? ''}>
                     <option value="">Any semester</option>
                     {data?.semesters.map((s) => (
                       <option value={s.id} key={s.id}>
                         {s.name}
                       </option>
                     ))}
-                  </select>
+                  </SelectInput>
                 </label>
                 {(['startDate', 'endDate'] as const).map((key, i) => (
-                  <label key={key}>
+                  <label key={key} className={fieldLabel}>
                     {i ? 'End' : 'Start'} date
-                    <input required name={key} type="date" defaultValue={editor?.[key] ?? selected} />
+                    <Input required name={key} type="date" defaultValue={editor?.[key] ?? selected} />
                   </label>
                 ))}
-                <label className="col-span-full flex items-center gap-2 font-medium">
+                <label className="sm:col-span-2 flex items-center gap-2 font-medium">
                   <input type="checkbox" checked={timed} onChange={(e) => setTimed(e.target.checked)} />
                   <span>Specify times (IST)</span>
                 </label>
                 {timed &&
                   (['startTime', 'endTime'] as const).map((key, i) => (
-                    <label key={key}>
+                    <label key={key} className={fieldLabel}>
                       {i ? 'End' : 'Start'} time
-                      <input required name={key} type="time" defaultValue={editor?.[key]} />
+                      <Input required name={key} type="time" defaultValue={editor?.[key]} />
                     </label>
                   ))}
-                <label className="col-span-full">
+                <label className={cn(fieldLabel, 'sm:col-span-2')}>
                   Location
-                  <input name="location" maxLength={150} defaultValue={editor?.location} />
+                  <Input name="location" maxLength={150} defaultValue={editor?.location} />
                 </label>
-                <label className="col-span-full">
+                <label className={cn(fieldLabel, 'sm:col-span-2')}>
                   Description
-                  <textarea name="description" maxLength={1200} defaultValue={editor?.description} />
+                  <Textarea name="description" maxLength={1200} defaultValue={editor?.description} />
                 </label>
               </>
             )}
             {hod && (
-              <label className="col-span-full">
+              <label className={cn(fieldLabel, 'sm:col-span-2')}>
                 Reason for Dean approval
-                <textarea name="reason" required maxLength={500} />
+                <Textarea name="reason" required maxLength={500} />
               </label>
             )}
             {error && (
-              <p className="col-span-full text-sm text-rose-600 dark:text-rose-400" role="alert">
+              <p className="sm:col-span-2 text-sm font-medium text-[#BE123C] dark:text-[#FDA4AF]" role="alert">
                 {error}
               </p>
             )}
-            <button type="submit" className="cal-primary col-span-full" disabled={busy}>
+            <Button type="submit" className="sm:col-span-2 sm:justify-self-end" disabled={busy}>
               {busy ? 'Saving…' : hod ? 'Submit request' : 'Save event'}
-            </button>
+            </Button>
           </form>
         </DialogContent>
       </Dialog>
