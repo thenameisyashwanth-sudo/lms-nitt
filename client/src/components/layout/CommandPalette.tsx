@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useAuth } from '@/context/AuthContext';
-import { canAccessAcademics } from '@/lib/utils';
+import { canAccessAcademics, getProjectsModuleLabel } from '@/lib/utils';
 
 interface CommandItem {
   id: string;
@@ -36,7 +36,7 @@ export function CommandPalette({
   onOpenChange: (open: boolean) => void;
 }) {
   const navigate = useNavigate();
-  const { activeAssignment, activePermissions, hasPermission, isDark, toggleDarkMode } = useAuth();
+  const { user, assignments, activeAssignment, activePermissions, hasPermission, isDark, toggleDarkMode } = useAuth();
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
 
@@ -130,6 +130,10 @@ export function CommandPalette({
       });
     }
 
+    const projectsLabel = getProjectsModuleLabel(
+      activeAssignment ?? assignments[0],
+      user?.programme?.level
+    );
     if (
       activeAssignment?.roleCode !== 'ADMIN' &&
       (hasPermission('project:view_own_results') ||
@@ -141,9 +145,12 @@ export function CommandPalette({
     ) {
       list.splice(4, 0, {
         id: 'nav-projects-phd',
-        label: 'Projects & Ph.D.',
+        label: projectsLabel,
         section: 'Navigation',
-        keywords: 'projects reviews panel phd doctoral viva comprehensive',
+        keywords:
+          projectsLabel === 'Projects'
+            ? 'projects reviews panel viva'
+            : 'projects reviews panel phd doctoral viva comprehensive',
         icon: <Award className="h-4 w-4" />,
         action: () => navigate('/projects-phd'),
       });
@@ -197,7 +204,7 @@ export function CommandPalette({
     });
 
     return list;
-  }, [activeAssignment?.roleCode, activePermissions, hasPermission, isDark, navigate, toggleDarkMode]);
+  }, [activeAssignment, activePermissions, assignments, hasPermission, isDark, navigate, toggleDarkMode, user?.programme?.level]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

@@ -1,3 +1,5 @@
+import {cn} from '@/lib/utils';
+import { DayIllustration, resolveDayIllustration } from './CalendarArt';
 import { CalendarRequests } from './CalendarRequests';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
@@ -84,6 +86,27 @@ const shift = (d: string, n: number) =>
 const format = (d: string, options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }) =>
   new Date(d).toLocaleDateString('en-GB', { ...options, timeZone: 'UTC' });
 
+/** Holidays first, then the shortest events, so a long vacation never hides a review or a holiday. */
+const byPriority = (a: Item, b: Item) =>
+  Number(b.category === 'GOVT_HOLIDAY') - Number(a.category === 'GOVT_HOLIDAY') ||
+  Date.parse(a.endDate) - Date.parse(a.startDate) - (Date.parse(b.endDate) - Date.parse(b.startDate)) ||
+  a.startDate.localeCompare(b.startDate);
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const semesterMonthsFrom = (baseFirst: string) => {
+  const y = Number(baseFirst.slice(0, 4));
+  const m = Number(baseFirst.slice(5, 7)) - 1;
+  return Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(Date.UTC(y, m + i, 1));
+    return d.toISOString().slice(0, 7);
+  });
+};
+const daysInMonth = (ym: string) => {
+  const y = Number(ym.slice(0, 4));
+  const m = Number(ym.slice(5, 7));
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+};
 function period(e: Item) {
   return (
     format(e.startDate) +
@@ -132,10 +155,11 @@ export default function AcademicCalendarPage() {
   if (source) params.set('source', source);
   if (search.trim()) params.set('search', search.trim());
 
+  const queryRangeTo = view === 'Full semester' ? shift(first, 190) : shift(last, 90);
   const query = useQuery({
-    queryKey: ['academic-calendar', user?.id, activeAssignment?.id, first],
+    queryKey: ['academic-calendar', user?.id, activeAssignment?.id, first, view === 'Full semester' ? 'sem' : 'std'],
     queryFn: async () =>
-      (await apiRequest<Data>('/calendar?from=' + first + '&to=' + shift(last, 90))).data,
+      (await apiRequest<Data>('/calendar?from=' + first + '&to=' + queryRangeTo)).data,
     refetchInterval: 30000,
   });
 
@@ -147,7 +171,7 @@ export default function AcademicCalendarPage() {
       [e.title, e.description, e.location].join(' ').toLowerCase().includes(search.trim().toLowerCase()),
   );
   const filtered = matching.filter((e) => !category || e.category === category);
-  const events = filtered.filter((e) => e.startDate <= last);
+  const events = view === 'Full semester' ? filtered : filtered.filter((e) => e.startDate <= last);
   const monthEvents = matching.filter((e) => e.startDate <= last);
   const onDay = (d: string) => events.filter((e) => e.startDate <= d && e.endDate >= d);
   const dayItems = onDay(selected).sort((a, b) => Number(b.id === focus) - Number(a.id === focus));
@@ -341,16 +365,27 @@ export default function AcademicCalendarPage() {
   }
 
   const filters = !!(category || source || department || search);
-  const views = ['Month', 'Agenda', 'Academic windows'];
+  const views = ['Month', 'Full semester', 'List', 'Academic windows'];
   const visible =
-    view === 'Agenda'
+    view === 'List'
       ? events
       : events.filter(
           (e) =>
             e.startDate !== e.endDate ||
             ['EXAM_WINDOW', 'PG_REVIEW', 'BTP_HONOURS_REVIEW', 'SEMESTER_DATE'].includes(e.category),
         );
+  const weeks = Array.from({ length: days.length / 7 }, (_, i) => i);
+  const semesterPrint = view === 'Full semester';
+  const printCell = (date: string) => (
+    <td key={date}>
+      <strong>{semesterPrint ? DAY_SHORT[new Date(date).getUTCDay()] : Number(date.slice(-2))}</strong>
+      {onDay(date).sort(byPriority).map(event => (
+        <span key={event.id} data-cat={event.category}>{event.title}</span>
+      ))}
+    </td>
+  );
 
+  const semesterMonths = semesterMonthsFrom(first);
   return (
     <div className="academic-cal space-y-6">
       {/* Executive Header */}
@@ -386,7 +421,7 @@ export default function AcademicCalendarPage() {
             <Download />
             Export .ics
           </button>
-          <button type="button" className="cal-ghost-btn" onClick={() => window.print()}>
+          <button type="button" className="cal-ghost-btn" disabled={!data||query.isError} onClick={() => window.print()}>
             <Printer />
             Print / PDF
           </button>
@@ -442,11 +477,36 @@ export default function AcademicCalendarPage() {
         />
       )}
 
-      <div className="calendar-print">
+      <div className="calendar-print" data-semester={semesterPrint}>
+        <p>National Institute of Technology, Tiruchirappalli · Academic Calendar</p>
         <h2>
-          {format(first, { month: 'long', year: 'numeric' })} · {data?.context}
+          {format(first, { month: 'long', year: 'numeric' })}
+          {semesterPrint && ' – ' + format(month(5), { month: 'long', year: 'numeric' })} · {data?.context}
         </h2>
-        {events.map(details)}
+        {view === 'Month' ? (
+          <table>
+            <thead><tr>{[...DAY_SHORT.slice(1), DAY_SHORT[0]].map(day => <th key={day}>{day}</th>)}</tr></thead>
+            <tbody>{weeks.map(w => (
+              <tr key={w}>{days.slice(w * 7, w * 7 + 7).map(date =>
+                date < first || date > last ? <td key={date} /> : printCell(date)
+              )}</tr>
+            ))}</tbody>
+          </table>
+        ) : semesterPrint ? (
+          <table>
+            <thead><tr><th>Day</th>{semesterMonths.map(ym => (
+              <th key={ym}>{format(ym + '-01', { month: 'short', year: 'numeric' })}</th>
+            ))}</tr></thead>
+            <tbody>{Array.from({length: 31}, (_, i) => (
+              <tr key={i}>
+                <th>{i + 1}</th>
+                {semesterMonths.map(ym => i >= daysInMonth(ym)
+                  ? <td key={ym} />
+                  : printCell(ym + '-' + String(i + 1).padStart(2, '0')))}
+              </tr>
+            ))}</tbody>
+          </table>
+        ) : visible.map(details)}
       </div>
 
       {query.isError && (
@@ -592,59 +652,165 @@ export default function AcademicCalendarPage() {
           Loading academic calendar…
         </div>
       ) : (
-        <div className="cal-layout">
+        <div className="cal-layout" data-wide={semesterPrint}>
           <section className="cal-panel self-start">
             {view === 'Month' ? (
-              <div className="cal-grid">
-                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((s) => (
-                  <div key={s} className="cal-week">
-                    {s}
-                  </div>
+            <table className="cal-month-table">
+              <caption className="sr-only">
+                Academic calendar, {format(first, { month: 'long', year: 'numeric' })}
+              </caption>
+              <thead>
+                <tr>
+                  {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((s) => (
+                    <th key={s} scope="col">
+                      {s}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {weeks.map((_, w) => (
+                  <tr key={days[w * 7]}>
+                    {days.slice(w * 7, w * 7 + 7).map((d, colIdx) => {
+                      const inMonth = d >= first && d <= last;
+                      const isSunday = colIdx === 6;
+                      const list = inMonth ? onDay(d).sort(byPriority) : [];
+                      const holiday = list.some((e) => e.category === 'GOVT_HOLIDAY');
+                      const art = inMonth
+                        ? resolveDayIllustration(holiday ? list : list.filter(e => e.startDate === d), isSunday)
+                        : null;
+                      return (
+                        <td
+                          key={d}
+                          data-festival={holiday ? art?.kind : undefined}
+                          className={cn(
+                            !inMonth && 'cal-td-muted',
+                            inMonth && holiday
+                              ? 'cal-td-holiday'
+                              : inMonth && isSunday
+                                ? 'cal-td-sunday'
+                                : '',
+                          )}
+                        >
+                          <button
+                            type="button"
+                            data-out={!inMonth}
+                            aria-label={
+                              format(d) + (list.length ? ' · ' + list.map((e) => e.title).join(', ') : '')
+                            }
+                            aria-pressed={selected === d}
+                            aria-current={today === d ? 'date' : undefined}
+                            className="cal-month-cell"
+                            onClick={() => choose(d)}
+                          >
+                            <span className="cal-month-top">
+                              <span className="cal-month-num">{Number(d.slice(-2))}</span>
+                              {art && (
+                                <DayIllustration
+                                  kind={art.kind}
+                                  className="h-5 w-5 shrink-0 opacity-90"
+                                />
+                              )}
+                            </span>
+                            {list.slice(0, 3).map((e) => (
+                              <span
+                                key={e.id}
+                                data-cat={e.category}
+                                className="cal-entry"
+                                title={e.title}
+                              >
+                                <span>{e.title}</span>
+                              </span>
+                            ))}
+                            {list.length === 0 && inMonth && isSunday && (
+                              <span className="cal-rest-label">Rest day</span>
+                            )}
+                            {list.length > 3 && (
+                              <span className="cal-month-more">
+                                +{list.length - 3} more
+                              </span>
+                            )}
+                          </button>
+                        </td>
+                      );
+                    })}
+                  </tr>
                 ))}
-                {days.map((d) => {
-                  const list = onDay(d);
-                  if (d < first || d > last) {
+              </tbody>
+            </table>
+          ) : view === 'Full semester' ? (
+            <div className="cal-sem-wrap" tabIndex={0} role="region" aria-label="Full semester calendar matrix">
+              <table className="cal-sem-table">
+                <thead>
+                  <tr>
+                    <th scope="col">
+                      <span className="sr-only">Date</span>#
+                    </th>
+                    {semesterMonths.map((ym) => (
+                      <th key={ym} scope="col">
+                        {MONTH_SHORT[Number(ym.slice(5, 7)) - 1]} {ym.slice(0, 4)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from({ length: 31 }, (_, idx) => idx + 1).map((dayNum) => {
+                    const dd = String(dayNum).padStart(2, '0');
                     return (
-                      <div key={d} className="cal-out" aria-hidden="true">
-                        <span className="cal-number">{Number(d.slice(-2))}</span>
-                      </div>
+                      <tr key={dd}>
+                        <th scope="row">{dayNum}</th>
+                        {semesterMonths.map((ym) => {
+                          if (dayNum > daysInMonth(ym)) {
+                            return <td key={ym} className="cal-sem-blank" />;
+                          }
+                          const iso = `${ym}-${dd}`;
+                          const dow = new Date(iso + 'T00:00:00Z').getUTCDay();
+                          const weekend = dow === 0 || dow === 6;
+                          const cellEvents = onDay(iso).sort(byPriority);
+                          const isHol = cellEvents.some((e) => e.category === 'GOVT_HOLIDAY');
+                          return (
+                            <td key={ym} className={cn(weekend && 'cal-sem-weekend')}
+                              data-festival={isHol ? resolveDayIllustration(cellEvents, false)?.kind : undefined}>
+                              <button
+                                type="button"
+                                className="cal-sem-cell"
+                                aria-pressed={selected === iso}
+                                aria-current={today === iso ? 'date' : undefined}
+                                onClick={() => choose(iso)}
+                              >
+                                <span
+                                  className={cn(
+                                    'text-[11px] font-medium',
+                                    weekend || isHol ? 'text-[#c2410c] dark:text-[#fb923c]' : 'text-text-muted',
+                                  )}
+                                >
+                                  {DAY_SHORT[dow]}
+                                </span>
+                                {cellEvents.slice(0, 2).map((e) => (
+                                  <span
+                                    key={e.id}
+                                    data-cat={e.category}
+                                    className="cal-entry"
+                                    title={e.title}
+                                  >
+                                    <span>{e.title}</span>
+                                  </span>
+                                ))}
+                                {cellEvents.length > 2 && (
+                                  <span className="text-[10.5px] font-semibold text-text-muted">
+                                    +{cellEvents.length - 2} more
+                                  </span>
+                                )}
+                              </button>
+                            </td>
+                          );
+                        })}
+                      </tr>
                     );
-                  }
-                  const hasHoliday = list.some((e) => e.category === 'GOVT_HOLIDAY');
-                  return (
-                    <button
-                      type="button"
-                      key={d}
-                      aria-label={format(d) + (list.length ? ' · ' + list.map((e) => e.title).join(', ') : '')}
-                      aria-pressed={selected === d}
-                      aria-current={today === d ? 'date' : undefined}
-                      className={'cal-day ' + (hasHoliday ? 'cal-holiday' : '')}
-                      onClick={() => choose(d)}
-                    >
-                      <div className="flex w-full items-center justify-between gap-1">
-                        <span className="cal-number">{Number(d.slice(-2))}</span>
-                        {hasHoliday && (
-                          <span className="hidden rounded-full bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-orange-700 sm:inline dark:text-orange-300">
-                            Holiday
-                          </span>
-                        )}
-                      </div>
-                      <span className="cal-dots">
-                        {list.slice(0, 3).map((e) => (
-                          <span key={e.id} data-cat={e.category} className="cal-event" title={e.title}>
-                            <span className="cal-event-text">{e.title}</span>
-                          </span>
-                        ))}
-                      </span>
-                      {list.length > 3 && (
-                        <span className="px-1 text-[11px] font-semibold text-text-muted">
-                          +{list.length - 3} more
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+                  })}
+                </tbody>
+              </table>
+            </div>
             ) : (
               <div className="grid gap-3.5 p-5 sm:grid-cols-2">
                 {visible.length ? (
@@ -659,7 +825,7 @@ export default function AcademicCalendarPage() {
           </section>
 
           <aside className="space-y-5">
-            {view === 'Month' && (
+            {(view === 'Month'||semesterPrint) && (
               <section className="cal-panel space-y-4 p-5" aria-live="polite">
                 <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-3">
                   <div className="flex items-center gap-2.5">
