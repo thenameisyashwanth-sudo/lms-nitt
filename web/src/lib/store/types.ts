@@ -33,12 +33,26 @@ export interface GuideAllotment { id: string; guideId: string; guideName: string
 export interface Reschedule { id: string; departmentId: string; sourceDate: string; targetDate: string; reason: string; createdBy: string; createdAt: string }
 /** The HOD's latest decision on a class timetable. The id is the class id. */
 export interface TimetableDecision { id: string; revision: number; status: string; note: string | null; decidedBy: string; decidedOn: string; updatedAt: string }
+/** One class on one date, done differently. The weekly timetable stays as it is. */
+export const CHANGE_KINDS = ["Cancelled", "Moved", "Room changed", "Substitute"] as const;
+export type ChangeKind = (typeof CHANGE_KINDS)[number];
+export type ChangeStatus = "Requested" | "Approved" | "Declined" | "Withdrawn";
+export interface ClassChange {
+  id: string; departmentId: string; offeringId: string; courseCode: string; courseName: string; classId: string; classLabel: string;
+  /** The class as the timetable has it */
+  date: string; slot: number; startTime: string; endTime: string; room: string; facultyId: string; facultyName: string;
+  kind: ChangeKind; newDate: string | null; newSlot: number | null; newStart: string | null; newEnd: string | null; newRoom: string | null; substituteId: string | null; substituteName: string | null;
+  reason: string; status: ChangeStatus;
+  /** Set while a change is requested or approved, so a class can have only one at a time */
+  activeKey: string | null;
+  requestedById: string; requestedByName: string; note: string | null; decidedByName: string | null; createdAt: string; decidedAt: string | null;
+}
 export interface Setting { id: string; value: unknown }
 
 export interface Tables {
   user: User; material: Material; materialVersion: MaterialVersion; attendanceDraft: AttendanceDraft; crRecord: CrRecord;
   calendarEvent: CalendarEvent; calendarVersion: CalendarVersion; calendarSheet: CalendarSheet; activity: Activity; notification: Notification; setting: Setting;
-  guideAllotment: GuideAllotment; reschedule: Reschedule; timetableDecision: TimetableDecision;
+  guideAllotment: GuideAllotment; reschedule: Reschedule; timetableDecision: TimetableDecision; classChange: ClassChange;
 }
 export type TableName = keyof Tables;
 
@@ -57,4 +71,4 @@ export interface Table<T extends { id: string }> {
   remove(id: string): Promise<void>;
 }
 export type Store = { [K in TableName]: Table<Tables[K]> };
-export const TABLE_NAMES: TableName[] = ["user", "material", "materialVersion", "attendanceDraft", "crRecord", "calendarEvent", "calendarVersion", "calendarSheet", "activity", "notification", "setting", "guideAllotment", "reschedule", "timetableDecision"];
+export const TABLE_NAMES: TableName[] = ["user", "material", "materialVersion", "attendanceDraft", "crRecord", "calendarEvent", "calendarVersion", "calendarSheet", "activity", "notification", "setting", "guideAllotment", "reschedule", "timetableDecision", "classChange"];

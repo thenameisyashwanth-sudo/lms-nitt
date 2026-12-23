@@ -30,6 +30,8 @@ export const MATRIX = {
 export const SCREENS = {
   courses:            { STUDENT: "read", FACULTY: "read", HOD: "read", DEAN: null,   SUPER_USER: null,    CR: null },
   marks:              { STUDENT: "read", FACULTY: null,   HOD: null,   DEAN: null,   SUPER_USER: null,    CR: null },
+  // Faculty ask for a change to one of their classes. The HOD decides, or makes it directly.
+  classChanges:       { STUDENT: null,   FACULTY: "write", HOD: "write", DEAN: null, SUPER_USER: null,    CR: null },
   profile:            { STUDENT: "read", FACULTY: "read", HOD: "read", DEAN: "read", SUPER_USER: "read",  CR: "read" },
   departmentOverview: { STUDENT: null,   FACULTY: null,   HOD: "read", DEAN: null,   SUPER_USER: null,    CR: null },
   departmentActivity: { STUDENT: null,   FACULTY: null,   HOD: "read", DEAN: null,   SUPER_USER: null,    CR: null },

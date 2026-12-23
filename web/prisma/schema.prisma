@@ -249,3 +249,47 @@ model TimetableDecision {
   @@map("timetable_decisions")
   @@schema("lms")
 }
+
+/// One class on one date, done differently: cancelled, moved, in another room or with another teacher.
+/// Only rows with the status "Approved" count. The Timetable team reads this.
+model ClassChange {
+  id              String    @id
+  departmentId    String    @map("department_id")
+  offeringId      String    @map("offering_id")
+  courseCode      String    @map("course_code")
+  courseName      String    @map("course_name")
+  classId         String    @map("class_id")
+  classLabel      String    @map("class_label")
+  date            String
+  slot            Int
+  startTime       String    @map("start_time")
+  endTime         String    @map("end_time")
+  room            String
+  facultyId       String    @map("faculty_id")
+  facultyName     String    @map("faculty_name")
+  kind            String
+  newDate         String?   @map("new_date")
+  newSlot         Int?      @map("new_slot")
+  newStart        String?   @map("new_start")
+  newEnd          String?   @map("new_end")
+  newRoom         String?   @map("new_room")
+  substituteId    String?   @map("substitute_id")
+  substituteName  String?   @map("substitute_name")
+  reason          String
+  status          String
+  /// Filled while a change is requested or approved, so a class can have only one at a time
+  activeKey       String?   @unique @map("active_key")
+  requestedById   String    @map("requested_by_id")
+  requestedByName String    @map("requested_by_name")
+  note            String?
+  decidedByName   String?   @map("decided_by_name")
+  createdAt       DateTime  @map("created_at")
+  decidedAt       DateTime? @map("decided_at")
+
+  @@index([date, status])
+  @@index([newDate, status])
+  @@index([departmentId, date])
+  @@index([facultyId, date])
+  @@map("class_changes")
+  @@schema("lms")
+}

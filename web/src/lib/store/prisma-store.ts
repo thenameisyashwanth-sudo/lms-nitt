@@ -10,7 +10,7 @@ interface Delegate {
 }
 
 /** Instants are ISO strings in the app and timestamps in the database. */
-const INSTANTS = new Set(["createdAt", "updatedAt", "uploadedAt", "enteredAt", "publishedAt", "readAt", "at"]);
+const INSTANTS = new Set(["createdAt", "updatedAt", "uploadedAt", "enteredAt", "publishedAt", "readAt", "decidedAt", "at"]);
 const toDb = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, INSTANTS.has(k) ? instant(v) : v]));
 const instant = (v: unknown): unknown => (typeof v === "string" ? new Date(v) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, instant(x)])) : v);
 const fromDb = <T,>(row: T): T => Object.fromEntries(Object.entries(row as object).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v])) as T;

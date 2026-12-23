@@ -215,6 +215,43 @@ CREATE TABLE "lms"."timetable_decisions" (
     CONSTRAINT "timetable_decisions_pkey" PRIMARY KEY ("class_id")
 );
 
+-- CreateTable
+CREATE TABLE "lms"."class_changes" (
+    "id" TEXT NOT NULL,
+    "department_id" TEXT NOT NULL,
+    "offering_id" TEXT NOT NULL,
+    "course_code" TEXT NOT NULL,
+    "course_name" TEXT NOT NULL,
+    "class_id" TEXT NOT NULL,
+    "class_label" TEXT NOT NULL,
+    "date" TEXT NOT NULL,
+    "slot" INTEGER NOT NULL,
+    "start_time" TEXT NOT NULL,
+    "end_time" TEXT NOT NULL,
+    "room" TEXT NOT NULL,
+    "faculty_id" TEXT NOT NULL,
+    "faculty_name" TEXT NOT NULL,
+    "kind" TEXT NOT NULL,
+    "new_date" TEXT,
+    "new_slot" INTEGER,
+    "new_start" TEXT,
+    "new_end" TEXT,
+    "new_room" TEXT,
+    "substitute_id" TEXT,
+    "substitute_name" TEXT,
+    "reason" TEXT NOT NULL,
+    "status" TEXT NOT NULL,
+    "active_key" TEXT,
+    "requested_by_id" TEXT NOT NULL,
+    "requested_by_name" TEXT NOT NULL,
+    "note" TEXT,
+    "decided_by_name" TEXT,
+    "created_at" TIMESTAMP(3) NOT NULL,
+    "decided_at" TIMESTAMP(3),
+
+    CONSTRAINT "class_changes_pkey" PRIMARY KEY ("id")
+);
+
 -- CreateIndex
 CREATE UNIQUE INDEX "users_email_key" ON "lms"."users"("email");
 
@@ -277,3 +314,18 @@ CREATE UNIQUE INDEX "reschedules_department_id_source_date_key" ON "lms"."resche
 
 -- CreateIndex
 CREATE UNIQUE INDEX "reschedules_department_id_target_date_key" ON "lms"."reschedules"("department_id", "target_date");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "class_changes_active_key_key" ON "lms"."class_changes"("active_key");
+
+-- CreateIndex
+CREATE INDEX "class_changes_date_status_idx" ON "lms"."class_changes"("date", "status");
+
+-- CreateIndex
+CREATE INDEX "class_changes_new_date_status_idx" ON "lms"."class_changes"("new_date", "status");
+
+-- CreateIndex
+CREATE INDEX "class_changes_department_id_date_idx" ON "lms"."class_changes"("department_id", "date");
+
+-- CreateIndex
+CREATE INDEX "class_changes_faculty_id_date_idx" ON "lms"."class_changes"("faculty_id", "date");

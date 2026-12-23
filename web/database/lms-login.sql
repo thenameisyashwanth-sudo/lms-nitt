@@ -13,4 +13,4 @@ alter default privileges in schema campus grant select on tables to lms_app;
 -- Let the other teams read what the LMS decides. Replace the role names with theirs.
 -- grant usage on schema lms to phd_app, timetable_app;
 -- grant select on lms.guide_allotments to phd_app;
--- grant select on lms.reschedules, lms.timetable_decisions to timetable_app;
+-- grant select on lms.reschedules, lms.class_changes, lms.timetable_decisions to timetable_app;
