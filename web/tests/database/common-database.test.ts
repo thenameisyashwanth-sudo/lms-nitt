@@ -60,6 +60,25 @@ describe.skipIf(!url)("the common database", async () => {
     expect((await timetable.getSessions(cls, move.targetDate)).map((s) => s.movedFrom)).toEqual(before.map(() => move.sourceDate));
     await expect(timetable.rescheduleDay(move)).rejects.toThrow(/already part/);
   });
+  it("keeps one change per class, and the class follows it", async () => {
+    const { withClassChanges } = await import("@/lib/integrations/timetable/changes");
+    const cls = { scope: "class", id: "CSE-BTECH-2024-A" } as const, date = "2026-10-21", live = withClassChanges(timetable);
+    const [s] = await timetable.getSessions(cls, date);
+    const key = `${s.offeringId}_${s.date}_${s.slot}`;
+    const row = {
+      id: "test-change", departmentId: "CSE", offeringId: s.offeringId, courseCode: s.code, courseName: s.name, classId: s.classId, classLabel: s.classLabel, date, slot: s.slot, startTime: s.start, endTime: s.end, room: s.room, facultyId: s.facultyId, facultyName: s.facultyName,
+      kind: "Room changed" as const, newDate: null, newSlot: null, newStart: null, newEnd: null, newRoom: "Test room", substituteId: null, substituteName: null, reason: "Test", status: "Approved" as const, activeKey: key, requestedById: "u", requestedByName: "HOD", note: null, decidedByName: "HOD", createdAt: "2026-10-15T05:00:00.000Z", decidedAt: "2026-10-15T05:00:00.000Z",
+    };
+    await store.classChange.insert(row);
+    try {
+      expect(await store.classChange.get(row.id)).toEqual(row);
+      expect((await live.getSessions(cls, date))[0]).toMatchObject({ code: s.code, room: "Test room", change: { kind: "Room changed" } });
+      expect((await live.getDaySessions(date, "ECE")).some((x) => x.change)).toBe(false);
+      await expect(store.classChange.insert({ ...row, id: "second" })).rejects.toThrow();
+      await store.classChange.update(row.id, { status: "Withdrawn", activeKey: null });
+      expect((await live.getSessions(cls, date))[0].room).toBe(s.room);
+    } finally { await store.classChange.remove(row.id); await store.classChange.remove("second"); }
+  });
   it("keeps an uploaded calendar, and its holidays stop classes only once it is published", async () => {
     const cls = { scope: "class", id: "CSE-BTECH-2024-A" } as const, date = "2026-10-15", id = "test-sheet";
     const days = [{ date, workingDay: null, title: "Test holiday", type: "Holiday" as const }];

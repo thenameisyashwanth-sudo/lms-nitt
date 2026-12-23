@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { nowIso, today } from "@/lib/clock";
 import { weekday } from "@/lib/dates";
-import { getCalendar } from "@/lib/services/calendar";
+import { isHoliday } from "@/lib/services/calendar";
 import { store } from "@/lib/store";
 import { databaseHealth, readCampus } from "../database";
 import * as t from "./types";
@@ -28,8 +28,6 @@ const entriesOf = (versionId: string, f: Filter, day: number | null = null) => r
 const publicVersion = (v: VersionRow): t.TimetableVersion => t.versionSchema.parse(v);
 const publicEntry = (e: EntryRow): t.TimetableEntry => t.entrySchema.parse(e);
 const versionOn = async (date: string): Promise<VersionRow | undefined> => (await read(versionRow, `${VERSIONS} where v.effective_from <= $1::date and $1::date <= coalesce(v.effective_to, s.end_date) order by v.effective_from desc limit 1`, [date]))[0];
-// TODO(confirm): a holiday on any published calendar is a holiday for every class.
-const isHoliday = async (date: string) => (await getCalendar()).events.some((e) => e.type === "Holiday" && e.startDate <= date && date <= e.endDate) || (await store.calendarSheet.find({ status: "Published" })).some((s) => s.days.some((d) => d.date === date && d.type === "Holiday"));
 const isWeekend = (date: string) => weekday(date) === 0 || weekday(date) === 6;
 const toSession = (e: EntryRow, date: string, movedFrom: string | null): t.ClassSession => ({ ...publicEntry(e), date, start: e.start, end: e.end, movedFrom });
 
@@ -77,6 +75,8 @@ export function createDatabaseTimetable(): t.TimetableAdapter {
     },
     listVersions: async (target) => (await read(versionRow, `${VERSIONS} where exists (select 1 from campus.timetable_entries e join campus.offerings o on o.id = e.offering_id where e.version_id = v.id and ${target.scope === "class" ? "o.class_id" : "o.faculty_id"} = $1) order by v.effective_from desc`, [target.id])).map(publicVersion),
     getSessions: (target, date) => sessionsOn(date, forTarget(target)),
+    getDaySessions: (date, departmentId) => sessionsOn(date, { departmentId }),
+    listRooms: async () => (await read(z.object({ room: z.string() }), "select distinct e.room from campus.timetable_entries e join campus.timetable_versions v on v.id = e.version_id where v.is_current order by e.room")).map((r) => r.room),
     listWorkflows: (departmentId) => workflows(departmentId),
     actOnWorkflow: async ({ classId, action, note, by }) => {
       const [current] = await workflows(null, classId);

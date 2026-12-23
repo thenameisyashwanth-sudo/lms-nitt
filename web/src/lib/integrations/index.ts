@@ -8,6 +8,7 @@ import { portalMis } from "./mis/portal";
 import { createDatabasePhd } from "./phd/database";
 import { createHttpPhd } from "./phd/http";
 import { mockPhd } from "./phd/mock";
+import { withClassChanges } from "./timetable/changes";
 import { createDatabaseTimetable } from "./timetable/database";
 import { createHttpTimetable } from "./timetable/http";
 import { mockTimetable } from "./timetable/mock";
@@ -32,7 +33,7 @@ export const portals = { mis: env.MIS_PORTAL_URL || "https://misreg.nitt.edu/STU
 
 const pick = <A,>(m: Mode, database: () => A, http: () => A, mock: A): A => (m === "database" ? database() : m === "http" ? http() : mock);
 export const campus = pick(integrationModes.campus, createDatabaseCampus, () => createHttpCampus(env.CAMPUS_BASE_URL, env.CAMPUS_API_KEY), mockCampus);
-export const timetable = pick(integrationModes.timetable, createDatabaseTimetable, () => createHttpTimetable(env.TIMETABLE_BASE_URL, env.TIMETABLE_API_KEY), mockTimetable);
+export const timetable = withClassChanges(pick(integrationModes.timetable, createDatabaseTimetable, () => createHttpTimetable(env.TIMETABLE_BASE_URL, env.TIMETABLE_API_KEY), mockTimetable));
 export const phd = pick(integrationModes.phd, createDatabasePhd, () => createHttpPhd(env.PHD_BASE_URL, env.PHD_API_KEY), mockPhd);
 export const mis = integrationModes.mis === "http" ? createHttpMis(env.MIS_BASE_URL, env.MIS_API_KEY) : integrationModes.mis === "mock" ? mockMis : portalMis;
 export { IntegrationError } from "./shared";

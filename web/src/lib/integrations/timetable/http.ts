@@ -15,6 +15,8 @@ export function createHttpTimetable(baseUrl?: string, apiKey?: string): s.Timeta
     getTimetable: (t, v) => req(`${base(t)}${v ? `?versionId=${id(v)}` : ""}`, s.timetableSchema.nullable()),
     listVersions: (t) => req(`${base(t)}/versions`, z.array(s.versionSchema)),
     getSessions: (t, date) => req(`${base(t)}/sessions?date=${id(date)}`, z.array(s.sessionSchema)),
+    getDaySessions: (date, d) => req(`sessions?date=${id(date)}${d ? `&departmentId=${id(d)}` : ""}`, z.array(s.sessionSchema)),
+    listRooms: () => req("rooms", z.array(z.string())),
     listWorkflows: (d) => req(`departments/${id(d)}/workflows`, z.array(s.workflowSchema)),
     actOnWorkflow: ({ classId, ...body }) => req(`workflows/${id(classId)}/actions`, s.workflowSchema, { method: "POST", body }),
     listReschedules: (d) => req(`departments/${id(d)}/reschedules`, z.array(s.rescheduleSchema)),

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ChangeKind } from "@/lib/store/types";
 import type { HealthReport } from "../shared";
 
 export const slotSchema = z.object({ index: z.number(), start: z.string(), end: z.string() });
@@ -26,7 +27,8 @@ export type Slot = z.infer<typeof slotSchema>;
 export type TimetableEntry = z.infer<typeof entrySchema>;
 export type TimetableVersion = z.infer<typeof versionSchema>;
 export type Timetable = z.infer<typeof timetableSchema>;
-export type ClassSession = z.infer<typeof sessionSchema>;
+/** `change` is set by the LMS when the HOD approved something different for this one class. */
+export type ClassSession = z.infer<typeof sessionSchema> & { change?: { id: string; kind: ChangeKind; note: string } };
 export type TimetableWorkflow = z.infer<typeof workflowSchema>;
 export type Reschedule = z.infer<typeof rescheduleSchema>;
 export type TimetableTarget = { scope: "class" | "faculty"; id: string };
@@ -38,6 +40,10 @@ export interface TimetableAdapter {
   getTimetable(target: TimetableTarget, versionId?: string): Promise<Timetable | null>;
   listVersions(target: TimetableTarget): Promise<TimetableVersion[]>;
   getSessions(target: TimetableTarget, date: string): Promise<ClassSession[]>;
+  /** Every class on a date, for the whole institute or one department. Used to find free rooms and teachers. */
+  getDaySessions(date: string, departmentId?: string): Promise<ClassSession[]>;
+  /** Every room the current timetable uses. */
+  listRooms(): Promise<string[]>;
   /** TODO(confirm): the HOD approves and publishes; the Timetable team generates. */
   listWorkflows(departmentId: string): Promise<TimetableWorkflow[]>;
   actOnWorkflow(input: { classId: string; action: WorkflowAction; note?: string; by: string }): Promise<TimetableWorkflow>;

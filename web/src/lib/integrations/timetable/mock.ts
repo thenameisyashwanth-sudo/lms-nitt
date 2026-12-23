@@ -42,6 +42,8 @@ export const mockTimetable: TimetableAdapter = {
   },
   listVersions: async (target) => VERSIONS.filter((v) => scheduleFor(v.id).some(matches(target))),
   getSessions: async (target, date) => sessionsOn(date, matches(target)),
+  getDaySessions: async (date, departmentId) => sessionsOn(date, (e) => !departmentId || classById.get(e.classId)!.departmentId === departmentId),
+  listRooms: async () => [...new Set(scheduleFor(VERSIONS.find((v) => v.current)!.id).map((e) => e.room))].sort(),
   listWorkflows: async (dept) => CLASSES.filter((c) => c.departmentId === dept).map((c) => workflow(c.id)),
   actOnWorkflow: async ({ classId, action, note }) => {
     const current = workflow(classId);

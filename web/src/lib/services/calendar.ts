@@ -8,6 +8,9 @@ export const getCalendar = cache(async () => {
   return { version: latest ?? null, events: [...(latest?.snapshot ?? [])].sort((a, b) => a.startDate.localeCompare(b.startDate)) };
 });
 
+/** TODO(confirm): a holiday on any published calendar is a holiday for every class. */
+export const isHoliday = async (date: string): Promise<boolean> => (await getCalendar()).events.some((e) => e.type === "Holiday" && e.startDate <= date && date <= e.endDate) || (await store.calendarSheet.find({ status: "Published" })).some((s) => s.days.some((d) => d.date === date && d.type === "Holiday"));
+
 const key = (e: EventSnapshot) => JSON.stringify([e.title, e.type, e.startDate, e.endDate, e.description]);
 export function calendarChanges(working: EventSnapshot[], live: EventSnapshot[]) {
   const before = new Map(live.map((e) => [e.id, e]));
