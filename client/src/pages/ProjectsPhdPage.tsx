@@ -29,6 +29,7 @@ import {
   formatPhdEvalType,
   formatPhdOutcome,
   formatProjectReviewStatus,
+  getProjectsModuleLabel,
 } from '@/lib/utils';
 import {
   PhdEvaluationOutcome,
@@ -73,11 +74,17 @@ export function ProjectsPhdPage() {
     : assignments.some((a) => a.roleCode === 'STUDENT') &&
       !assignments.some((a) => ['FACULTY', 'HOD', 'DEAN_ACADEMICS'].includes(a.roleCode));
   const isPhdScholar = isStudentOnly && user?.programme?.level === 'PHD';
+  const moduleLabel = getProjectsModuleLabel(
+    activeAssignment ?? assignments[0],
+    user?.programme?.level
+  );
 
   const [params, setParams] = useSearchParams();
   const requestedTab = params.get('tab');
-  const tab: PageTab = committeeView || (isPhdScholar && requestedTab !== 'projects') ||
-    (!isStudentOnly && requestedTab === 'phd') ? 'phd' : 'projects';
+  const tab: PageTab =
+    committeeView || isPhdScholar || (!isStudentOnly && requestedTab === 'phd')
+      ? 'phd'
+      : 'projects';
   const setTab = (value: PageTab) => setParams({ tab: value }, { replace: true });
 
   // Create Project Modal
@@ -135,13 +142,13 @@ export function ProjectsPhdPage() {
 
   const projectsQuery = useQuery({
     queryKey: ['projects-list', activeAssignment?.id],
-    enabled: !isAdminOnly && !committeeView,
+    enabled: !isAdminOnly && !committeeView && (!isStudentOnly || !isPhdScholar),
     queryFn: async () => (await apiRequest<ProjectsListResponse>('/projects')).data,
   });
 
   const phdQuery = useQuery({
     queryKey: ['phd-scholars', activeAssignment?.id],
-    enabled: !isAdminOnly && !!activeAssignment,
+    enabled: !isAdminOnly && !!activeAssignment && (!isStudentOnly || isPhdScholar),
     queryFn: async () => (await apiRequest<PhdScholarItem[]>(
       `/phd/scholars?assignmentId=${activeAssignment!.id}`
     )).data,
@@ -301,7 +308,7 @@ export function ProjectsPhdPage() {
       <div className="space-y-6">
         <div>
           <h1 className="workspace-title flex items-center gap-2">
-            {committeeView ? 'Doctoral Committee' : 'Projects & Ph.D.'}
+            {moduleLabel}
           </h1>
         </div>
         <Card className="max-w-xl rounded-md">
@@ -354,10 +361,16 @@ export function ProjectsPhdPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="workspace-title flex items-center gap-2">
-            Projects &amp; Ph.D.
+            {moduleLabel}
           </h1>
           <p className="text-sm text-text-secondary mt-0.5">
-            {committeeView ? activeAssignment.scopeLabel : isPhdScholar ? 'Research profile, coursework, committee and academic reviews.' : 'Project reviews, doctoral coursework and academic milestones.'}
+            {committeeView
+              ? activeAssignment.scopeLabel
+              : isPhdScholar
+                ? 'Research profile, coursework, doctoral committee and academic reviews.'
+                : isStudentOnly
+                  ? 'Project allocation, review panels, schedules and published scores.'
+                  : 'Project reviews, doctoral coursework and academic milestones.'}
           </p>
         </div>
 

@@ -135,6 +135,10 @@
   display: none;
 }
 @media print {
+  @page calendarMonth { size: A4 landscape; margin: 12mm; }
+  @page calendarSemester { size: A4 portrait; margin: 11mm; }
+  body:has(.calendar-print) { page: calendarMonth; }
+  body:has(.calendar-print[data-semester='true']) { page: calendarSemester; }
   body:has(.academic-cal) :is(aside, nav, header, .no-print),
   .academic-cal > :not(.calendar-print) {
     display: none !important;
@@ -151,6 +155,54 @@
   }
   .calendar-print {
     display: block;
+    margin: 0 !important;
+    font: 9pt/1.25 Arial, sans-serif;
+  }
+  .calendar-print h2 {
+    margin: 3pt 0 10pt;
+    font-size: 15pt;
+    font-weight: 700;
+  }
+  .calendar-print table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+  }
+  .calendar-print tr { break-inside: avoid; }
+  .calendar-print :is(th,td) {
+    border: 1px solid #acbacb;
+    vertical-align: top;
+    padding: 5pt;
+    overflow-wrap: anywhere;
+  }
+  .calendar-print thead th {
+    color: #102946 !important;
+    background: #edf1f6 !important;
+    border-top: 2px solid #102946;
+  }
+  .calendar-print td span {
+    display: block;
+    margin-top: 3pt;
+  }
+  .calendar-print td [data-cat='GOVT_HOLIDAY'] {
+    color: #962039 !important;
+    font-weight: bold;
+  }
+  .calendar-print[data-semester='false'] td {
+    height: 63pt !important;
+  }
+  .calendar-print[data-semester='true'] table {
+    font: 8pt/1.15 Arial, sans-serif;
+  }
+  .calendar-print[data-semester='true'] tr > :first-child { width: 24pt; }
+  .calendar-print[data-semester='true'] :is(th,td) { padding: 3pt; }
+  .calendar-print[data-semester='true'] td strong {
+    float: left;
+    margin-right: 3pt;
+    font-size: 7pt;
+  }
+  .calendar-print[data-semester='true'] td span {
+    margin: 0;
   }
   .calendar-print article {
     break-inside: avoid;

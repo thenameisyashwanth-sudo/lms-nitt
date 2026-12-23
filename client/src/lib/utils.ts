@@ -466,3 +466,15 @@ export function doctoralLabel(value?: string | null) {
   if (!value) return 'Awaiting confirmation';
   return doctoralLabels[value] ?? value[0] + value.slice(1).toLowerCase().replaceAll('_', ' ');
 }
+
+/** Return the appointment- and programme-appropriate label for the Projects / Ph.D. workspace. */
+export function getProjectsModuleLabel(
+  assignment?: Pick<RoleAssignment, 'roleCode' | 'scopeType'> | null,
+  programmeLevel?: string | null
+): string {
+  if (assignment?.scopeType === 'PHD_COMMITTEE') return 'Doctoral Committee';
+  if (assignment?.roleCode === 'STUDENT') {
+    return programmeLevel === 'PHD' ? 'Ph.D. Research' : 'Projects';
+  }
+  return 'Projects & Ph.D.';
+}

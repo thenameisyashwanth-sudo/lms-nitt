@@ -72,13 +72,303 @@
 .cal-layout {
   display: grid;
   gap: 20px;
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 30%);
+  grid-template-columns: minmax(0, 1fr);
 }
 .cal-aside {
   display: grid;
   align-content: start;
   gap: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   min-width: 0;
+}
+
+/* Smooth, spacious, non-button Month table */
+.cal-month-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.cal-month-table thead th {
+  border-bottom: 1px solid var(--border-color);
+  background: color-mix(in srgb, var(--bg-subtle) 65%, var(--bg-surface));
+  padding: 11px 8px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.cal-month-table tbody td {
+  border-bottom: 1px solid color-mix(in srgb, var(--border-color) 65%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--border-color) 65%, transparent);
+  padding: 0;
+  vertical-align: top;
+  background: var(--bg-surface);
+}
+.cal-month-table tbody td:first-child {
+  border-left: 0;
+}
+.cal-month-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.cal-month-table tbody td.cal-td-muted {
+  background: color-mix(in srgb, var(--bg-subtle) 42%, var(--bg-surface));
+}
+.cal-month-table tbody td.cal-td-sunday {
+  background: color-mix(in srgb, #6366f1 4%, var(--bg-surface));
+}
+.dark .cal-month-table tbody td.cal-td-sunday {
+  background: color-mix(in srgb, #818cf8 7%, var(--bg-surface));
+}
+@media screen {
+  .academic-cal table tbody td[data-festival] {
+    --festive: linear-gradient(130deg, #963f24, #70223a);
+    background: var(--festive);
+  }
+  .academic-cal table tbody td[data-festival='santa'] {
+    --festive: radial-gradient(circle at 68% 13%, #fff9 1px, transparent 1.5px),
+      radial-gradient(circle at 93% 83%, #fff8 1px, transparent 1.5px),
+      radial-gradient(circle at 52% 91%, #fff7 1px, transparent 1.5px),
+      linear-gradient(135deg, #bd1633, #830d26);
+  }
+  .academic-cal table tbody td[data-festival='diya'] {
+    --festive: radial-gradient(ellipse at 85% 15%, #974123, transparent 48%),
+      linear-gradient(135deg, #341653, #691e55);
+  }
+  .academic-cal table tbody td[data-festival='pongal'] {
+    --festive: linear-gradient(130deg, #94431a, #673819);
+  }
+  .academic-cal table tbody td[data-festival='eid'] {
+    --festive: linear-gradient(130deg, #076555, #073f42);
+  }
+  .academic-cal table tbody td:is([data-festival='flag'], [data-festival='sparkle']) {
+    --festive: linear-gradient(130deg, #184878, #102348);
+  }
+  .academic-cal [data-festival] :is(.cal-month-num, .cal-sem-cell > span, .cal-month-more, .cal-entry) {
+    color: #fff;
+  }
+  .academic-cal [data-festival] .cal-entry[data-cat='GOVT_HOLIDAY'] {
+    color: #fff0bf;
+    font-weight: 700;
+    border-color: currentColor;
+  }
+  .academic-cal [data-festival] .cal-month-top svg {
+    width: 30px;
+    height: 30px;
+    opacity: 1;
+  }
+  .academic-cal [data-festival] button:is(:hover, [aria-pressed='true'], [aria-current='date']) {
+    background: rgb(255 255 255 / 8%);
+  }
+  .academic-cal [data-festival] button[aria-pressed='true'] {
+    box-shadow: inset 0 0 0 2px #ffda85;
+  }
+  .academic-cal [data-festival] button[aria-current='date'] .cal-month-num {
+    color: #23150a;
+  }
+}
+.cal-month-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-height: 124px;
+  padding: 12px clamp(10px, 1vw, 18px) 16px;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+.cal-month-cell:hover {
+  background: color-mix(in srgb, var(--brand-primary) 4%, transparent);
+}
+.cal-month-cell:focus-visible {
+  outline: 2px solid color-mix(in srgb, #b29559 75%, transparent);
+  outline-offset: -2px;
+}
+/* Selected date: soft warm tint instead of a harsh glowing box */
+.cal-month-cell[aria-pressed='true'] {
+  background: color-mix(in srgb, #b29559 9%, transparent);
+}
+.cal-month-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+}
+.cal-month-num {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.cal-month-cell[aria-pressed='true'] .cal-month-num {
+  background: #0b1f3a;
+  color: #ffffff;
+}
+.dark .cal-month-cell[aria-pressed='true'] .cal-month-num {
+  background: #b29559;
+  color: #0b1120;
+}
+.cal-month-cell[data-out='true'] .cal-month-num {
+  color: var(--text-muted);
+  opacity: 0.45;
+}
+.cal-month-cell[aria-current='date'] .cal-month-num {
+  background: #d99a1c;
+  color: #1c1a19;
+  font-weight: 700;
+}
+.cal-entry {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  font-size: clamp(14px, 1.08vw, 16px);
+  font-weight: 600;
+  line-height: 1.38;
+  color: color-mix(in srgb, var(--tone) 56%, var(--text-primary));
+}
+.cal-month-top .cal-month-num {
+  margin-left: -6px;
+}
+.cal-entry > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.cal-month-more {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.cal-rest-label {
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  opacity: 0.85;
+}
+@media (max-width: 640px) {
+  .cal-month-table thead th {
+    padding: 10px 0;
+    font-size: 11px;
+  }
+  .cal-month-cell {
+    min-height: 64px;
+    padding: 5px 3px;
+    align-items: center;
+  }
+  .cal-month-top {
+    justify-content: center;
+  }
+  .cal-month-cell .cal-month-num {
+    margin: 0;
+  }
+  .cal-month-top + .cal-entry {
+    width: 20px;
+    height: 3px;
+    border-bottom: 3px solid var(--tone);
+  }
+  .cal-month-cell .cal-entry + .cal-entry,
+  .cal-month-more,
+  .cal-month-cell .cal-entry > span,
+  .cal-month-cell .cal-month-top svg,
+  .cal-rest-label {
+    display: none;
+  }
+}
+
+/* Official printed-style Full Semester matrix (months across, dates 1..31 down) */
+.cal-sem-wrap {
+  position: relative;
+  overflow-x: auto;
+}
+.cal-sem-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+.cal-sem-table thead th {
+  border-bottom: 1px solid var(--border-color);
+  border-left: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  padding: 9px 10px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  min-width: 152px;
+}
+.cal-sem-table thead th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  min-width: 44px;
+  width: 44px;
+  border-left: 0;
+  border-right: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  text-align: center;
+}
+.cal-sem-table tbody th {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  border-right: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  text-align: center;
+  vertical-align: top;
+  padding: 7px 6px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.cal-sem-table tbody td {
+  border-left: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  padding: 0;
+  vertical-align: top;
+  background: var(--bg-surface);
+}
+.cal-sem-table tbody td.cal-sem-blank {
+  background: color-mix(in srgb, var(--bg-subtle) 55%, var(--bg-surface));
+}
+.cal-sem-table tbody td.cal-sem-weekend {
+  background: color-mix(in srgb, var(--bg-subtle) 70%, var(--bg-surface));
+}
+.cal-sem-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 12px;
+  text-align: left;
+  transition: background-color 0.12s ease;
+}
+.cal-sem-cell:hover {
+  background: color-mix(in srgb, var(--brand-primary) 5%, var(--bg-surface));
+}
+.cal-sem-cell[aria-pressed='true'] {
+  background: color-mix(in srgb, #b29559 10%, var(--bg-surface));
+}
+.cal-sem-cell[aria-current='date'] {
+  background: color-mix(in srgb, #d99a1c 14%, var(--bg-surface));
 }
 
 /* Month / Agenda / Academic windows */

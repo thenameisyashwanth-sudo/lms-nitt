@@ -33,7 +33,7 @@ import { BrandCrest } from '@/components/ui/brand-crest';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest } from '@/lib/api';
-import { canAccessAcademics, cn, formatRelativeTime, formatRolePill, formatScopeType } from '@/lib/utils';
+import { canAccessAcademics, cn, formatRelativeTime, formatRolePill, formatScopeType, getProjectsModuleLabel } from '@/lib/utils';
 import type { NotificationsResponse } from '@/types/lms';
 import { CommandPalette } from './CommandPalette';
 
@@ -115,6 +115,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const activePerms = useMemo(() => new Set(activePermissions), [activePermissions]);
 
+  const projectsLabel = getProjectsModuleLabel(
+    activeAssignment ?? assignments[0],
+    user?.programme?.level
+  );
+
   const navItems = useMemo(() => {
     const items = [
       {
@@ -154,7 +159,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       },
       {
         to: '/projects-phd',
-        label: 'Projects & Ph.D.',
+        label: projectsLabel,
         icon: Award,
         visible:
           activeAssignment?.roleCode !== 'ADMIN' &&
@@ -198,9 +203,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       },
     ];
     return items.filter((i) => i.visible);
-  }, [activePerms, activeAssignment?.roleCode]);
+  }, [activePerms, activeAssignment?.roleCode, projectsLabel]);
 
-  const currentBreadcrumb = ROUTE_LABELS[location.pathname] ?? 'Overview';
+  const currentBreadcrumb =
+    location.pathname === '/projects-phd'
+      ? projectsLabel
+      : ROUTE_LABELS[location.pathname] ?? 'Overview';
 
   const handleLogout = async () => {
     await logout();
