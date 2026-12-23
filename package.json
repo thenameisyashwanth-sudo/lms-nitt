@@ -5,6 +5,7 @@
   "description": "LMS-NITT — Production Institutional Learning Management System for NIT Trichy",
   "scripts": {
     "dev": "concurrently -n server,client -c blue,amber \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "dev:web": "npm --prefix web run dev",
     "build": "npm --prefix server run build && npm --prefix client run build",
     "test": "npm --prefix server run test",
     "prisma:generate": "npm --prefix server run prisma:generate",

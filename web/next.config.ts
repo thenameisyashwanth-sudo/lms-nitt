@@ -32,6 +32,8 @@ const nextConfig: NextConfig = {
     ];
   },
   turbopack: {
+    // The repository root has its own lock file, so say which folder is the app.
+    root: __dirname,
     rules: {
       "*.css": { loaders: ["@tailwindcss/turbopack"], as: "*.css" },
     },
