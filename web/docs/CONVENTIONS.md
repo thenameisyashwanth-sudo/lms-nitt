@@ -1,6 +1,6 @@
 # Conventions
 
-An integration hub for NIT Tiruchirappalli: one sign-in, one dashboard per role. Students, courses, timetables and PhD milestones come from the common database, which other teams fill. We have no access to MIS data, so those screens open the MIS website. We own the shell and a few modules: learning materials, attendance drafts, faculty attendance by CRs, the academic calendar, notifications, activity log, users and settings, plus the decisions made here: guide allotments, moved working days and timetable approvals.
+An integration hub for NIT Tiruchirappalli: one sign-in, one dashboard per role. Students, courses, timetables and PhD milestones come from the common database, which other teams fill. We have no access to MIS data, so those screens open the MIS website. We own the shell and a few modules: learning materials, attendance drafts, faculty attendance by CRs, the academic calendar, notifications, activity log, users and settings, plus the decisions made here: guide allotments, moved working days, changes to single classes and timetable approvals.
 
 ## How we work
 

@@ -44,7 +44,7 @@ The LMS uses two PostgreSQL schemas:
 
 | Schema | Whose | What the LMS may do |
 |---|---|---|
-| \`lms\` | Ours. 14 tables, listed in [\`database/lms-tables.sql\`](../database/lms-tables.sql) | Read and write |
+| \`lms\` | Ours. 15 tables, listed in [\`database/lms-tables.sql\`](../database/lms-tables.sql) | Read and write |
 | \`campus\` | Yours. The views below, over your own tables | Read only |
 
 Your tables can have any names and any shape. Only the views must match. If you rename a table later, change the view and the LMS keeps working.
@@ -64,6 +64,7 @@ Your tables can have any names and any shape. Only the views must match. If you 
 |---|---|---|
 | \`lms.guide_allotments\` | PhD team | The guide the Dean or HOD allotted, by roll number |
 | \`lms.reschedules\` | Timetable team | A department's classes of one day, moved to another date |
+| \`lms.class_changes\` | Timetable team | One class cancelled, moved, in another room or with a substitute. Only rows with \`status\` "Approved" count |
 | \`lms.timetable_decisions\` | Timetable team | The HOD's approval, change request or publication for each class |
 
 ## Rules for the values

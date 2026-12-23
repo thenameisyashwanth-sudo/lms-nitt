@@ -34,7 +34,7 @@ Meet the database team first. Their answers decide how the other two connect.
 2. Which tables hold the weekly timetable, class hours, rooms and versions?
 3. Do you use the same class ids, course codes and faculty ids as the common database?
 4. Who approves a timetable: the HOD in our app, or someone in yours? It should happen in one place only.
-5. When an HOD moves a working day in the LMS, can your app read it from `lms.reschedules`?
+5. When an HOD moves a working day in the LMS, can your app read it from `lms.reschedules`? Can it read changes to single classes from `lms.class_changes`?
 6. What is the address of your app, so we can add a button to it? How do people sign in there?
 
 **Give them**

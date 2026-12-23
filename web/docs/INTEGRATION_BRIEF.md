@@ -19,7 +19,7 @@ This brief replaces the parts of the original plan that assumed we could read MI
 ## Rules
 
 - Each team writes only to its own schema and reads the others through views. The LMS has read-only access to `campus`.
-- What the LMS decides (guide allotments, moved working days, timetable approvals) is saved in `lms`. Other teams read it from there.
+- What the LMS decides (guide allotments, moved working days, changes to single classes, timetable approvals) is saved in `lms`. Other teams read it from there.
 - The roll number identifies a student, and the faculty id identifies a member of staff, in every system.
 - Ask only for what we show. We do not request date of birth, blood group, address, guardian or CGPA.
 - If one system is down, only its own panel shows an error.

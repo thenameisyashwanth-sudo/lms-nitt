@@ -378,7 +378,7 @@ Answer to `/allotments/406124002`:
   "projectTitle": "Doctoral research",
   "guideId": "CSE-F02",
   "guideName": "Dr. Meena Raghavan",
-  "updatedOn": "2026-12-22"
+  "updatedOn": "2026-12-23"
 }
 ```
 
@@ -493,6 +493,45 @@ Answer to `/timetables/class/CSE-BTECH-2024-A/sessions?date=2026-10-15`:
 ]
 ```
 
+### `GET /sessions?date={YYYY-MM-DD}&departmentId={id}`
+
+Adapter method: `getDaySessions`. Every class on one date. Without `departmentId`, the whole institute. The LMS uses it to find free rooms and teachers.
+
+Answer to `/sessions?date=2026-10-15&departmentId=CSE`:
+
+```json
+[
+  {
+    "day": 4,
+    "slot": 0,
+    "offeringId": "MAIR32-CSE-BTECH-2025-A",
+    "code": "MAIR32",
+    "name": "Probability and Statistics",
+    "classId": "CSE-BTECH-2025-A",
+    "classLabel": "B.Tech CSE, Semester 3, Section A",
+    "facultyId": "CSE-F07",
+    "facultyName": "Dr. Rajat Banerjee",
+    "room": "LHC 102",
+    "date": "2026-10-15",
+    "start": "08:30",
+    "end": "09:20",
+    "movedFrom": null
+  }
+]
+```
+
+### `GET /rooms`
+
+Adapter method: `listRooms`. Every room classes can use.
+
+Answer to `/rooms`:
+
+```json
+[
+  "CSE Lab 2"
+]
+```
+
 ### `GET /departments/{id}/workflows`
 
 Adapter method: `listWorkflows`.
@@ -584,7 +623,7 @@ Answer to `/workflows/CSE-BTECH-2024-A/actions`:
   "revision": 2,
   "status": "Changes requested",
   "note": "Move the lab to the afternoon",
-  "updatedOn": "2026-12-22"
+  "updatedOn": "2026-12-23"
 }
 ```
 
@@ -613,7 +652,7 @@ Answer to `/departments/CSE/reschedules`:
   "targetDate": "2026-10-25",
   "reason": "Sudden holiday",
   "createdBy": "Dr. S. Venkatesh",
-  "createdAt": "2026-12-22T07:07:01.395Z"
+  "createdAt": "2026-12-23T05:38:02.610Z"
 }
 ```
 
@@ -690,7 +729,7 @@ Answer to `/students/106124007/attendance`:
     "facultyName": "Dr. Meena Raghavan",
     "held": 73,
     "attended": 69,
-    "updatedOn": "2026-12-21"
+    "updatedOn": "2026-12-22"
   }
 ]
 ```

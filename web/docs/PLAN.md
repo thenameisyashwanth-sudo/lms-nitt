@@ -23,6 +23,7 @@ These are marked `TODO(confirm)` in the code.
 | CR login | Same login as the student, with an extra role | `src/lib/permissions.ts` |
 | Does the HOD create timetables? | No. The HOD approves, asks for changes and publishes | `department/timetables` |
 | Who builds rescheduling? | We do, through `TimetableAdapter.rescheduleDay()` | `department/reschedule` |
+| Changes to a single class | Faculty ask, the HOD decides or makes the change directly. A class moves only within its own week. The change is saved in `lms.class_changes` | `class-changes` |
 | Projects item when there is no project | Always visible, with "No project assigned yet" | `projects` |
 | How systems connect | Through views in the common database, or an API if a team prefers one | `docs/COMMON_DATABASE.md` |
 | MIS bulk attendance format | CSV with `roll_no,status` | `src/lib/exports/reports.ts` |
