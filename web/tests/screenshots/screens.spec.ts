@@ -6,8 +6,8 @@ const SCREENS: [UserKey, "department" | undefined, string, Record<string, string
   ["mtech", undefined, "mtech", { dashboard: "/", projects: "/projects" }],
   ["phd", undefined, "phd", { dashboard: "/", workspace: "/phd", committee: "/advisor" }],
   ["cr", undefined, "cr", { "mark-classes": "/cr" }],
-  ["faculty", undefined, "faculty", { dashboard: "/", "attendance-assistant": "/attendance-assistant", "attendance-sheet": "/attendance-assistant/CSPC51-CSE-BTECH-2024-A_2026-10-15_2", "pending-mis": "/pending-mis", materials: "/materials", "project-students": "/guide-allotment", "faculty-attendance": "/faculty-attendance" }],
-  ["hod", "department", "hod", { dashboard: "/", overview: "/department", timetables: "/department/timetables", reschedule: "/department/reschedule", "guide-allotment": "/guide-allotment", activity: "/department/activity" }],
+  ["faculty", undefined, "faculty", { dashboard: "/", "attendance-assistant": "/attendance-assistant", "attendance-sheet": "/attendance-assistant/CSPC51-CSE-BTECH-2024-A_2026-10-15_2", "pending-mis": "/pending-mis", materials: "/materials", "class-changes": "/class-changes?date=2026-10-22", "project-students": "/guide-allotment", "faculty-attendance": "/faculty-attendance" }],
+  ["hod", "department", "hod", { dashboard: "/", overview: "/department", timetables: "/department/timetables", "class-changes": "/class-changes?date=2026-10-22", reschedule: "/department/reschedule", "guide-allotment": "/guide-allotment", activity: "/department/activity" }],
   ["dean", undefined, "dean", { dashboard: "/", institute: "/institute", department: "/institute/CSE", "calendar-editor": "/calendar/edit", "calendar-upload": "/calendar/upload", "phd-guides": "/guide-allotment" }],
   ["admin", undefined, "admin", { dashboard: "/", users: "/admin/users", integrations: "/admin/integrations", settings: "/admin/settings", "activity-log": "/admin/activity" }],
 ];
