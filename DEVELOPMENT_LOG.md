@@ -106,3 +106,23 @@ This supersedes the earlier two-path proposal. Only the department HoD drafts an
 - Checked direct internal publication through Chrome using a temporary CS302 cycle test. Two saved drafts remained private, the instructor released them without approval and the student saw 17/20. Also verified direct material publication, HoD drafting versus Dean review controls, and doctoral committee formation. Temporary QA records were removed.
 - Updated AssessmentsPage, LearningMaterialsPage, ProjectsPhdPage, DashboardPage, TimetablePage and audit labels in lib/utils. Separated teaching controls from HoD mode, clarified published totals, surfaced pending committee status, corrected doctoral links, labelled inputs and suppressed export controls for empty schedules. End-semester policy unchanged.
 - Server typecheck and build, client build, 80 tests across 11 suites and git diff --check passed. Chrome checked 65 account/page combinations at widths 1366 and 390 in both themes. Repeated reloads reached the development refresh limit. Restarted the local API without changing limits and repeated authenticated scans using isolated QA plus local Director and Registrar demo logins.
+
+## 24 December 2026 — LMS scope and handoffs
+
+- Updated client navigation, dashboard, attendance, calendar, timetable, projects, doctoral records, reports and MIS link. Updated API routes, authentication permissions, campusRecords, demo setup and department checks. See README and SPEC for boundaries.
+- Replaced tests of withdrawn local workflows with checks for denied operations and the current handoffs. Added previous-term timetable/export coverage, return after approval, and HoD-only guide lookup. Earlier test totals are not directly comparable.
+- Disposable local PostgreSQL schemas only. npm --prefix server run typecheck, npm --prefix server run build and npm --prefix client run build passed (Vite chunk-size warning). npm --prefix server test passed 84/84 across 13 suites. node --import tsx prisma/verify-departments.ts checked 108 logins in ten departments.
+- Browser walkthrough covered 70 page visits across eight representative accounts, notifications, sign-out, role switching and request dialogs. No live MIS session or external system tested. Final guide lookup restrictions and schedule label checked in code/build and API suite after walkthrough.
+
+## 25 December 2026 — Current semester results
+
+MisPage and the mis-results/current route display published sample marks for the active student and current term only. Staff retain the MIS link while approval for staff access is pending. Production never serves sample scores. Updated dashboard and navigation labels. Server typecheck, both builds and three targeted MIS tests passed. Checked six primary logins in Chrome at desktop and mobile widths.
+
+## 25 December 2026 — Read-only research information
+
+Removed local Ph.D. management routes and controls, retired review calendar entries, notifications and evaluation totals. Scoped profiles show registration, guides and committee details. The sample 2025 intake uses an illustrative completion date pending the common database. UG/PG project supervision is unchanged. Updated API tests, including no local guide appointment and no published review feed. Both builds passed. npm --prefix server test passed 87 tests across 14 suites in an isolated schema. Verified seven browser accounts, committee switching, mobile width and department search. Final internship report deferred.
+
+### 25 December 2026 - Published timetable access
+- Retired local timetable editing, review, publication, room management and change requests. Updated role permissions, dashboards, reports, notifications and timetable views. Published schedule data still comes from local samples. HoDs retain full working-day moves.
+- Replaced obsolete management tests with denial checks and checked student and faculty notifications after a move. Server typecheck and both builds passed. Server tests passed 83/83 across 14 files. demo:setup verified 108 logins across ten departments. Browser checks covered seven accounts, including two scholars.
+- PostgreSQL reported disk exhaustion on C during the rerun. Used a temporary PostgreSQL 18 instance on D for the successful final run and removed it afterwards. Free space on the development machine before a demo.

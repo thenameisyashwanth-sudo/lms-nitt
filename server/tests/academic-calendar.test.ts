@@ -97,8 +97,7 @@ it('isolates student, scholar, teaching, committee and department calendars, aud
     const ug = await get(student);
     expect(ug.items).toContainEqual(expect.objectContaining({ title, location: 'Hall A' }));
     expect(ug.summary.SEMESTER_DATE).toBeGreaterThan(0);
-    expect(ug.summary.BTP_HONOURS_REVIEW).toBeGreaterThan(0);
-    expect(ug.summary.MARKS_RESULTS).toBeGreaterThan(0);
+    expect(ug.items.some((i:any)=>i.source==='LIVE_LMS' && ['MARKS_RESULTS','BTP_HONOURS_REVIEW'].includes(i.category))).toBe(false);
     const january = await request(app)
       .get(path + '?from=2027-01-01&to=2027-01-31')
       .set(student)
@@ -136,10 +135,11 @@ it('isolates student, scholar, teaching, committee and department calendars, aud
     });
     expect(JSON.stringify(await get(phd))).not.toContain(draft.id);
     expect(JSON.stringify(await get(faculty))).not.toContain(draft.id);
-    expect(JSON.stringify(await get(dean))).toContain(draft.id);
-    expect(JSON.stringify(await get(committee))).toContain(draft.id);
+    for (const actor of [dean,committee]) expect(JSON.stringify(await get(actor))).not.toContain(draft.id);
     await prisma.phdProgressReview.update({ where: { id: draft.id }, data: { isPublished: true } });
-    expect(JSON.stringify(await get(phd))).toContain(draft.id);
+    // Even published local reviews are no longer a calendar source.
+    for (const actor of [phd, faculty, dean, committee])
+      expect(JSON.stringify(await get(actor))).not.toContain(draft.id);
     const ics = await request(app)
       .get(path + '/export.ics?from=2026-12-03&to=2026-12-03')
       .set(student)
@@ -150,11 +150,13 @@ it('isolates student, scholar, teaching, committee and department calendars, aud
     await request(app).delete(url).set(dean).expect(200);
     expect(await prisma.auditLog.count({ where: { entityId: created.body.data.id } })).toBe(2);
     const admin = await login('admin');
+    await request(app).post(path+'/sync-holidays').set(admin).send({year:2026}).expect(403);
+    await request(app).post(path).set(admin).send({...event,category:'GOVT_HOLIDAY'}).expect(403);
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     for (let i = 0; i < 2; i++) {
       const result = await request(app)
         .post(path + '/sync-holidays')
-        .set(admin)
+        .set(dean)
         .send({ year: 2026 })
         .expect(200);
       expect(result.body.data).toMatchObject({ syncedFrom: 'OFFICIAL_DATASET', total: 17, added: 0 });

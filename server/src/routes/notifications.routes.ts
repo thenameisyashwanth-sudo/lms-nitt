@@ -17,14 +17,20 @@ router.get('/', authenticate, async (req: Request, res: Response, next) => {
     const { page, limit, skip } = parsePagination(req);
     const unreadOnly = req.query.unreadOnly === 'true';
 
-    const where: Prisma.NotificationWhereInput = {
+    const visible: Prisma.NotificationWhereInput = {
+      userId, AND: [
+        {module:{notIn:['ASSESSMENT','ASSESSMENTS','MARKS','PHD','PHD_EVALUATION','PHD_REVIEW']}},
+        {OR:[{entityType:null},{entityType:{notIn:['TimetableChangeRequest','TimetableDraftReview','TimetableDraft','ProjectReview','MarkCorrectionRequest','AssessmentComponent','DoctoralPanel','PhdProgressReview','PhdEvaluation','PhdScholarCommittee','PhdPrescribedCourse']}}]}
+      ]
+    };
+    const where: Prisma.NotificationWhereInput = { ...visible,
       userId,
       ...(unreadOnly ? { isRead: false } : {}),
     };
 
     const [total, unreadCount, notifications] = await Promise.all([
       prisma.notification.count({ where }),
-      prisma.notification.count({ where: { userId, isRead: false } }),
+      prisma.notification.count({where:{...visible,isRead:false}}),
       prisma.notification.findMany({
         where,
         skip,

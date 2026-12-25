@@ -170,17 +170,17 @@ export const PERMISSIONS: PermissionDefinition[] = [
   {
     code: 'timetable:submit',
     module: 'TIMETABLE',
-    description: 'Submit timetable draft after conflict check',
+    description: 'Retired timetable submission permission',
   },
   {
     code: 'timetable:approve',
     module: 'TIMETABLE',
-    description: 'Approve or reject submitted timetable',
+    description: 'Retired timetable approval permission',
   },
   {
     code: 'timetable:publish',
     module: 'TIMETABLE',
-    description: 'Publish approved timetable',
+    description: 'Publish the department timetable after conflict checks',
   },
   {
     code: 'timetable:request_change',
@@ -303,7 +303,7 @@ export const ROLE_METADATA: Record<RoleCode, { name: string; description: string
   },
   DEAN_ACADEMICS: {
     name: 'Dean (Academics)',
-    description: 'Institute-wide academic governance, curriculum oversight, timetable review, and mark publication.',
+    description: 'Institute-wide academic governance, curriculum oversight, published timetable access, and mark publication.',
   },
   ADMIN: {
     name: 'Superuser (Admin)',
@@ -352,7 +352,6 @@ export const ROLE_PERMISSIONS_MAP: Record<RoleCode, string[]> = {
     'material:publish',
     'material:download',
     'timetable:view_published',
-    'timetable:request_change',
     'timetable:export',
     'marks:view_course',
     'assessment:create',
@@ -383,10 +382,6 @@ export const ROLE_PERMISSIONS_MAP: Record<RoleCode, string[]> = {
     'audit:view_department',
     'report:export_admin',
     'timetable:view_published',
-    'timetable:create_draft',
-    'timetable:edit_draft',
-    'timetable:withdraw',
-    'timetable:publish',
     'timetable:export',
     'marks:view_course',
     'marks:approve',

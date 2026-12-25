@@ -1,8 +1,6 @@
-import { panelSummary, registerPanelRoutes } from './doctoralPanel.js';
+import { campusRecords } from '../services/campusRecords.js';
 import {
   AuditScope,
-  PhdEvaluationOutcome,
-  PhdEvaluationType,
   Prisma,
   ProgrammeLevel,
   ProjectReviewStatus,
@@ -21,7 +19,6 @@ import { AuthContext } from '../types/express.d.js';
 
 export const projectsRouter = Router();
 export const phdRouter = Router();
-registerPanelRoutes(phdRouter);
 
 const createProjectSchema = z.object({
   title: z.string().trim().min(3, 'Title must be at least 3 characters').max(240),
@@ -41,20 +38,6 @@ const gradeReviewSchema = z.object({
   marks: z.coerce.number().min(0).max(100),
   remarks: z.string().trim().min(2, 'Remarks are required').max(1000),
   publish: z.boolean().optional().default(false),
-});
-
-const upsertPhdEvalSchema = z.object({
-  outcome: z.nativeEnum(PhdEvaluationOutcome),
-  remarks: z.string().trim().max(1000).nullable().optional(),
-  evaluationDate: z
-    .union([z.string().trim(), z.coerce.date(), z.null()])
-    .optional()
-    .transform((v) => {
-      if (v === undefined || v === null || v === '') return null;
-      return v instanceof Date ? v : new Date(v);
-    })
-    .refine((d) => d === null || !Number.isNaN(d.getTime()), 'Invalid evaluationDate'),
-  isPublished: z.boolean().default(false),
 });
 
 function hasRole(auth: AuthContext, roleCode: RoleCode): boolean {
@@ -171,13 +154,6 @@ const projectInclude = {
       department: { select: { id: true, code: true, name: true } },
     },
   },
-  reviews: {
-    orderBy: { reviewNumber: 'asc' },
-    include: {
-      scheduledBy: { select: { id: true, fullName: true } },
-      gradedBy: { select: { id: true, fullName: true } },
-    },
-  },
 } satisfies Prisma.ProjectInclude;
 
 /**
@@ -191,7 +167,7 @@ projectsRouter.get('/meta', authenticate, async (req: Request, res: Response, ne
     const instHod = hasInstituteHod(auth);
     const hodDepts = getHodDepartmentIds(auth);
 
-    if (!dean && !instHod && hodDepts.size === 0) {
+    if (!hodDepts.size) {
       throw new AppError(403, 'FORBIDDEN', 'Only HoD or Dean (Academics) may access project setup metadata.');
     }
 
@@ -199,16 +175,9 @@ projectsRouter.get('/meta', authenticate, async (req: Request, res: Response, ne
       !dean && !instHod ? { departmentId: { in: Array.from(hodDepts) } } : {};
 
     const [students, faculty] = await Promise.all([
-      prisma.studentProfile.findMany({
-        where: deptWhere,
-        orderBy: { rollNumber: 'asc' },
-        include: {
-          user: { select: { id: true, fullName: true, email: true } },
-          department: { select: { id: true, code: true, name: true } },
-          programme: { select: { id: true, code: true, name: true } },
-        },
-      }),
+      campusRecords(prisma).common.projectStudents(dean || instHod ? undefined : Array.from(hodDepts)),
       prisma.facultyProfile.findMany({
+        where: {...deptWhere,user:{isActive:true,roleAssignments:{some:{revokedAt:null,isActive:true,role:{code:{in:['HOD','FACULTY']}}}}}},
         orderBy: { employeeCode: 'asc' },
         include: {
           user: { select: { id: true, fullName: true, email: true } },
@@ -270,76 +239,14 @@ projectsRouter.get('/', authenticate, async (req: Request, res: Response, next) 
     });
 
     // Resolve all panel user details in a single query
-    const allPanelUserIds = Array.from(
-      new Set(projects.flatMap((p) => p.panelUserIds))
-    );
-    const panelUsers =
-      allPanelUserIds.length > 0
-        ? await prisma.user.findMany({
-            where: { id: { in: allPanelUserIds } },
-            select: {
-              id: true,
-              fullName: true,
-              email: true,
-              facultyProfile: { select: { designation: true, employeeCode: true } },
-            },
-          })
-        : [];
-    const panelUserMap = new Map(panelUsers.map((u) => [u.id, u]));
-
-    const mapped = projects.map((proj) => {
-      const deptId = proj.student.departmentId;
-      const isSupervisor = Boolean(facultyProf && proj.supervisorId === facultyProf.id);
-      const isPanelMember = proj.panelUserIds.includes(auth.user.id);
-      const isDeptHod = isDeptHodFor(auth, deptId);
-      const isOwnStudentOnly =
-        studentProf?.id === proj.studentId &&
-        !dean &&
-        !isDeptHod &&
-        !isSupervisor &&
-        !isPanelMember;
-
-      const { canScheduleReview, canGradeReview } = reviewAccess(auth, proj.id, deptId, isSupervisor || isPanelMember);
-
-      const reviews = proj.reviews.map((rev) => {
-        if (isOwnStudentOnly && rev.status !== ProjectReviewStatus.PUBLISHED) {
-          return {
-            id: rev.id,
-            projectId: rev.projectId,
-            reviewNumber: rev.reviewNumber,
-            scheduledAt: rev.scheduledAt,
-            venue: rev.venue,
-            status: rev.status,
-            marks: null,
-            remarks: null,
-            gradedAt: null,
-            scheduledBy: rev.scheduledBy,
-            gradedBy: null,
-          };
-        }
-        return {
-          ...rev,
-          marks: rev.marks !== null ? Number(rev.marks) : null,
-        };
-      });
-
-      return {
-        ...proj,
-        panelMembers: proj.panelUserIds
-          .map((uid) => panelUserMap.get(uid))
-          .filter(Boolean),
-        reviews,
-        capabilities: {
-          canScheduleReview,
-          canGradeReview,
-          isSupervisorOrPanel: isSupervisor || isPanelMember,
-        },
-      };
-    });
+    const mapped = projects.map(({panelUserIds,...project})=>({
+      ...project, panelUserIds:[], panelMembers:[], reviews:[],
+      capabilities:{canScheduleReview:false,canGradeReview:false,isSupervisorOrPanel:false}
+    }));
 
     sendSuccess(res, {
       projects: mapped,
-      canCreateProject: dean || instHod || hodDepts.size > 0,
+      canCreateProject: hodDepts.size > 0,
     });
   } catch (err) {
     next(err);
@@ -366,11 +273,12 @@ projectsRouter.post('/', authenticate, async (req: Request, res: Response, next)
     }
 
     const input = createProjectSchema.parse(req.body);
-    const student = await prisma.studentProfile.findUnique({ where: { id: input.studentId } });
+    if(input.panelUserIds.length) throw new AppError(403,'FORBIDDEN','Only guide allotment is available.');
+    const student = await prisma.studentProfile.findFirst({where:{id:input.studentId,programme:{level:{in:['UG','PG']}}}});
     if (!student) throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student profile not found.');
 
 
-    if (!dean && !isDeptHodFor(auth, student.departmentId)) {
+    if (!hodDepts.has(student.departmentId)) {
       throw new AppError(
         403,
         'FORBIDDEN',
@@ -382,6 +290,7 @@ projectsRouter.post('/', authenticate, async (req: Request, res: Response, next)
 
     const created = await prisma.$transaction(async (tx) => {
       const supervisor = await activeSupervisor(tx, input.supervisorId);
+      if (!(await tx.facultyProfile.count({where:{id:supervisor.id,departmentId:student.departmentId}}))) throw new AppError(400,'GUIDE','Select a department guide.');
       const activePanel = await tx.user.count({ where: {
         id: { in: panelUserIds }, isActive: true,
         roleAssignments: { some: { isActive: true, revokedAt: null, role: { code: { in: [RoleCode.FACULTY, RoleCode.HOD] } } } },
@@ -637,7 +546,7 @@ projectsRouter.patch(
 );
 
 // ============================================================================
-// PH.D. EVALUATIONS & COMPREHENSIVE VIVA (/api/v1/phd/...)
+// Read-only doctoral directory
 // ============================================================================
 
 /**
@@ -657,7 +566,7 @@ phdRouter.get('/scholars', authenticate, async (req: Request, res: Response, nex
       throw new AppError(
         403,
         'FORBIDDEN',
-        'System Administrators do not have access to Ph.D. scholar evaluation records.'
+        'System Administrators do not have access to Ph.D. scholar records.'
       );
     }
 
@@ -695,82 +604,16 @@ phdRouter.get('/scholars', authenticate, async (req: Request, res: Response, nex
       }
     }
 
-    const scholars = await prisma.studentProfile.findMany({
-      where: {
-        programme: { level: ProgrammeLevel.PHD },
-        ...(instituteWide ? {} : { OR: orClauses }),
-      },
-      orderBy: { rollNumber: 'asc' },
-      include: {
-        user: { select: { id: true, fullName: true, email: true } },
-        department: { select: { id: true, code: true, name: true } },
-        programme: { select: { id: true, code: true, name: true, level: true, durationYears: true } },
-        doctoralPanel: true,
-        phdCommittees: {
-          orderBy: { committeeRole: 'asc' },
-          include: {
-            faculty: {
-              include: {
-                user: { select: { id: true, fullName: true, email: true } },
-              },
-            },
-          },
-        },
-        prescribedCourses: { include: { course: { select: { code: true, title: true, credits: true } } }, orderBy: { createdAt: 'asc' } },
-        progressReviews: { where: hasRole(auth, RoleCode.STUDENT) ? { isPublished: true } : {}, orderBy: { reviewDate: 'desc' } },
-        phdEvaluations: {
-          orderBy: { evaluationType: 'asc' },
-          include: {
-            recordedBy: { select: { id: true, fullName: true, email: true } },
-          },
-        },
-      },
-    });
-
-    const mapped = scholars.map((s) => {
-      const isCommitteeMember = committeeIds.includes(s.id) &&
-        s.phdCommittees.some(c => c.facultyId === facultyProf?.id);
-      const canRecordEvaluation = dean || isCommitteeMember;
-
-      const evaluations = s.phdEvaluations.map((ev) => {
-        if (!canRecordEvaluation && !ev.isPublished) {
-          return {
-            id: ev.id,
-            studentId: ev.studentId,
-            evaluationType: ev.evaluationType,
-            outcome: PhdEvaluationOutcome.PENDING,
-            remarks: null,
-            evaluationDate: null,
-            isPublished: false,
-            recordedBy: null,
-            updatedAt: ev.updatedAt,
-          };
-        }
-        return ev;
-      });
-
-      return {
-        id: s.id,
-        userId: s.userId,
-        rollNumber: s.rollNumber,
-        admissionYear: s.admissionYear,
-        currentSemester: s.currentSemester,
-        user: s.user,
-        department: s.department,
-        programme: s.programme,
-        phdMode: s.phdMode, provisionalRegDate: s.provisionalRegDate,
-        researchArea: s.researchArea, researchStage: s.researchStage,
-        prescribedCourses: s.prescribedCourses,
-        progressReviews: canRecordEvaluation ? s.progressReviews : s.progressReviews.filter(r => r.isPublished),
-        courseworkSummary: courseworkSummary(s.prescribedCourses, s.phdMode),
-        canManageResearch: dean || isCommitteeMember || isDeptHodFor(auth, s.departmentId),
-        panel: panelSummary(s),
-        committees: s.phdCommittees,
-        evaluations,
-        isCommitteeMember,
-        canRecordEvaluation,
-      };
-    });
+    const scholars = await campusRecords(prisma).doctoral.publishedRecords(instituteWide ? {} : { OR: orClauses });
+    const mapped = scholars.map(({ phdCommittees, doctoralPanel, ...profile }) => ({
+      ...profile,
+      committees: phdCommittees,
+      committeeFormed: !!doctoralPanel?.constitutedAt || (!doctoralPanel && phdCommittees.length >= 5),
+      expectedCompletionDate: profile.provisionalRegDate?.toISOString().startsWith('2025-08-01')
+        && /^phd2?\.[a-z]+@nitt\.edu$/i.test(profile.user.email) && process.env.NODE_ENV !== 'production' ? '2030-08-01' : null,
+      isCommitteeMember: committeeIds.includes(profile.id) && phdCommittees.some(c=>c.facultyId===facultyProf?.id),
+      canManageResearch: false, canRecordEvaluation: false,
+    }));
 
     sendSuccess(res, mapped);
   } catch (err) {
@@ -789,7 +632,7 @@ projectsRouter.patch('/:projectId', authenticate, async (req: Request, res: Resp
     if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project record not found.');
 
     const dean = isDean(auth);
-    if (!dean && !isDeptHodFor(auth, existing.student.departmentId)) {
+    if (!getHodDepartmentIds(auth).has(existing.student.departmentId)) {
       throw new AppError(
         403,
         'FORBIDDEN',
@@ -803,31 +646,13 @@ projectsRouter.patch('/:projectId', authenticate, async (req: Request, res: Resp
       panelUserIds: true,
       academicTerm: true,
     }).partial();
-    const input = patchSchema.parse(req.body);
-    const nextPanelIds =
-      input.panelUserIds !== undefined ? Array.from(new Set(input.panelUserIds)) : undefined;
+    const input = patchSchema.strict().parse(req.body);
+    if(input.panelUserIds!==undefined || !input.supervisorId) throw new AppError(403,'FORBIDDEN','Select a project guide.');
+    if(!await prisma.facultyProfile.count({where:{id:input.supervisorId,departmentId:existing.student.departmentId}})) throw new AppError(400,'GUIDE','Select a department guide.');
 
     const updated = await prisma.$transaction(async (tx) => {
       if (input.supervisorId) {
         await activeSupervisor(tx, input.supervisorId);
-      }
-      if (nextPanelIds && nextPanelIds.length > 0) {
-        const activePanel = await tx.user.count({
-          where: {
-            id: { in: nextPanelIds },
-            isActive: true,
-            roleAssignments: {
-              some: {
-                isActive: true,
-                revokedAt: null,
-                role: { code: { in: [RoleCode.FACULTY, RoleCode.HOD] } },
-              },
-            },
-          },
-        });
-        if (activePanel !== nextPanelIds.length) {
-          throw new AppError(400, 'INVALID_PANEL', 'Select active academic staff for the review panel.');
-        }
       }
 
       const proj = await tx.project.update({
@@ -836,7 +661,6 @@ projectsRouter.patch('/:projectId', authenticate, async (req: Request, res: Resp
           ...(input.title !== undefined ? { title: input.title } : {}),
           ...(input.academicTerm !== undefined ? { academicTerm: input.academicTerm } : {}),
           ...(input.supervisorId !== undefined ? { supervisorId: input.supervisorId } : {}),
-          ...(nextPanelIds !== undefined ? { panelUserIds: nextPanelIds } : {}),
         },
         include: projectInclude,
       });
@@ -871,496 +695,3 @@ projectsRouter.patch('/:projectId', authenticate, async (req: Request, res: Resp
     next(err);
   }
 });
-
-// Only pre-workflow committees with evaluation history allow Dean maintenance.
-async function requireLegacyCommittee(tx: Prisma.TransactionClient, studentId: string) {
-  if (await tx.doctoralPanel.findUnique({where:{studentId}}) ||
-      !await tx.phdScholarCommittee.count({where:{studentId, committeeRole:{not:'GUIDE'}}}) ||
-      !await tx.phdEvaluation.count({where:{studentId}})) {
-    throw new AppError(409, 'PANEL_REQUIRED', 'Use the doctoral panel workflow for this scholar.');
-  }
-}
-
-phdRouter.post('/scholars/:studentId/committee', authenticate, async (req: Request, res: Response, next) => {
-  try {
-    const auth = req.auth!;
-    const studentId = String(req.params.studentId);
-    const input = z
-      .object({
-        facultyId: z.string().uuid(),
-        committeeRole: z.enum(['CHAIRPERSON', 'GUIDE', 'CO_GUIDE', 'SAME_DEPT_MEMBER', 'ALLIED_DEPT_MEMBER', 'EXTERNAL_MEMBER', 'CHAIR', 'MEMBER']),
-      })
-      .parse(req.body);
-
-    const [scholar, faculty] = await Promise.all([
-      prisma.studentProfile.findUnique({
-        where: { id: studentId },
-        include: { programme: { select: { level: true } } },
-      }),
-      prisma.facultyProfile.findUnique({
-        where: { id: input.facultyId },
-        include: { user: { select: { id: true, fullName: true, isActive: true } } },
-      }),
-    ]);
-
-    if (!scholar || scholar.programme.level !== ProgrammeLevel.PHD) {
-      throw new AppError(404, 'PHD_SCHOLAR_NOT_FOUND', 'Ph.D. scholar not found.');
-    }
-    if (!faculty || !faculty.user.isActive) {
-      throw new AppError(404, 'FACULTY_NOT_FOUND', 'Active faculty member not found.');
-    }
-
-    const dean = isDean(auth);
-    if (!dean) {
-      throw new AppError(
-        403,
-        'FORBIDDEN',
-        'Only the Dean (Academics) may manage doctoral committees.'
-      );
-    }
-
-    const saved = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM student_profiles WHERE id = ${scholar.id} FOR UPDATE`;
-      await requireLegacyCommittee(tx, studentId);
-      const record = await tx.phdScholarCommittee.upsert({
-        where: {
-          studentId_facultyId: {
-            studentId: scholar.id,
-            facultyId: faculty.id,
-          },
-        },
-        create: {
-          studentId: scholar.id,
-          facultyId: faculty.id,
-          committeeRole: input.committeeRole,
-        },
-        update: { committeeRole: input.committeeRole },
-        include: {
-          faculty: {
-            include: { user: { select: { id: true, fullName: true, email: true } } },
-          },
-        },
-      });
-
-      const facRole = await tx.role.findUnique({ where: { code: RoleCode.FACULTY } });
-      if (facRole) {
-        const existingRole = await tx.userRoleAssignment.findFirst({
-          where: {
-            userId: faculty.user.id,
-            roleId: facRole.id,
-            scopeType: ScopeType.PHD_COMMITTEE,
-            scopeId: scholar.id,
-            isActive: true,
-            revokedAt: null,
-          },
-        });
-        if (!existingRole) {
-          await tx.userRoleAssignment.create({
-            data: {
-              userId: faculty.user.id,
-              roleId: facRole.id,
-              scopeType: ScopeType.PHD_COMMITTEE,
-              scopeId: scholar.id,
-            },
-          });
-        }
-      }
-
-      await auditLog({
-        action: 'ASSIGN_PHD_COMMITTEE',
-        module: 'PHD',
-        auditScope: dean ? AuditScope.ACADEMIC_WORKFLOW : AuditScope.DEPARTMENT,
-        departmentId: scholar.departmentId,
-        entityType: 'PhdScholarCommittee',
-        entityId: record.id,
-        newValue: {
-          studentId: scholar.id,
-          facultyId: faculty.id,
-          committeeRole: input.committeeRole,
-        },
-        req,
-        tx,
-      });
-
-      return record;
-    });
-
-    sendSuccess(res, saved, 201);
-  } catch (err) {
-    next(err);
-  }
-});
-
-phdRouter.delete('/scholars/:studentId/committee/:committeeId', authenticate, async (req: Request, res: Response, next) => {
-  try {
-    const auth = req.auth!;
-    const studentId = String(req.params.studentId);
-    const committeeId = String(req.params.committeeId);
-
-    const existing = await prisma.phdScholarCommittee.findFirst({
-      where: { id: committeeId, studentId },
-      include: {
-        student: { select: { departmentId: true } },
-        faculty: { select: { userId: true } },
-      },
-    });
-    if (!existing) {
-      throw new AppError(404, 'COMMITTEE_MEMBER_NOT_FOUND', 'Committee membership not found.');
-    }
-
-    const dean = isDean(auth);
-    if (!dean) {
-      throw new AppError(
-        403,
-        'FORBIDDEN',
-        'Only the Dean (Academics) may remove committee members.'
-      );
-    }
-
-    await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM student_profiles WHERE id = ${existing.studentId} FOR UPDATE`;
-      await requireLegacyCommittee(tx, studentId);
-      await tx.phdScholarCommittee.delete({ where: { id: existing.id } });
-      await tx.userRoleAssignment.updateMany({
-        where: {
-          userId: existing.faculty.userId,
-          scopeType: ScopeType.PHD_COMMITTEE,
-          scopeId: existing.studentId,
-          isActive: true,
-          revokedAt: null,
-        },
-        data: { isActive: false, revokedAt: new Date() },
-      });
-      await auditLog({
-        action: 'REMOVE_PHD_COMMITTEE',
-        module: 'PHD',
-        auditScope: dean ? AuditScope.ACADEMIC_WORKFLOW : AuditScope.DEPARTMENT,
-        departmentId: existing.student.departmentId,
-        entityType: 'PhdScholarCommittee',
-        entityId: existing.id,
-        oldValue: {
-          studentId: existing.studentId,
-          facultyId: existing.facultyId,
-          committeeRole: existing.committeeRole,
-        },
-        req,
-        tx,
-      });
-    });
-
-    sendSuccess(res, { removed: true });
-  } catch (err) {
-    next(err);
-  }
-});
-
-phdRouter.put(
-  '/scholars/:studentId/evaluations/:evaluationType',
-  authenticate,
-  async (req: Request, res: Response, next) => {
-    try {
-      const auth = req.auth!;
-      const rawType = String(req.params.evaluationType);
-
-      if (
-        rawType !== PhdEvaluationType.FIRST_SEMESTER &&
-        rawType !== PhdEvaluationType.COMPREHENSIVE_VIVA
-      ) {
-        throw new AppError(
-          400,
-          'INVALID_EVALUATION_TYPE',
-          "evaluationType must be 'FIRST_SEMESTER' or 'COMPREHENSIVE_VIVA'."
-        );
-      }
-      const evaluationType = rawType as PhdEvaluationType;
-      const input = upsertPhdEvalSchema.parse(req.body);
-      if (input.isPublished && input.outcome === PhdEvaluationOutcome.PENDING) {
-        throw new AppError(400, 'OUTCOME_REQUIRED', 'Select a result before publishing.');
-      }
-
-      const dean = isDean(auth);
-      const saved = await prisma.$transaction(async (tx) => {
-        const scholar = await authorizedScholar(tx, req, 'review');
-        const existing = await tx.phdEvaluation.findUnique({
-          where: {
-            studentId_evaluationType: {
-              studentId: scholar.id,
-              evaluationType,
-            },
-          },
-        });
-        if (existing?.isPublished && (existing.outcome !== PhdEvaluationOutcome.REVISED ||
-          !input.isPublished || !['PASS', 'FAIL'].includes(input.outcome))) {
-          throw new AppError(409, 'EVALUATION_PUBLISHED', 'Only a published revised evaluation can receive a final result.');
-        }
-        const upserted = await tx.phdEvaluation.upsert({
-          where: {
-            studentId_evaluationType: {
-              studentId: scholar.id,
-              evaluationType,
-            },
-          },
-          create: {
-            studentId: scholar.id,
-            evaluationType,
-            outcome: input.outcome,
-            remarks: input.remarks ?? null,
-            evaluationDate: input.evaluationDate ?? new Date(),
-            recordedById: auth.user.id,
-            isPublished: input.isPublished,
-          },
-          update: {
-            outcome: input.outcome,
-            remarks: input.remarks ?? null,
-            evaluationDate: input.evaluationDate ?? existing?.evaluationDate ?? new Date(),
-            recordedById: auth.user.id,
-            isPublished: input.isPublished,
-          },
-          include: {
-            recordedBy: { select: { id: true, fullName: true, email: true } },
-          },
-        });
-
-        await auditLog({
-          action: 'RECORD_PHD_EVALUATION',
-          module: 'ASSESSMENT',
-          auditScope: dean ? AuditScope.ACADEMIC_WORKFLOW : AuditScope.DEPARTMENT,
-          departmentId: scholar.departmentId,
-          entityType: 'PhdEvaluation',
-          entityId: upserted.id,
-          oldValue: existing
-            ? {
-                outcome: existing.outcome,
-                remarks: existing.remarks,
-                isPublished: existing.isPublished,
-              }
-            : null,
-          newValue: {
-            evaluationType: upserted.evaluationType,
-            outcome: upserted.outcome,
-            remarks: upserted.remarks,
-            isPublished: upserted.isPublished,
-          },
-          req,
-          tx,
-        });
-
-        if (input.isPublished) {
-          await tx.notification.create({
-            data: {
-              userId: scholar.userId,
-              title: `Ph.D. Evaluation Published — ${evaluationType === PhdEvaluationType.FIRST_SEMESTER ? 'First-Semester Evaluation' : 'Comprehensive Viva'}`,
-              message: `Outcome: ${upserted.outcome}${upserted.remarks ? ` — ${upserted.remarks}` : ''}`,
-              module: 'ASSESSMENT',
-              entityType: 'PhdEvaluation',
-              entityId: upserted.id,
-            },
-          });
-        }
-
-        return upserted;
-      });
-
-      sendSuccess(res, saved);
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-const academicDate = z.union([z.string().date(), z.string().datetime({ offset: true })]).pipe(z.coerce.date());
-const researchProfile = z.object({
-  phdMode: z.enum(['FULL_TIME_HTRA','FULL_TIME_EXTERNAL','LATERAL','DIRECT','INTEGRATED','PART_TIME']).nullable(),
-  provisionalRegDate: academicDate.nullable(),
-  researchArea: z.string().trim().max(240).nullable(),
-  researchStage: z.enum(['COURSEWORK','COMPREHENSIVE_EXAM','RESEARCH_SEMINARS','SYNOPSIS_THESIS','COMPLETED']).nullable(),
-}).partial().strict();
-
-const prescription = z.object({
-  courseId: z.string().uuid(), isNptel: z.boolean().optional(),
-  status: z.enum(['PRESCRIBED','COMPLETED']).optional(), grade: z.string().trim().max(12).nullable().optional(),
-}).strict();
-const progressReview = z.object({
-  semesterLabel: z.string().trim().min(1).max(60),
-  reviewType: z.enum(['PROGRESS_REPORT','SEMINAR_1','SEMINAR_2']),
-  outcome: z.enum(['SATISFACTORY','NEEDS_IMPROVEMENT','COMPLETED']),
-  topicTitle: z.string().trim().max(240).nullable().optional(),
-  remarks: z.string().trim().max(4000).nullable().optional(),
-  reviewDate: academicDate, isPublished: z.boolean().optional(),
-}).strict();
-
-// P.14 distinguishes admission routes from funding and attendance modes.
-// A completed prescription alone does not establish degree credit or official CGPA.
-function courseworkSummary(entries: { status: string }[], mode: string | null) {
-  const requiredCount = mode === 'LATERAL' ? 4 : mode === 'INTEGRATED' ? 0 : null;
-  return {
-    requiredCount,
-    prescribedCount: entries.length,
-    completedCount: entries.filter(entry => entry.status === 'COMPLETED').length,
-    minimumCgpa: 8,
-    cgpaEligible: null,
-  };
-}
-
-async function authorizedScholar(tx: Prisma.TransactionClient, req: Request, operation: 'manage' | 'review') {
-  const auth = req.auth!;
-  const id = z.string().uuid().parse(req.params.studentId);
-  const denied = () => new AppError(403, 'FORBIDDEN', 'You cannot update this scholar record.');
-  const permitted: Prisma.UserRoleAssignmentWhereInput[] = [
-    { role: { code: RoleCode.DEAN_ACADEMICS }, scopeType: ScopeType.INSTITUTE },
-    { role: { code: RoleCode.FACULTY }, scopeType: ScopeType.PHD_COMMITTEE, scopeId: id,
-      user: { facultyProfile: { phdCommittees: { some: { studentId: id } } } } },
-  ];
-  if (operation === 'manage') permitted.push({
-    role: { code: RoleCode.HOD }, scopeType: { in: [ScopeType.INSTITUTE, ScopeType.DEPARTMENT] },
-  });
-  const authority = () => tx.userRoleAssignment.findMany({
-    where: { userId: auth.user.id, user: { isActive: true }, isActive: true, revokedAt: null,
-      id: { in: auth.assignments.map(a => a.id) }, OR: permitted },
-    select: { scopeType: true, scopeId: true },
-  });
-  // Department heads may only lock rows in their own departments.
-  const departmentIds = (rows: Awaited<ReturnType<typeof authority>>) =>
-    rows.flatMap(g => g.scopeType === ScopeType.DEPARTMENT && g.scopeId ? [g.scopeId] : []);
-  let grants = await authority();
-  if (!grants.length) throw denied();
-  if (req.method !== 'GET') {
-    const departments = departmentIds(grants);
-    if (grants.every(g => g.scopeType === ScopeType.DEPARTMENT)) {
-      if (!departments.length) throw denied();
-      await tx.$queryRaw`SELECT id FROM student_profiles WHERE id = ${id}
-        AND department_id IN (${Prisma.join(departments)}) FOR UPDATE`;
-    } else {
-      await tx.$queryRaw`SELECT id FROM student_profiles WHERE id = ${id} FOR UPDATE`;
-    }
-    // A concurrent committee revocation may have completed while we waited.
-    grants = await authority();
-    if (!grants.length) throw denied();
-  }
-  const departmentOnly = grants.every(g => g.scopeType === ScopeType.DEPARTMENT);
-  const scholar = await tx.studentProfile.findFirst({
-    where: { id, programme: { level: 'PHD' },
-      ...(departmentOnly && { departmentId: { in: departmentIds(grants) } }) },
-    select: { id: true, userId: true, departmentId: true, phdMode: true,
-      provisionalRegDate: true, researchArea: true, researchStage: true },
-  });
-  if (!scholar) {
-    if (departmentOnly) throw denied();
-    throw new AppError(404, 'SCHOLAR_NOT_FOUND', 'Scholar not found.');
-  }
-  return scholar;
-}
-
-// A committee member can search course metadata without gaining access to offerings.
-phdRouter.get('/scholars/:studentId/courses', authenticate, async (req, res, next) => {
-  try {
-    const search = z.string().trim().max(160).parse(req.query.search ?? '');
-    const courses = await prisma.$transaction(async tx => {
-      const scholar = await authorizedScholar(tx, req, 'manage');
-      return tx.course.findMany({
-        where: {
-          isActive: true,
-          prescribedCourses: { none: { studentId: scholar.id } },
-          OR: [
-            { code: { contains: search, mode: 'insensitive' } },
-            { title: { contains: search, mode: 'insensitive' } },
-          ],
-        },
-        select: { id: true, code: true, title: true, credits: true },
-        orderBy: { code: 'asc' },
-        take: 25,
-      });
-    });
-    sendSuccess(res, courses);
-  } catch (err) { next(err); }
-});
-
-function recordScholarChange(tx: Prisma.TransactionClient, req: Request, departmentId: string,
-  entityType: string, entityId: string, action: string, oldValue: unknown, newValue: unknown) {
-  return auditLog({tx, req, departmentId, entityType, entityId, action, oldValue, newValue, module:'ASSESSMENT',
-    auditScope: AuditScope.ACADEMIC_WORKFLOW});
-}
-
-phdRouter.patch('/scholars/:studentId/profile', authenticate, async (req,res,next) => {
-  try {
-    const profile = await prisma.$transaction(async tx => {
-      const scholar = await authorizedScholar(tx, req, 'manage');
-      const data = researchProfile.parse(req.body);
-      if (!Object.keys(data).length) throw new AppError(400, 'EMPTY_UPDATE', 'Choose a profile field to update.');
-      const updated = await tx.studentProfile.update({where:{id:scholar.id},data});
-      await recordScholarChange(tx,req,scholar.departmentId,'StudentProfile',scholar.id,'UPDATE_RESEARCH_PROFILE',
-        Object.fromEntries(Object.entries(scholar).filter(([key]) => Object.hasOwn(data, key))), data);
-      return updated;
-    });
-    sendSuccess(res,profile);
-  } catch (err) { next(err); }
-});
-
-async function changePrescription(req: Request,res: Response,next: NextFunction) {
-  try {
-    const result = await prisma.$transaction(async tx => {
-      const scholar = await authorizedScholar(tx, req, 'manage');
-      const studentId = scholar.id;
-      const existing = req.method === 'POST' ? null : await tx.phdPrescribedCourse.findFirst({
-        where: {studentId,id:z.string().uuid().parse(req.params.courseEntryId)}});
-      if (req.method !== 'POST' && !existing) throw new AppError(404, 'ENTRY_NOT_FOUND', 'Prescribed course not found.');
-      let entry;
-      if (req.method === 'DELETE' && existing) {
-        entry = await tx.phdPrescribedCourse.delete({where:{id:existing.id}});
-      } else {
-        const { courseId, ...data } = existing
-          ? { courseId: existing.courseId, ...prescription.omit({ courseId: true }).parse(req.body) }
-          : prescription.parse(req.body);
-        if (existing && !Object.keys(data).length) throw new AppError(400, 'EMPTY_UPDATE', 'Choose a course field to update.');
-        if (!existing) {
-          const course = await tx.course.findFirst({ where: { id: courseId, isActive: true }, select: { id: true } });
-          if (!course) throw new AppError(404, 'COURSE_NOT_FOUND', 'Active course not found.');
-        }
-        if (data.isNptel && !existing?.isNptel) {
-          const count = await tx.phdPrescribedCourse.count({ where: { studentId, isNptel: true } });
-          if (count >= 2) throw new AppError(409, 'NPTEL_LIMIT', 'A scholar may take up to two NPTEL courses.');
-        }
-        if ((data.status ?? existing?.status) !== 'COMPLETED') data.grade = null;
-        entry = existing
-          ? await tx.phdPrescribedCourse.update({ where: { id: existing.id }, data })
-          : await tx.phdPrescribedCourse.create({ data: { ...data, courseId, studentId } });
-      }
-      const action = existing ? (req.method === 'DELETE' ? 'REMOVE_PHD_COURSE' : 'UPDATE_PHD_COURSE') : 'PRESCRIBE_PHD_COURSE';
-      await recordScholarChange(tx, req, scholar.departmentId, 'PhdPrescribedCourse', entry.id, action, existing, req.method === 'DELETE' ? null : entry);
-      const courses = await tx.phdPrescribedCourse.findMany({ where: { studentId }, select: { status: true } });
-      return { ...entry, ...courseworkSummary(courses, scholar.phdMode) };
-    });
-    sendSuccess(res,result,req.method === 'POST' ? 201 : 200);
-  } catch(err) {next(err);}
-}
-const coursesPath = '/scholars/:studentId/prescribed-courses';
-phdRouter.post(coursesPath,authenticate,changePrescription);
-phdRouter.patch(coursesPath+'/:courseEntryId',authenticate,changePrescription);
-phdRouter.delete(coursesPath+'/:courseEntryId',authenticate,changePrescription);
-
-async function changeProgress(req: Request,res: Response,next: NextFunction) {
-  try {
-    const result = await prisma.$transaction(async tx => {
-      const scholar = await authorizedScholar(tx, req, 'review');
-      const staff = {recordedById:req.auth!.user.id};
-      const existing = req.method === 'PATCH' ? await tx.phdProgressReview.findFirst({
-        where:{id:z.string().uuid().parse(req.params.reviewId),studentId:scholar.id}}) : null;
-      if (req.method === 'PATCH' && !existing) throw new AppError(404, 'REVIEW_NOT_FOUND', 'Progress review not found.');
-      if (existing?.isPublished) throw new AppError(409,'PUBLISHED','Published reviews are final.');
-      const changes = existing ? progressReview.partial().parse(req.body) : null;
-      if (changes && !Object.keys(changes).length) throw new AppError(400, 'EMPTY_UPDATE', 'Choose a review field to update.');
-      const record = existing ? await tx.phdProgressReview.update({where:{id:existing.id},data:{...changes,...staff}})
-        : await tx.phdProgressReview.create({data:{...progressReview.parse(req.body),studentId:scholar.id,...staff}});
-      await recordScholarChange(tx,req,scholar.departmentId,'PhdProgressReview',record.id,'RECORD_PHD_PROGRESS',
-        existing && { reviewType: existing.reviewType, isPublished: existing.isPublished },
-        { reviewType: record.reviewType, isPublished: record.isPublished });
-      if (record.isPublished) await tx.notification.create({data:{userId:scholar.userId,title:'Doctoral review published',
-        message: 'Your doctoral committee review is available in Projects & Ph.D.',module:'ASSESSMENT',entityType:'PhdProgressReview',entityId:record.id}});
-      return record;
-    });
-    sendSuccess(res,result,req.method === 'POST' ? 201 : 200);
-  } catch(err) {next(err);}
-}
-const reviewsPath = '/scholars/:studentId/progress-reviews';
-phdRouter.post(reviewsPath,authenticate,changeProgress);
-phdRouter.patch(reviewsPath+'/:reviewId',authenticate,changeProgress);

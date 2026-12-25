@@ -396,7 +396,7 @@ describe('LMS-NITT v1 Hardening — Auth Reset, RBAC Scopes, Privacy, Concurrenc
     }
   });
 
-  it('4. Timetable room management requires Superuser (Admin) and audits creations/updates', async () => {
+  it('blocks local room management even for admin', async () => {
     const code = `TMP-${String(runSuffix).slice(-4)}`;
     const facDeny = await request(app)
       .post('/api/v1/timetables/rooms')
@@ -414,75 +414,23 @@ describe('LMS-NITT v1 Hardening — Auth Reset, RBAC Scopes, Privacy, Concurrenc
       .post('/api/v1/timetables/rooms')
       .set('Authorization', `Bearer ${admin.token}`)
       .send({ code, building: 'Orion Block', capacity: 80 });
-    expect(createRes.status).toBe(201);
-    createdRoomId = createRes.body.data.id;
-
-    const patchRes = await request(app)
-      .patch(`/api/v1/timetables/rooms/${createdRoomId}`)
-      .set('Authorization', `Bearer ${admin.token}`)
-      .send({ capacity: 95 });
-    expect(patchRes.status).toBe(200);
-    expect(patchRes.body.data.capacity).toBe(95);
+    expect(createRes.status).toBe(403);
+    expect(await prisma.room.count({where:{code}})).toBe(0);
+    const room=await prisma.room.findFirstOrThrow();
+    await request(app).patch('/api/v1/timetables/rooms/'+room.id)
+      .set('Authorization','Bearer '+admin.token).send({capacity:95}).expect(403);
+    expect(await prisma.room.findUnique({where:{id:room.id}})).toEqual(room);
   });
 
-  it('5. Assessments: clearing a draft mark deletes rather than coercing null->0, and duplicate pending corrections return 409', async () => {
+  it('5. HoD cannot create a local assessment',async()=>{
     // Create temp draft component (existing CS301 components use 20% + 20% = 40%)
     const compRes = await request(app)
       .post(`/api/v1/assessments/courses/${cs301OfferingId}/components`)
       .set('Authorization', `Bearer ${hodCse.token}`)
       .send({ name: `Temp Quiz ${runSuffix}`, maxMarks: 20, weightage: 10 });
-    expect(compRes.status).toBe(201);
-    createdComponentId = compRes.body.data.id;
-
-    // Enter mark 14
-    const saveRes = await request(app)
-      .put(`/api/v1/assessments/components/${createdComponentId}/marks`)
-      .set('Authorization', `Bearer ${hodCse.token}`)
-      .send({
-        entries: [{ studentId: ugStudentId, marksObtained: 14, isAbsent: false }],
-      });
-    expect(saveRes.status).toBe(200);
-
-    // Clear with marksObtained: null -> must delete row instead of coercing to 0
-    const clearRes = await request(app)
-      .put(`/api/v1/assessments/components/${createdComponentId}/marks`)
-      .set('Authorization', `Bearer ${hodCse.token}`)
-      .send({
-        entries: [{ studentId: ugStudentId, marksObtained: null, isAbsent: false }],
-      });
-    expect(clearRes.status).toBe(200);
-
-    const clearedRow = await prisma.studentMark.findUnique({
-      where: {
-        componentId_studentId: { componentId: createdComponentId!, studentId: ugStudentId },
-      },
-    });
-    expect(clearedRow).toBeNull();
-
-    const pending = await prisma.markCorrectionRequest.findFirst({ where: {
-      studentMarkId: cs301PublishedMarkId, status: { in: ['REQUESTED', 'HOD_REVIEWED'] },
-    } });
-    const fixture = pending ? null : await prisma.markCorrectionRequest.create({ data: {
-      studentMarkId: cs301PublishedMarkId, requestedById: studentCse.userId,
-      requestedMarks: 19, reason: 'Pending correction fixture',
-    } });
-    try {
-      const dupCorr = await request(app)
-        .post('/api/v1/assessments/corrections')
-        .set('Authorization', `Bearer ${studentCse.token}`)
-        .send({
-          studentMarkId: cs301PublishedMarkId,
-          requestedMarks: 19,
-          reason: 'Duplicate pending correction test',
-        });
-      expect(dupCorr.status).toBe(409);
-      expect(dupCorr.body.error.code).toBe('PENDING_CORRECTION_EXISTS');
-    } finally {
-      if (fixture) await prisma.markCorrectionRequest.delete({ where: { id: fixture.id } });
-    }
+    expect(compRes.status).toBe(403);
   });
-
-  it('6. Projects panel updates, Ph.D. committee add/remove syncs roles, and REVISED published evaluations allow re-evaluation', async () => {
+  it('6. Dean cannot edit guides or record doctoral outcomes locally',async()=>{
     const projectsRes = await request(app)
       .get('/api/v1/projects')
       .set('Authorization', `Bearer ${dean.token}`);
@@ -490,144 +438,13 @@ describe('LMS-NITT v1 Hardening — Auth Reset, RBAC Scopes, Privacy, Concurrenc
     const project = (projectsRes.body.data.projects as Array<{ id: string; academicTerm: string }>)[0];
     expect(project).toBeDefined();
 
-    // Dean updates project term and restores it
     const patchProj = await request(app)
       .patch(`/api/v1/projects/${project.id}`)
       .set('Authorization', `Bearer ${dean.token}`)
       .send({ academicTerm: 'Odd 2026 Revised' });
-    expect(patchProj.status).toBe(200);
-    expect(patchProj.body.data.academicTerm).toBe('Odd 2026 Revised');
-
-    await request(app)
-      .patch(`/api/v1/projects/${project.id}`)
-      .set('Authorization', `Bearer ${dean.token}`)
-      .send({ academicTerm: project.academicTerm });
-
-    // Create an independent active CSE faculty account to verify committee assign/revoke cleanly
-    const commCreate = await request(app)
-      .post('/api/v1/users/bulk')
-      .set('Authorization', `Bearer ${admin.token}`)
-      .send({
-        users: [
-          {
-            email: commEmail,
-            password: 'Nitt@2026',
-            fullName: 'Dr. Committee Reviewer',
-            isActive: true,
-            facultyProfile: {
-              employeeCode: commEmpCode,
-              designation: 'Professor',
-              departmentId: cseDeptId,
-            },
-            initialRole: {
-              roleCode: 'FACULTY',
-              scopeType: 'DEPARTMENT',
-              scopeId: cseDeptId,
-            },
-          },
-        ],
-      });
-    expect(commCreate.status).toBe(201);
-    const commUser = await prisma.user.findUniqueOrThrow({
-      where: { email: commEmail },
-      include: { facultyProfile: true },
-    });
-    commUserId = commUser.id;
-    const commFacId = commUser.facultyProfile!.id;
-    const commLogin = await loginAs(commEmail);
-
-    // Not on committee yet -> 403
-    const preAssignRes = await request(app)
-      .put(`/api/v1/phd/scholars/${phd2StudentId}/evaluations/COMPREHENSIVE_VIVA`)
-      .set('Authorization', `Bearer ${commLogin.token}`)
-      .send({ outcome: 'PASS', remarks: 'Before committee add', isPublished: false });
-    expect(preAssignRes.status).toBe(403);
-
-    // Guide-only records must use nominations. Exercise the legacy maintenance
-    // route only with a pre-existing committee seat, never a new panel.
-    await request(app).post(`/api/v1/phd/scholars/${phd2StudentId}/committee`)
-      .set('Authorization', `Bearer ${dean.token}`)
-      .send({ facultyId: commFacId, committeeRole: 'CHAIR' }).expect(409);
-    legacySeat = (await prisma.phdScholarCommittee.create({
-      data:{studentId:phd2StudentId,facultyId:hodFacultyId,committeeRole:'SAME_DEPT_MEMBER'},
-    })).id;
-
-    // Add to phd2's doctoral committee -> grants COMPREHENSIVE_VIVA evaluation access
-    const addCommRes = await request(app)
-      .post(`/api/v1/phd/scholars/${phd2StudentId}/committee`)
-      .set('Authorization', `Bearer ${dean.token}`)
-      .send({ facultyId: commFacId, committeeRole: 'CHAIR' });
-    expect(addCommRes.status).toBe(201);
-    tempCommitteeId = addCommRes.body.data.id;
-
-    // Updating an existing committee seat must not duplicate the academic assignment.
-    for (const committeeRole of ['CO_GUIDE', 'ALLIED_DEPT_MEMBER', 'EXTERNAL_MEMBER', 'CHAIRPERSON']) {
-      const changed = await request(app)
-        .post(`/api/v1/phd/scholars/${phd2StudentId}/committee`)
-        .set('Authorization', `Bearer ${dean.token}`)
-        .send({ facultyId: commFacId, committeeRole }).expect(201);
-      expect(changed.body.data).toMatchObject({ id: tempCommitteeId, committeeRole });
-    }
-    expect(await prisma.userRoleAssignment.count({
-      where: { userId: commUser.id, scopeType: 'PHD_COMMITTEE', scopeId: phd2StudentId, isActive: true },
-    })).toBe(1);
-
-    // Newly added committee member can record published REVISED evaluation
-    const revRes = await request(app)
-      .put(`/api/v1/phd/scholars/${phd2StudentId}/evaluations/COMPREHENSIVE_VIVA`)
-      .set('Authorization', `Bearer ${commLogin.token}`)
-      .send({
-        outcome: 'REVISED',
-        remarks: 'Minor methodology revision requested.',
-        isPublished: true,
-      });
-    expect(revRes.status).toBe(200);
-    phd2EvalCreated = true;
-
-    // Published REVISED evaluation CAN be re-evaluated to PASS by committee member
-    const passRes = await request(app)
-      .put(`/api/v1/phd/scholars/${phd2StudentId}/evaluations/COMPREHENSIVE_VIVA`)
-      .set('Authorization', `Bearer ${facultyCse.token}`)
-      .send({
-        outcome: 'PASS',
-        remarks: 'Revisions verified and approved.',
-        isPublished: true,
-      });
-    expect(passRes.status).toBe(200);
-
-    // Published PASS evaluation CANNOT be overwritten -> 409
-    const lockedRes = await request(app)
-      .put(`/api/v1/phd/scholars/${phd2StudentId}/evaluations/COMPREHENSIVE_VIVA`)
-      .set('Authorization', `Bearer ${facultyCse.token}`)
-      .send({
-        outcome: 'FAIL',
-        remarks: 'Should reject.',
-        isPublished: true,
-      });
-    expect(lockedRes.status).toBe(409);
-    expect(lockedRes.body.error.code).toBe('EVALUATION_PUBLISHED');
-
-    // Removing committee membership immediately revokes evaluation permission on phd2
-    const delCommRes = await request(app)
-      .delete(`/api/v1/phd/scholars/${phd2StudentId}/committee/${tempCommitteeId}`)
-      .set('Authorization', `Bearer ${dean.token}`);
-    expect(delCommRes.status).toBe(200);
-    tempCommitteeId = null;
-
-    // Keep unused hodFacultyId reference clean by confirming existing HoD remains valid
-    expect(hodFacultyId).toBeTruthy();
-
-    const afterRemoveRes = await request(app)
-      .put(`/api/v1/phd/scholars/${phd2StudentId}/evaluations/COMPREHENSIVE_VIVA`)
-      .set('Authorization', `Bearer ${commLogin.token}`)
-      .send({ outcome: 'PASS', remarks: 'No longer on committee', isPublished: true });
-    expect(afterRemoveRes.status).toBe(403);
-
-    // Deactivate temp committee reviewer so active faculty counts stay clean
-    await request(app)
-      .patch(`/api/v1/users/${commUserId}`)
-      .set('Authorization', `Bearer ${admin.token}`)
-      .send({ isActive: false });
+    expect(patchProj.status).toBe(403);
+    expect(await prisma.project.findUniqueOrThrow({where:{id:project.id}})).toMatchObject({academicTerm:project.academicTerm});
+    await request(app).post('/api/v1/phd/scholars/'+phd2StudentId+'/committee').set('Authorization','Bearer '+dean.token).expect(403);
   });
 
   it('7. Dean administrative report honors departmentId filter and returns department lookup options', async () => {

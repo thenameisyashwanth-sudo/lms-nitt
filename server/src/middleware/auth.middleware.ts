@@ -112,17 +112,19 @@ export async function loadAuthContext(userId: string): Promise<AuthContext | nul
     roleName: a.role.code==='ADMIN'?'Superuser (Admin)':a.role.name,
     scopeType: a.scopeType,
     scopeId: a.scopeId,
-    // Older seeds granted the reviewing office the submission permission.
-    permissions: a.role.permissions.map((rp) => rp.permission.code).concat(a.role.code==='HOD'?['timetable:withdraw']:[])
+    // Older databases still hold workflow grants. Expose read access only.
+    permissions: a.role.permissions.map((rp) => rp.permission.code)
+      .filter(code=>!code.startsWith('phd:'))
+      .concat(['STUDENT','FACULTY','HOD','DEAN_ACADEMICS'].includes(a.role.code) ? ['phd:view'] : [])
       .filter(code => !code.startsWith('material:') || ['STUDENT','FACULTY'].includes(a.role.code) && !['PROJECT_PANEL','PHD_COMMITTEE'].includes(a.scopeType))
-      .filter(code => !['timetable:approve','timetable:submit'].includes(code) && (a.role.code !== 'DEAN_ACADEMICS' || !['timetable:request_change','timetable:withdraw'].includes(code)) && (a.role.code!=='HOD'||code!=='timetable:request_change') && (a.role.code!=='STUDENT'||code!=='timetable:request_change')),
+      .filter(code => !code.startsWith('timetable:') || ['timetable:view_published','timetable:export'].includes(code)),
   }));
 
   if (!assignments.length && user.roleAssignments.length) return null;
   // Table D requires direct committee membership or the Dean, including for legacy grants.
   const delegations: ActiveDelegation[] = user.delegationsReceived.map(d => ({
     ...d, permissionCode: resolveCanonicalPermissionCode(d.permissionCode),
-  })).filter(d => !d.permissionCode.startsWith('material:') && !restrictedPermissions.has(d.permissionCode));
+  })).filter(d => !d.permissionCode.startsWith('phd:') && !d.permissionCode.startsWith('material:') && !restrictedPermissions.has(d.permissionCode));
 
   const permissionSet = new Set<string>();
   for (const assignment of assignments) {
@@ -477,7 +479,7 @@ export function activeCommitteeIds(auth: AuthContext): string[] {
 }
 
 export const restrictedPermissions = new Set([
-  'timetable:create_draft', 'timetable:edit_draft', 'timetable:submit', 'timetable:approve', 'timetable:publish',
+  'timetable:withdraw','timetable:request_change','timetable:create_draft', 'timetable:edit_draft', 'timetable:submit', 'timetable:approve', 'timetable:publish',
   'phd:record_first_semester', 'phd:record_comprehensive_viva',
   'student_records:read', 'user:create', 'user:edit', 'audit:view_system',
   'role:assign', 'role:revoke', 'delegation:manage', 'user:delete', 'settings:manage', 'marks:execute_correction',

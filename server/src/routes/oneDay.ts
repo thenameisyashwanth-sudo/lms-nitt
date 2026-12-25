@@ -19,7 +19,7 @@ import {
   clock,
   Tx,
 } from '../services/academicStore.js';
-import { day, calendarFile, fields } from './calendarData.js';
+import { day, calendarFile, fields, holidays, type Entry } from './calendarData.js';
 import type { AuthContext } from '../types/express.js';
 import { AppError } from '../middleware/error.middleware.js';
 const key = 'timetable_one_day_overrides_v1',
@@ -48,14 +48,14 @@ type Change = z.infer<typeof input> & {
 const weekday = (d: string) => new Date(d).getUTCDay() || 7;
 const monday = (d: string) => Date.parse(d) - (weekday(d) - 1) * 86400000;
 async function load(tx: Tx) {
-  const [slots, rooms, teachers, changes] = await Promise.all([
+  const [slots, rooms, teachers, changes, synced, local] = await Promise.all([
     tx.timetableEntry.findMany({
       where: { draft: { status: 'PUBLISHED', semester: { isActive: true } } },
       include: {
-        draft: { select: { departmentId: true, semesterId: true } },
+        draft: { select: { departmentId: true, semesterId: true, semester: { select: {startDate:true,endDate:true} } } },
         courseOffering: {
           select: {
-            course: { select: { code: true, title: true } },
+            course: { select: { id: true, code: true, title: true } },
             section: true,
             batchLabel: true,
             enrolments: {
@@ -68,7 +68,7 @@ async function load(tx: Tx) {
         room: { select: { code: true } },
       },
     }),
-    tx.room.findMany({ select: { id: true, code: true }, orderBy: { code: 'asc' } }),
+    tx.room.findMany({ select: { id: true, code: true, building: true }, orderBy: { code: 'asc' } }),
     tx.facultyProfile.findMany({
       where: {
         user: {
@@ -86,8 +86,18 @@ async function load(tx: Tx) {
       select: { id: true, userId: true, user: { select: { fullName: true } } },
     }),
     read<Change>(tx, key),
+    read<Entry>(tx, 'academic_calendar_holidays_v1'),
+    read<Entry>(tx, 'academic_calendar_events_v1'),
   ]);
-  return { slots, rooms, teachers, changes };
+  const closures = [...holidays, ...synced, ...local].filter(e => e.category === 'GOVT_HOLIDAY');
+  const scheduled = (slot: typeof slots[number], date: string) => {
+    const { semester, departmentId } = slot.draft;
+    return date >= semester.startDate.toISOString().slice(0,10)
+      && date <= semester.endDate.toISOString().slice(0,10)
+      && !closures.some(e => (!e.departmentId || e.departmentId === departmentId)
+        && e.startDate <= date && date <= e.endDate);
+  };
+  return { slots, rooms, teachers, changes:changes.filter(c=>c.actionType==='FULL_DAY'), scheduled };
 }
 type State = Awaited<ReturnType<typeof load>>;
 type Slot = State['slots'][number];
@@ -101,7 +111,7 @@ function effective(slot: Slot, c?: Change) {
 }
 function check(state: State, c: Change) {
   const slot = state.slots.find((s) => s.id === c.originalEntryId) ?? missing();
-  if (slot.draft.departmentId !== c.departmentId || slot.dayOfWeek !== weekday(c.targetDate))
+  if (slot.draft.departmentId !== c.departmentId || !state.scheduled(slot, c.targetDate) || slot.dayOfWeek !== weekday(c.targetDate))
     conflict('Select the published class date.');
   if (state.changes.some((t) => t.originalEntryId === slot.id && t.targetDate === c.targetDate))
     conflict('This class already has an approved change.');
@@ -124,7 +134,7 @@ function check(state: State, c: Change) {
       (t) => t.actionType !== 'CANCEL_CLASS' && (t.newDate ?? t.targetDate) === date,
     );
     if (
-      other.dayOfWeek === weekday(date) &&
+      other.dayOfWeek === weekday(date) && state.scheduled(other, date) &&
       !(other.id === slot.id && date === c.targetDate) &&
       !overrides.some((t) => t.targetDate === date)
     )
@@ -176,7 +186,7 @@ export async function dated(
       const matches: (Change | undefined)[] = changes.filter(
         (c) => c.targetDate === date || c.newDate === date,
       );
-      if (weekday(date) === slot.dayOfWeek && !matches.some((c) => c?.targetDate === date))
+      if (state.scheduled(slot,date) && weekday(date) === slot.dayOfWeek && !matches.some((c) => c?.targetDate === date))
         matches.push(undefined);
       for (const c of matches) {
         const original =
@@ -197,7 +207,7 @@ export async function dated(
           targetDate: c?.targetDate,
           newDate: c?.newDate,
           cancelled,
-          canRequest: !!original && !c,
+          canRequest: false,
           departmentId: slot.draft.departmentId,
           semesterId: slot.draft.semesterId,
           courseOfferingId: slot.courseOfferingId,
@@ -215,18 +225,37 @@ export async function dated(
   }
   return entries.sort((x, y) => (x.date + x.startTime).localeCompare(y.date + y.startTime));
 }
+// Reuse the same dated occurrences for the dashboard while retaining its nested response.
+export async function dashboardSchedule(auth: AuthContext, date: string) {
+  const snapshot = await load(prisma);
+  const rows = await dated(auth, date, date, undefined, snapshot);
+  return rows.filter(s => !s.cancelled).map(s => {
+    const slot = snapshot.slots.find(t => t.id === s.id)!;
+    const instructor = snapshot.teachers.find(t => t.id === s.facultyId);
+    return {
+      id: s.id, dayOfWeek: weekday(date), startTime: s.startTime, endTime: s.endTime,
+      slotLabel: s.slotLabel,
+      courseOffering: { id: s.courseOfferingId, section: s.section, course: slot.courseOffering.course },
+      faculty: { id: s.facultyId, user: { id: instructor?.userId ?? slot.faculty.userId, fullName: s.teacher } },
+      room: snapshot.rooms.find(r => r.id === s.roomId),
+    };
+  });
+}
 const router = Router();
 router.use(authenticate);
 router.get('/', async (req, res, next) => {
   try {
     const auth = req.auth!,
       a = active(auth);
-    const { from, to, departmentId } = z
-      .object({ from: day, to: day, departmentId: uuid.optional() })
+    const { from, to, departmentId, semesterId, search } = z
+      .object({ from: day, to: day, departmentId: uuid.optional(), semesterId: uuid.optional(),
+        search: z.string().trim().max(150).transform(v => v.toLowerCase()).optional() })
       .refine((q) => q.from <= q.to && Date.parse(q.to) - Date.parse(q.from) <= 31 * 86400000)
       .parse(req.query);
     const snapshot = await load(prisma);
-    const entries = await dated(auth, from, to, departmentId, snapshot);
+    const entries = (await dated(auth, from, to, departmentId, snapshot)).filter(s =>
+      (!semesterId || semesterId === s.semesterId) &&
+      (!search || [s.code,s.title,s.teacher,s.room,s.section].some(value => value.toLowerCase().includes(search))));
     const overrides = entries.filter((e) => e.changeId);
     const actual = entries.filter((e) => !e.cancelled);
     if (req.query.format === 'ics')
@@ -265,29 +294,9 @@ router.get('/', async (req, res, next) => {
             ),
           ].join('\r\n'),
         );
-    const manager = ['HOD', 'FACULTY'].includes(a.roleCode);
-    const requests = manager
-      ? (await read<Change>(prisma, queue)).filter((c) =>
-          a.roleCode === 'HOD' ? c.departmentId === a.scopeId : c.requesterId === auth.user.id,
-        )
-      : [];
-    const state = manager ? snapshot : null;
-    const queueItems = requests.map((c) => {
-      let clash = '';
-      if (c.status === 'PENDING' && state)
-        try {
-          check(state, c);
-        } catch (error) {
-          clash = (error as Error).message;
-        }
-      return { ...c, clash };
-    });
     sendSuccess(res, {
       entries,
       overrides,
-      requests: queueItems,
-      rooms: state?.rooms ?? [],
-      teachers: state?.teachers.map((f) => ({ id: f.id, name: f.user.fullName })) ?? [],
     });
   } catch (error) {
     next(error);
@@ -305,6 +314,8 @@ router.post(['/request', '/direct', '/requests/:id/decision'], async (req, res, 
         : a.roleCode !== 'HOD' || a.scopeType !== 'DEPARTMENT' || !a.scopeId
     )
       deny();
+    if (req.path !== '/direct' || req.body?.actionType !== 'FULL_DAY') deny();
+    input.pick({targetDate:true,newDate:true,reason:true,actionType:true}).strict().parse(req.body);
     const result = await write(async (tx) => {
       const state = await load(tx);
       const requests = await read<Change>(tx, queue);
@@ -331,7 +342,7 @@ router.post(['/request', '/direct', '/requests/:id/decision'], async (req, res, 
           throw new AppError(400, 'INVALID', 'Complete the required class change details.');
         const slots = state.slots.filter((s) =>
           full
-            ? s.draft.departmentId === a.scopeId && s.dayOfWeek === weekday(data.targetDate)
+            ? state.scheduled(s, data.targetDate) && s.draft.departmentId === a.scopeId && s.dayOfWeek === weekday(data.targetDate)
             : s.id === data.originalEntryId,
         );
         if (!slots.length) missing();

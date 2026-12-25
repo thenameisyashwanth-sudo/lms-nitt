@@ -1,3 +1,4 @@
+import { canViewAttendance } from '@/lib/utils';
 import * as PopoverDialog from '@radix-ui/react-dialog';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -41,8 +42,8 @@ const ROUTE_LABELS: Record<string, string> = {
   '/materials': 'Learning Materials',
   '/timetable': 'Timetable',
   '/academic-calendar': 'Academic Calendar',
-  '/assessments': 'Assessments & Marks',
-  '/projects-phd': 'Projects & Ph.D.',
+  '/assessments': 'Marks & Results',
+  '/projects-phd': 'Projects & Research',
   '/academic-data': 'Academics',
   '/reports': 'Reports & Exports',
   '/admin/users': 'Users & Settings',
@@ -127,7 +128,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         visible: true,
       },
       {
-        to: '/attendance', label: 'Attendance', icon: CalendarDays, visible: activeAssignment?.roleCode==='HOD'||activePerms.has('material:view_published'),
+        to: '/attendance', label: 'Attendance', icon: CalendarDays, visible: canViewAttendance(activeAssignment),
       },
       {
         to: '/materials',
@@ -148,7 +149,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       },
       {
         to: '/assessments',
-        label: 'Assessments & Marks',
+        label: 'Marks & Results',
         icon: ClipboardCheck,
         visible:
           activePerms.has('marks:view_own_published') ||
@@ -164,9 +165,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           (activePerms.has('project:view_own_results') ||
             activePerms.has('project:schedule_review') ||
             activePerms.has('project:grade_review') ||
-            activePerms.has('phd:view_own_evaluation') ||
-            activePerms.has('phd:record_first_semester') ||
-            activePerms.has('phd:record_comprehensive_viva')),
+            activePerms.has('phd:view')),
       },
       {
         to: '/academic-data',
@@ -531,8 +530,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     n.module === 'ACADEMIC_CALENDAR' ? '/academic-calendar' : n.module === 'LEARNING_MATERIALS'
                       ? '/materials'
                       : n.module === 'TIMETABLE'
-                      ? (n.entityType === 'TimetableChangeRequest' ? '/timetable?tab=requests' :
-                          n.entityType === 'TimetableDraftReview' ? '/timetable?tab=drafts' : '/timetable')
+                            ? '/timetable'
                       : n.entityType === 'DoctoralPanel' ? '/projects-phd?tab=phd'
                       : n.entityType === 'ProjectReview' || n.entityType === 'PhdEvaluation' || n.entityType === 'PhdProgressReview'
                       ? '/projects-phd'

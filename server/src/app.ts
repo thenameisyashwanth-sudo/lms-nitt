@@ -1,3 +1,4 @@
+import { misResults } from './routes/misResults.js';
 import attendance from './routes/attendance.routes.js';
 import oneDay from './routes/oneDay.js';
 import cookieParser from 'cookie-parser';
@@ -9,7 +10,6 @@ import { env } from './config/env.js';
 import { sendSuccess } from './lib/response.js';
 import { AppError, errorHandler, notFoundHandler } from './middleware/error.middleware.js';
 import academicYearsRoutes from './routes/academicYears.routes.js';
-import assessmentsRoutes from './routes/assessments.routes.js';
 import auditLogsRoutes from './routes/auditLogs.routes.js';
 import authRoutes from './routes/auth.routes.js';
 import courseOfferingsRoutes from './routes/courseOfferings.routes.js';
@@ -85,7 +85,18 @@ app.use('/api/v1/attendance',attendance);
 app.use('/api/v1/timetables/one-day-alterations',oneDay);
 app.use('/api/v1/timetables', timetablesRoutes);
 app.use('/api/v1/calendar', calendarRoutes);
-app.use('/api/v1/assessments', assessmentsRoutes);
+// MIS owns marks. Keep the original router unmounted until an approved integration exists.
+app.use('/api/v1/mis-results', misResults);
+app.use('/api/v1/assessments', (_req,res)=>{res.status(403).json({success:false,error:{code:'MIS_ONLY',message:'Use MIS for assessments and marks.'}})});
+app.use('/api/v1/projects', (req,res,next)=>{
+  if (['GET','HEAD'].includes(req.method) || (req.method==='POST' && req.path==='/') ||
+      (req.method==='PATCH' && /^\/[\da-f-]{36}$/i.test(req.path))) return next();
+  res.sendStatus(403);
+});
+app.use('/api/v1/phd',(req,res,next)=>{
+  if (['GET','HEAD'].includes(req.method) && /^\/scholars\/?$/i.test(req.path)) return next();
+  res.sendStatus(403);
+});
 app.use('/api/v1/projects', projectsRouter);
 app.use('/api/v1/phd', phdRouter);
 app.use('/api/v1/notifications', notificationsRoutes);

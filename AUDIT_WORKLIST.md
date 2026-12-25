@@ -1,3 +1,22 @@
+## Current LMS responsibilities (24 December 2026)
+
+The React client and Express API use PostgreSQL. The common records in `server/src/services/campusRecords.ts` are local sample projections. The institute schema, credentials and live interfaces are pending. A stored decision is not a message sent to an external system.
+
+| Area | Current responsibility |
+| --- | --- |
+| Identity | Admin manages accounts and appointments. The selected appointment limits the dashboard, reports, activity and data access. Director and Registrar logins remain disabled. |
+| Courses | The 2025 catalogue separates 1,186 courses from 1,306 programme entries. Teaching and class lists use offerings and enrolments. |
+| Materials | Assigned faculty uploads publish directly to enrolled students. Versioning and withdrawal remain available. |
+| Attendance | Faculty select date and time and save present/absent drafts. Students see only their entries. Department HoDs have read-only access. No CR workflow. MIS holds the official register. |
+| Results | Students and scholars see their own published current-term sample marks in development and tests. Production uses the Student MIS link until live integration. Local marks entry remains disabled. |
+| Timetable | The Timetable team manages and publishes schedules. LMS displays sample published data by role and supports exports. Only the department HoD can move an entire working day locally. |
+| Calendar | Dean Academics manages events and holidays. Other users see events for their scope. |
+| Projects and Ph.D. | The HoD assigns UG/PG project guides only. The Ph.D. system owns doctoral guide and co-guide allotment, committees and research workflows. The LMS displays scoped registration, supervision, committee and timeline data from local samples pending common database access. No research stages, prescribed courses or evaluations are provided. |
+
+## Historical worklist
+
+The following notes describe earlier versions. The current responsibilities above take precedence where workflows changed. Legacy routes, tables and permission names may still exist for compatibility.
+
 # LMS audit worklist
 
 The original requested items below are retained for traceability. They describe the initial findings. Completion is recorded separately here.
@@ -10,7 +29,6 @@ The original requested items below are retained for traceability. They describe 
 - Cleared cached queries on explicit login, logout and appointment changes. Concurrent refresh and account transitions still need testing.
 - Shared CSV escaping across three route modules and changed audit IP collection to use Express proxy handling.
 - Added delegation search, selected the active timetable semester by default, replaced the draft back icon and corrected the export-history description.
-- Retain the Dean's documented timetable change-request capability. The requested removal of decorative tab icons remains intentional.
 - Rebalanced profile sections, moved readable grouped account permissions to portal settings, simplified personal activity labels and identifying details, and removed the Admin schedule card.
 - Verification of the initial backend changes: all 32 integration tests passed in an isolated PostgreSQL schema.
 - All other items below remain open pending implementation, policy resolution or verification.

@@ -1,39 +1,19 @@
-# LMS-NITT — Institutional Learning Management System
+# LMS-NITT
 
-**LMS-NITT** is the institutional Learning Management System for the **National Institute of Technology, Tiruchirappalli (NIT Trichy)**. Built around zero-trust, server-enforced, scope-aware Role-Based Access Control (RBAC), it unifies academic master data, versioned course resources, conflict-checked timetabling, assessments and post-publish mark governance, project and doctoral evaluations, and administrative reporting in a single portal.
+## Current LMS responsibilities (24 December 2026)
 
----
+The React client and Express API use PostgreSQL. The common records in `server/src/services/campusRecords.ts` are local sample projections. The institute schema, credentials and live interfaces are pending. A stored decision is not a message sent to an external system.
 
-## Core Modules
-
-1. **Identity & Scoped RBAC**
-   - Multi-role and dual-hatted appointments across `INSTITUTE`, `DEPARTMENT`, `COURSE_OFFERING`, `PROJECT_PANEL`, and `PHD_COMMITTEE` scopes (`ADMIN`, `DEAN_ACADEMICS`, `HOD`, `FACULTY`, `STUDENT`).
-   - Time-bound, permission-scoped authority delegations, JWT access + HTTP-only refresh token rotation, and an immutable audit trail (`audit_logs`) for every mutation.
-
-2. **Academic Master Data**
-   - The 2025 catalogue links 1,186 canonical courses to ten undergraduate and Architecture programmes through 1,306 `ProgrammeCurriculumEntry` records. Category, recommended semester and prerequisites belong to the programme entry. Only actual offerings and enrolments determine coursework access.
-   - Institute hierarchy management for Departments, Programmes (UG / PG / Ph.D.), Academic Years, Semesters, Courses, Course Offerings, and Student Enrolments.
-
-3. **Learning Materials with Versioning**
-   - Private server-side storage outside public webroots with extension/MIME validation, configurable upload size caps, and SHA-256 file integrity checksums.
-   - Assigned faculty publish new files directly to enrolled students in one step. No approval is required. Versioning, unpublishing, archiving, retention and course-scoped downloads remain available.
-
-4. **Timetable & Conflict Engine**
-   - HoD timetable drafts with automated server-side detection of **Room**, **Faculty**, and **Student Batch** clashes (both intra-draft and against published schedules).
-   - Submission blocking on unresolved conflicts, Dean review, HoD publication, Dean withdrawal, faculty/student/HoD change requests, and scoped CSV, `.ics` calendar, and printable exports.
-
-5. **Assessments, Marks, Corrections & Projects / Ph.D. Viva**
-   - Assigned faculty save internal marks privately and publish directly to enrolled students. Cycle tests, assignments and quizzes need no separate approval. Publication locks the component. End-semester exams retain the approval and publication workflow.
-   - Formal post-publication mark correction requests with HoD endorsement and Dean atomic execution.
-   - B.Tech./M.Tech. project review scheduling, panel grading, and publication alongside Ph.D. **First-Semester Evaluation** and **Comprehensive Viva** milestone tracking restricted to active members of the scholar’s Doctoral Committee and the Dean (Academics).
-   - The Ph.D. module tracks research profiles, prescribed coursework, NPTEL courses, progress reports and seminars. Delegation alone cannot authorize evaluations or reviews. Scholars see published reviews only.
-
-6. **Administration, Notifications & Reports**
-   - Live in-app notification center with unread tracking and deep links across workflow events.
-   - Scope-isolated administrative summary metrics and CSV/printable reports (Department scope for HoDs, Institute academic scope for Dean, and technical-only system metrics for System Administrators with zero access to student grades).
-   - Portal configuration controls including upload limits, retention defaults, HoD timetable drafting controls, and campus-wide notice banners.
-
----
+| Area | Current responsibility |
+| --- | --- |
+| Identity | Admin manages accounts and appointments. The selected appointment limits the dashboard, reports, activity and data access. Director and Registrar logins remain disabled. |
+| Courses | The 2025 catalogue separates 1,186 courses from 1,306 programme entries. Teaching and class lists use offerings and enrolments. |
+| Materials | Assigned faculty uploads publish directly to enrolled students. Versioning and withdrawal remain available. |
+| Attendance | Faculty select date and time and save present/absent drafts. Students see only their entries. Department HoDs have read-only access. No CR workflow. MIS holds the official register. |
+| Results | Students and scholars see their own published current-term sample marks in development and tests. Production uses the Student MIS link until live integration. Local marks entry remains disabled. |
+| Timetable | The Timetable team manages and publishes schedules. LMS displays sample published data by role and supports exports. Only the department HoD can move an entire working day locally. |
+| Calendar | Dean Academics manages events and holidays. Other users see events for their scope. |
+| Projects and Ph.D. | The HoD assigns UG/PG project guides only. The Ph.D. system owns doctoral guide and co-guide allotment, committees and research workflows. The LMS displays scoped registration, supervision, committee and timeline data from local samples pending common database access. No research stages, prescribed courses or evaluations are provided. |
 
 ## Technology Stack
 
@@ -91,7 +71,7 @@ npm run dev
 - **REST API:** `http://localhost:4000/api/v1`
 
 ### 6. Run Verification Suite
-The ten integration suites contain 70 tests, including curriculum filters, Ph.D. academic access and student records. Run migrations, seed and tests against the same disposable PostgreSQL database or schema. Tests write audit logs, sessions and report history.
+The 14 integration suites cover role boundaries, course access, scheduling, attendance and guide allotment. Run migrations, seed and tests against the same disposable PostgreSQL database or schema. Tests write audit logs, sessions and report history.
 
 ```bash
 npm --prefix server test
@@ -106,50 +86,8 @@ npm --prefix client run build
 
 ---
 
-## Director and Registrar demonstrations
+## Local demonstration
 
-After local migration and seed, run `npm --prefix server run prisma:demo-offices`. New office demo accounts use `Nitt@2026` like the other development accounts. Quick sign-in fills both fields. Existing addresses are skipped. Use only with local demo data.
+Run `npm --prefix server run demo:setup` only with an isolated loopback database and a disposable schema named `departments_qa_<suffix>`. This runs migrations, seeds demo accounts and verifies them. Use the development account picker for the corresponding role. Never use sample credentials in production.
 
-For a local departmental demonstration, run `npm --prefix server run prisma:demo-departments` after the base seed. Each department has a five-member doctoral committee example. Three additional scholars start at different steps under **Projects & Ph.D. → Ph.D. Scholars**.
-
-| Scholar | Next action | Demo login |
-| --- | --- | --- |
-| Tara Menon (ARCH) | Assign the guide | `hod.arch@nitt.edu` |
-| Ravi Anand (MECH) | Propose the committee | `faculty.mech@nitt.edu` |
-| Nila Raman (ECE) | Select members | `dean.acad@nitt.edu` |
-
-Submitting a proposal sends it directly to the Dean. Rerunning the demo command preserves progress, so opening and closing a form without submitting keeps the example ready for another demonstration.
-
-Each office has read-only access to individual student records. Search by name, email, roll number, department, programme or course. Opening a record shows available contact details, enrolments and published assessments, project reviews and doctoral results. Searches, detail views and document requests are audited. This view does not issue or certify transcripts.
-
-Addresses come from `student_addresses`. For approved local integration, only issued documents belong under `server/storage/issued-marksheets/<student-profile-uuid>/semester-<number>.pdf`. This directory is private, mounted read-only in Compose and must be included in any institutional backup plan. No live MIS connection is configured.
-
-Production access defaults to disabled. Keep `STUDENT_RECORDS_ENABLED=false` until each office's rights, data sources and provisioning process are approved. Only a direct institute appointment qualifies. Ordinary account management and delegated permissions cannot grant these roles.
-
-## Seeded Evaluation Accounts
-
-All seeded accounts share the development password **`Nitt@2026`**:
-
-| Email | Name | Role(s) & Scope(s) | Evaluation Focus |
-| :--- | :--- | :--- | :--- |
-| `admin@nitt.edu` | Dr. Ramesh Kannan | `ADMIN` (`INSTITUTE`) | User/role governance, delegations, portal settings, system-scope logs & technical reports (zero academic marks access) |
-| `dean.acad@nitt.edu` | Prof. Lakshmi Narayanan | `DEAN_ACADEMICS` (`INSTITUTE`) | Institute timetable approval and withdrawal, mark publication & corrections, Ph.D./project oversight, institute reports |
-| `hod.cse@nitt.edu` | Dr. S. Nickolas | **Dual-hatted:** `HOD` (`CSE`) + `FACULTY` (`CS301`) + `PHD_COMMITTEE` (`phd.cse@nitt.edu`) | Department timetable preparation and publication, HoD mark approval & correction review, CS301 teaching, doctoral committee on `phd.cse@nitt.edu` |
-| `faculty.cse@nitt.edu` | Dr. M. Brindha | `FACULTY` (`CS302`) + `PHD_COMMITTEE` (`phd.cse@nitt.edu`, `phd2.cse@nitt.edu`) | Material uploads & versioning, CS302 marks entry, project supervision, doctoral evaluations for both Ph.D. scholars |
-| `student.cse@nitt.edu` | Aravindh Subramanian | `STUDENT` (B.Tech. CSE · Roll `106124001`) | Course materials (`CS301`, `CS302`), class timetable, published marks & correction requests, project review status |
-| `phd.cse@nitt.edu` | Karthikeyan Venkataraman | `STUDENT` (Ph.D. CSE · Roll `406125003`) | Ph.D. progress view (First-Semester Evaluation published `PASS`; Comprehensive Viva `Pending`) |
-| `phd2.cse@nitt.edu` | Ananya Krishnan | `STUDENT` (Ph.D. CSE · Roll `406125004`) | Second Ph.D. scholar overseen exclusively by `faculty.cse@nitt.edu` (verifies committee-level HoD separation) |
-
----
-
-## Documentation
-
-- [**System Specification & Permission Matrix (`SPEC.md`)**](SPEC.md) — Canonical module architecture and role-capability tables.
-- [**Permission Matrix Verification (`PERMISSION_MATRIX_VERIFICATION.md`)**](PERMISSION_MATRIX_VERIFICATION.md) — Verified endpoint-by-endpoint and UI enforcement mapping against automated tests.
-- [**Production Deployment Guide (`DEPLOYMENT.md`)**](DEPLOYMENT.md) — Docker Compose, Nginx reverse proxy, PostgreSQL backups, TLS configuration, and environment hardening.
-
-### Doctoral committee appointments
-
-Open **Projects & Ph.D. > Ph.D. Scholars**. The department HoD assigns an eligible guide to a new scholar. The guide nominates one institute Professor as chair, three faculty from the scholar's department and two faculty from other departments. The guide submits directly to the Dean (Academic). The HoD receives an information copy and has no approval step.
-
-The Dean can return the panel to the guide with comments or select two internal and one allied member. Constitution adds the four appointments alongside the guide in one transaction. Only appointed members receive committee access. A guide-only record can start at proposal, including the seeded second CSE scholar. Older committees with other members retain their appointments. This flow covers the five-member case without an external member or co-guide.
+See [SPEC.md](SPEC.md) for the current scope and [DEPLOYMENT.md](DEPLOYMENT.md) for infrastructure notes.

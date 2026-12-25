@@ -17,19 +17,15 @@ const formatDay=(date:string)=>new Date(date).toLocaleDateString('en-IN',{day:'n
 type Summary = {
   attendedCount: number;
   totalSessions: number;
-  percentage: number | null;
-  lowAttendance: boolean;
-  needed: number;
-  margin: number;
 };
 
 type Course = Summary & {
+  termStart: string;
+  termEnd: string;
   id: string;
   label: string;
   section: string;
   instructors: string[];
-  average: number | null;
-  lowCount: number;
   enrolledCount: number;
 };
 
@@ -64,9 +60,7 @@ const alertText = 'text-sm font-medium text-[#BE123C] dark:text-[#FDA4AF]';
 const fieldLabel = 'grid gap-1.5 text-xs font-semibold text-text-secondary';
 
 function summary(s: Summary) {
-  return s.percentage == null
-    ? 'No sessions recorded'
-    : s.attendedCount + ' / ' + s.totalSessions + ' · ' + s.percentage + '%';
+  return s.totalSessions ? s.attendedCount + ' of ' + s.totalSessions + ' classes attended' : 'No draft entries yet';
 }
 
 function splitTokens(raw: string): string[] {
@@ -193,9 +187,8 @@ export default function Attendance() {
   const slots = {
     data: daySchedule.data?.entries.filter((s) => s.courseOfferingId === id && !s.cancelled),
   };
-  const isCompensatedDay = (daySchedule.data?.requests ?? []).some(
-    (r) => r.actionType === 'FULL_DAY' && r.status === 'APPROVED' && r.newDate === date,
-  );
+  const isCompensatedDay = slots.data?.some(s => !!s.changeId);
+  const outsideTerm = date && register.data && (date < register.data.termStart || date > register.data.termEnd);
   const holidaysOnDate = holidayCheck.data ?? [];
   const isSunday = !!date && new Date(date + 'T00:00:00Z').getUTCDay() === 0;
 
@@ -317,7 +310,7 @@ export default function Attendance() {
         }),
       });
       edit(undefined);
-      message('Attendance saved · ' + formatDay(date) + ' · ' + start + '–' + end);
+      message('Draft saved · ' + formatDay(date) + ' · ' + start + '–' + end);
       await Promise.all([register.refetch(), list.refetch()]);
     } catch (e) {
       setError((e as Error).message);
@@ -326,24 +319,15 @@ export default function Attendance() {
     }
   }
 
-  const course = courses?.find((c) => c.id === id);
   const metrics: [string, string | number, boolean?][] = !data
     ? []
     : teacher || head
       ? [
           ['Enrolled students', roster.length],
           ['Sessions recorded', data.sessions.length],
-          ...(head
-            ? ([['Class average', course?.average == null ? '—' : course.average + '%']] as [string, string][])
-            : []),
-          ['Below 75%', roster.filter((r) => r.lowAttendance).length, roster.some((r) => r.lowAttendance)],
         ]
       : [
           ['Classes attended', data.attendedCount + ' / ' + data.totalSessions],
-          ['Attendance', data.percentage == null ? '—' : data.percentage + '%', data.lowAttendance],
-          data.lowAttendance
-            ? ['Classes needed for 75%', data.needed, true]
-            : ['Absence margin', data.percentage == null ? '—' : data.margin],
         ];
 
   // ============================================================================
@@ -364,7 +348,7 @@ export default function Attendance() {
               <ArrowLeft className="h-3.5 w-3.5" />
               Back to course register
             </button>
-            <h1 className="workspace-title">{draft ? 'Edit attendance session' : 'Mark class attendance'}</h1>
+            <h1 className="workspace-title">{draft ? 'Edit attendance session' : 'Prepare attendance draft'}</h1>
             <p className="mt-1 text-sm text-text-secondary">{data.label}</p>
           </div>
           <Badge variant="navy">{roster.length} students enrolled</Badge>
@@ -450,14 +434,15 @@ export default function Attendance() {
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" />
                 <span>Attendance cannot be marked for a future date.</span>
               </div>
-            ) : !isCompensatedDay && (holidaysOnDate.length > 0 || isSunday) ? (
+            ) : !isCompensatedDay && (holidaysOnDate.length > 0 || isSunday || outsideTerm) ? (
               <div
                 role="status"
                 className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
               >
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" />
                 <span>
-                  {holidaysOnDate.length > 0
+                  {outsideTerm ? 'This date is outside the semester. Record attendance only for an authorised special class.'
+                    : holidaysOnDate.length > 0
                     ? `Holiday notice: ${holidaysOnDate.map((h) => h.title).join(', ')} is listed on the academic calendar for this date. Submit only for an approved makeup or special session.`
                     : `Weekend notice: ${formatDay(date)} is a Sunday with no scheduled compensation day. Submit only if a special session was conducted.`}
                 </span>
@@ -673,7 +658,7 @@ export default function Attendance() {
                   Cancel
                 </Button>
                 <Button type="submit" disabled={busy}>
-                  {busy ? 'Saving…' : draft ? 'Save session' : 'Submit attendance'}
+                  {busy ? 'Saving…' : draft ? 'Save draft' : 'Save draft'}
                 </Button>
               </div>
             </div>
@@ -709,8 +694,8 @@ export default function Attendance() {
   return (
     <div className="academic-tools">
       <header>
-        <h1 className="workspace-title">Attendance</h1>
-        <p>{head?'Department attendance · Read-only':teacher ? 'Class register' : 'Your attendance by course'}</p>
+          <h1 className="workspace-title">Attendance drafts</h1>
+          <p>{head?'Department registers · Read only':teacher ? 'Save a draft here, then enter official attendance in MIS.' : 'These entries are shared by your teachers. MIS holds your official attendance.'}</p>
       </header>
       {(list.isError || register.isError) && (
         <p role="alert">
@@ -743,32 +728,13 @@ export default function Attendance() {
             }}
           >
             <strong>{c.label}</strong>
-            {head?<><p>{c.instructors.join(", ")||"Instructor pending"}</p><p>{c.enrolledCount} enrolled · {c.totalSessions} sessions</p><p>{c.average===null?"No attendance recorded":c.average+"% average · "+c.lowCount+" below 75%"}</p></>:teacher ? (
+                {head?<><p>{c.instructors.join(", ")||"Instructor pending"}</p><p>{c.enrolledCount} enrolled · {c.totalSessions} draft sessions</p></>:teacher ? (
               <p>
                 {c.enrolledCount} enrolled · {c.totalSessions} sessions
               </p>
             ) : (
               <>
                 <p>{summary(c)}</p>
-                {c.percentage != null && (
-                  <>
-                    <progress
-                      max={100}
-                      value={c.percentage}
-                      aria-label={c.label}
-                      className={c.lowAttendance ? 'accent-rose-600' : 'accent-emerald-600'}
-                    />
-                    <p className={c.lowAttendance ? 'text-rose-700 dark:text-rose-300' : ''}>
-                      {c.lowAttendance
-                        ? 'Attend the next ' +
-                          c.needed +
-                          ' ' +
-                          (c.needed === 1 ? 'class' : 'classes') +
-                          ' to reach 75%'
-                        : 'Above or at 75% · Absence margin ' + c.margin}
-                    </p>
-                  </>
-                )}
               </>
             )}
           </button>
@@ -784,7 +750,7 @@ export default function Attendance() {
                 <Button
                   variant="outline"
                   onClick={() =>
-                    downloadAuthorizedFile(path + '/export.csv', 'attendance.csv').catch((e) =>
+                    downloadAuthorizedFile(path + '/export.csv', 'attendance-draft.csv').catch((e) =>
                       message(e.message),
                     )
                   }

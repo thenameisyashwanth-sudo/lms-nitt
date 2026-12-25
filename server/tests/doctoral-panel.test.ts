@@ -12,7 +12,7 @@ async function login(email: string) {
   return 'Bearer ' + res.body.data.accessToken;
 }
 
-it('appoints the guide, routes directly to Dean with HoD copy and grants only the five appointed seats', async () => {
+it('keeps guide allotment and committee selection outside the LMS',async()=>{
   const { studentId, studentEmail, staff, cleanup } = await panelFixture();
   try {
     const [guide, chair, a, b, c, x, y, outside] = staff;
@@ -37,10 +37,10 @@ it('appoints the guide, routes directly to Dean with HoD copy and grants only th
         (s: { id: string }) => s.id === studentId,
       );
     const assign = { action: 'assign', guideId: guide.id, revision: 0 };
-    for (const token of [student, dean, nominee, other]) await post(token, assign).expect(403);
-    await post(hod, { ...assign, guideId: x.id }).expect(400);
-    await post(hod, assign).expect(200);
-    await post(hod, assign).expect(409);
+    for (const token of [student, dean, nominee, other, hod, supervisor]) {
+      await get(token).expect(403);
+      await post(token, assign).expect(403);
+    }
     const proposal = {
       action: 'submit',
       revision: 1,
@@ -49,91 +49,19 @@ it('appoints the guide, routes directly to Dean with HoD copy and grants only th
       alliedIds: [x.id, y.id],
     };
     for (const token of [hod, student, dean, nominee]) await post(token, proposal).expect(403);
-    for (const changes of [
-      { chairId: outside.id },
-      { internalIds: [guide.id, b.id, c.id] },
-      { alliedIds: [x.id, x.id] },
-      { internalIds: [a.id, b.id] },
-      { internalIds: [a.id, b.id, outside.id] },
-    ]) {
-      await post(supervisor, { ...proposal, ...changes }).expect(400);
-    }
-    await post(supervisor, proposal).expect(200);
-    expect((await get(dean).expect(200)).body.data.internalIds).toEqual(proposal.internalIds);
-    expect((await get(hod).expect(200)).body.data.alliedIds).toEqual(proposal.alliedIds);
-    for (const token of [student, nominee, other]) await get(token).expect(403);
-    expect(await list(nominee)).toBeUndefined();
-    expect(
-      await prisma.notification.count({
-        where: {
-          entityId: studentId,
-          user: { email: 'hod.cse@nitt.edu' },
-          title: 'Doctoral panel sent to the Dean',
-        },
-      }),
-    ).toBe(1);
-    expect(
-      await prisma.notification.count({
-        where: {
-          entityId: studentId,
-          user: { email: 'dean.acad@nitt.edu' },
-          title: 'Doctoral panel submitted',
-        },
-      }),
-    ).toBe(1);
-    expect(JSON.stringify(await list(student))).not.toContain(c.id);
-    const select = { action: 'constitute', internalIds: [a.id, b.id], alliedId: x.id, revision: 2 };
-    for (const token of [hod, student, nominee, supervisor]) await post(token, select).expect(403);
-    await request(app)
-      .post(base + '/' + studentId + '/committee')
-      .set('Authorization', dean)
-      .send({ facultyId: c.id, committeeRole: 'CHAIR' })
-      .expect(409);
-    await post(dean, { ...select, internalIds: [a.id, a.id] }).expect(400);
-    await post(dean, { ...select, alliedId: outside.id }).expect(400);
-    await post(dean, { action: 'return', revision: 2, reason: 'Please review the nominees.' }).expect(
-      200,
-    );
-    await post(supervisor, { ...proposal, revision: 3 }).expect(200);
-    await post(dean, select).expect(409);
-    await prisma.user.update({ where: { id: a.userId }, data: { isActive: false } });
-    await post(dean, { ...select, revision: 4 }).expect(400);
-    expect(await prisma.phdScholarCommittee.count({ where: { studentId } })).toBe(1);
-    await prisma.user.update({ where: { id: a.userId }, data: { isActive: true } });
-    const calls = await Promise.all([1, 2].map(() => post(dean, { ...select, revision: 4 })));
-    expect(calls.map((r) => r.status).sort()).toEqual([200, 409]);
-    const scholar = await list(student);
-    expect(scholar.panel.status).toBe('CONSTITUTED');
-    expect(scholar.committees.map((m: { facultyId: string }) => m.facultyId).sort()).toEqual(
-      [guide.id, chair.id, a.id, b.id, x.id].sort(),
-    );
-    expect((await list(member)).canRecordEvaluation).toBe(true);
-    expect(await list(nominee)).toBeUndefined();
+    await post(supervisor,proposal).expect(403);
+    await post(dean,{action:'select',revision:1}).expect(403);
+    expect((await list(student)).committees).toEqual([]);
     expect((await list(hod)).canRecordEvaluation).toBe(false);
-    expect(
-      await prisma.userRoleAssignment.count({
-        where: { scopeType: 'PHD_COMMITTEE', scopeId: studentId },
-      }),
-    ).toBe(5);
-    expect(
-      await prisma.notification.count({
-        where: { entityId: studentId, title: 'Doctoral committee constituted' },
-      }),
-    ).toBe(6);
-    expect(
-      await prisma.notification.count({
-        where: { entityId: studentId, userId: { in: [c.userId, y.userId] } },
-      }),
-    ).toBe(0);
-    expect(
-      await prisma.auditLog.count({ where: { entityId: studentId, entityType: 'DoctoralPanel' } }),
-    ).toBe(5);
+    expect(await prisma.phdScholarCommittee.count({where:{studentId}})).toBe(0);
+    expect(await prisma.auditLog.count({where:{entityId:studentId,entityType:'DoctoralPanel'}})).toBe(0);
+    expect(await prisma.notification.count({where:{entityId:studentId,userId:guide.userId}})).toBe(0);
   } finally {
     await cleanup();
   }
 });
 
-it('accepts a pre-existing guide without a new HoD action and rejects a revoked guide', async () => {
+it('neither current nor revoked guides can submit panels in LMS',async()=>{
   const { studentId, staff, cleanup } = await panelFixture();
   try {
     const [guide, chair, a, b, c, x, y] = staff;
@@ -164,7 +92,7 @@ it('accepts a pre-existing guide without a new HoD action and rejects a revoked 
     await prisma.userRoleAssignment.update({ where: { id: role.id }, data: { isActive: false } });
     await submit().expect(403);
     await prisma.userRoleAssignment.update({ where: { id: role.id }, data: { isActive: true } });
-    await submit().expect(200);
+    await submit().expect(403);
   } finally {
     await cleanup();
   }

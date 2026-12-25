@@ -2,7 +2,7 @@ import { dayPath, todayIST, type DayData } from './DayChanges';
 import { CommitteeStatus } from './CommitteeStatus';
 import { doctoralLabel } from '@/lib/utils';
 import { ResearchTimeline } from './ResearchTimeline';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
@@ -28,10 +28,6 @@ import {
   formatDayName,
   formatMaterialCategory,
   formatMaterialStatus,
-  formatPhdEvalType,
-  formatPhdOutcome,
-  formatProjectReviewStatus,
-  formatShortDate,
 } from '@/lib/utils';
 import type {
   LearningMaterial,
@@ -54,29 +50,21 @@ interface DashboardSummary {
     courseOfferings: number;
     activeUsers: number | null;
     activeDelegations: number | null;
-    activeCorrectionRequests: number | null;
-    totalCorrectionRequests: number | null;
     activeProjects: number | null;
     phdScholarsInScope: number | null;
     todaysScheduleCount: number;
   };
   timetableGovernance?: {
     publishedTimetables: number;
-    draftTimetables: number;
-    submittedTimetables: number;
-    awaitingPublication: number;
-    pendingChangeRequests: number;
   } | null;
   facultySummary?: {
     assignedCoursesCount: number;
     enrolledStudentsCount: number;
     draftComponentsCount: number;
   } | null;
-  doctoralSummary?: { researchStage: string | null; _count: { prescribedCourses: number; progressReviews: number } } | null;
   studentSummary?: {
     enrolledCoursesCount: number;
     availableMaterialsCount: number;
-    publishedResultsCount: number;
   } | null;
   systemSummary?: {
     totalMaterials: number;
@@ -179,9 +167,9 @@ export function DashboardPage() {
 
   const { data, isLoading, isError, refetch } = useQuery({
     enabled: !committeeView,
-    queryKey: ['dashboard-summary', todayDayNum, activeAssignment?.id],
+    queryKey: ['dashboard-summary', todayIST(), activeAssignment?.id],
     queryFn: async () =>
-      (await apiRequest<DashboardSummary>(`/dashboard/summary?dayOfWeek=${todayDayNum}`)).data,
+      (await apiRequest<DashboardSummary>('/dashboard/summary')).data,
   });
 
   const roleCode: RoleCode = activeAssignment?.roleCode ?? 'STUDENT';
@@ -203,8 +191,7 @@ export function DashboardPage() {
     roleCode !== 'ADMIN' &&
     (hasPermission('project:view_own_results') ||
       hasPermission('project:schedule_review') ||
-      hasPermission('phd:view_own_evaluation') ||
-      hasPermission('phd:record_first_semester'));
+      hasPermission('phd:view'));
 
   const myPhdQuery = useQuery({
     queryKey: ['dashboard-my-phd', activeAssignment?.id],
@@ -221,7 +208,11 @@ export function DashboardPage() {
     queryFn: async () => (await apiRequest<ProjectsListResponse>('/projects')).data,
   });
 
-  const date = todayIST();
+  const [date, setDate] = useState(todayIST);
+  useEffect(() => {
+    const timer = setInterval(() => setDate(todayIST()), 15000);
+    return () => clearInterval(timer);
+  }, []);
   const datedSchedule = useQuery({
     queryKey: ['day', activeAssignment?.id, date],
     enabled: canViewTimetable && !committeeView && (roleCode === 'FACULTY' || isStudentRole),
@@ -246,7 +237,7 @@ export function DashboardPage() {
           <CardContent className="space-y-4">
             <p>{activeAssignment.scopeLabel}</p>
             <Link className="font-semibold underline underline-offset-4" to="/projects-phd?tab=phd">
-              View scholar and academic reviews
+              View research profile
             </Link>
           </CardContent>
         </Card>
@@ -255,13 +246,9 @@ export function DashboardPage() {
   }
 
   const phdScholar = myPhdQuery.data?.find(s => s.userId === user?.id) ?? null;
-  const publishedMilestonesCount = phdScholar
-    ? phdScholar.evaluations.filter((e) => e.isPublished).length
-    : 0;
 
   const metrics: Array<[string, string | number | undefined | null]> = isPhdStudent
     ? [
-        ['Published milestones', `${publishedMilestonesCount} / 2`],
         ['Committee appointments', phdScholar?.committees.length ?? 0],
         ['Registered courses', data?.studentSummary?.enrolledCoursesCount ?? 0],
       ]
@@ -269,21 +256,19 @@ export function DashboardPage() {
     ? [
         ['Enrolled courses', data?.studentSummary?.enrolledCoursesCount],
         ['Course materials', data?.studentSummary?.availableMaterialsCount],
-        ['Published results', data?.studentSummary?.publishedResultsCount],
         ['Active projects', data?.counts.activeProjects],
       ]
     : roleCode === 'FACULTY'
     ? [
         ['Assigned courses', data?.facultySummary?.assignedCoursesCount],
         ['Enrolled students', data?.facultySummary?.enrolledStudentsCount],
-        ['Open assessments', data?.facultySummary?.draftComponentsCount],
         ['Ph.D. committees', data?.myPhdCommittees.length ?? 0],
       ]
     : roleCode === 'HOD'
     ? [
         ['Department courses', data?.counts.courses],
         ['Active offerings', data?.counts.courseOfferings],
-        ['Pending corrections', data?.counts.activeCorrectionRequests],
+        ['Published timetables', data?.timetableGovernance?.publishedTimetables],
         ['Ph.D. scholars', data?.counts.phdScholarsInScope],
       ]
     : roleCode === 'DEAN_ACADEMICS'
@@ -291,7 +276,7 @@ export function DashboardPage() {
         ['Departments', data?.counts.departments],
         ['Active courses', data?.counts.courses],
         ['Published timetables', data?.timetableGovernance?.publishedTimetables],
-        ['Pending corrections', data?.counts.activeCorrectionRequests],
+        ['Active projects',data?.counts.activeProjects],
       ]
     : [
         ['Active accounts', data?.counts.activeUsers],
@@ -302,27 +287,27 @@ export function DashboardPage() {
 
   const headerActions: Array<{ label: string; to: string }> = isPhdStudent
     ? [
-        { label: 'Doctoral milestones', to: '/projects-phd' },
+        { label: 'My research', to: '/projects-phd' },
         { label: 'Course materials', to: '/materials' },
       ]
     : roleCode === 'STUDENT'
     ? [
         { label: 'Learning materials', to: '/materials' },
-        { label: 'My results', to: '/assessments' },
+        { label: 'Marks & Results', to: '/assessments' },
       ]
     : roleCode === 'FACULTY'
     ? [
         { label: 'Learning materials', to: '/materials' },
-        { label: 'Enter marks', to: '/assessments' },
+        { label: 'Marks & Results', to: '/assessments' },
       ]
     : roleCode === 'HOD'
     ? [
-        { label: 'Timetable drafts', to: '/timetable?tab=drafts' },
+        {label:'Move working day',to:'/timetable?tab=day-changes'},
         { label: 'Department report', to: '/reports' },
       ]
     : roleCode === 'DEAN_ACADEMICS'
     ? [
-        { label: 'Timetable approvals', to: '/timetable?tab=drafts' },
+        { label: 'Published timetables', to: '/timetable' },
         { label: 'Institute reports', to: '/reports' },
       ]
     : [
@@ -415,74 +400,6 @@ export function DashboardPage() {
             <Card>
               <CardHeader className="flex flex-row flex-wrap gap-3 items-center justify-between space-y-0">
                 <div>
-                  <CardTitle>Doctoral milestones</CardTitle>
-                  <CardDescription>
-                    First-semester evaluation and comprehensive exam
-                  </CardDescription>
-                </div>
-                <Link
-                  to="/projects-phd"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline shrink-0"
-                >
-                  View tracker
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </Link>
-              </CardHeader>
-              <CardContent className="space-y-3 text-xs">
-                {myPhdQuery.isLoading ? (
-                  <Skeleton className="h-24" />
-                ) : (
-                  (['FIRST_SEMESTER', 'COMPREHENSIVE_VIVA'] as const).map((evalType) => {
-                    const ev = phdScholar?.evaluations.find(
-                      (item) => item.evaluationType === evalType
-                    );
-                    const isPublished = Boolean(ev?.isPublished);
-                    const outcomeLabel = isPublished && ev ? formatPhdOutcome(ev.outcome) : 'Pending';
-                    return (
-                      <div
-                        key={evalType}
-                        className="rounded-lg border border-border bg-canvas p-3.5 space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-sm text-text-primary">
-                            {formatPhdEvalType(evalType)}
-                          </span>
-                          <Badge
-                            variant={
-                              !isPublished
-                                ? 'default'
-                                : ev?.outcome === 'PASS'
-                                ? 'success'
-                                : ev?.outcome === 'REVISED'
-                                ? 'warning'
-                                : 'danger'
-                            }
-                          >
-                            {isPublished ? outcomeLabel : 'Awaiting publication'}
-                          </Badge>
-                        </div>
-                        {isPublished && ev?.remarks ? (
-                          <p className="text-text-secondary leading-relaxed">{ev.remarks}</p>
-                        ) : (
-                          <p className="text-text-muted">
-                            Results appear here once published by your doctoral committee.
-                          </p>
-                        )}
-                        {isPublished && ev?.evaluationDate && (
-                          <div className="text-[11px] text-text-muted tabular-nums">
-                            Evaluated on {formatShortDate(ev.evaluationDate)}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="flex flex-row flex-wrap gap-3 items-center justify-between space-y-0">
-                <div>
                   <CardTitle>Doctoral committee</CardTitle>
                   <CardDescription>
                     {phdScholar
@@ -498,6 +415,7 @@ export function DashboardPage() {
                 ) : phdScholar ? (
                   <>
                   <CommitteeStatus scholar={phdScholar} />
+                  <Link className="block text-sm font-medium underline underline-offset-4" to="/projects-phd">View research profile</Link>
                   {phdScholar.committees.map((c) => (
                     <div
                       key={c.id}
@@ -508,7 +426,7 @@ export function DashboardPage() {
                           {c.faculty.user.fullName}
                         </div>
                         <div className="text-[11px] text-text-muted truncate">
-                          {c.faculty.designation} · {c.faculty.user.email}
+                          {c.faculty.designation} · {c.faculty.designation}
                         </div>
                       </div>
                       <Badge variant="default" className="shrink-0">
@@ -528,9 +446,9 @@ export function DashboardPage() {
             <Card>
               <CardHeader className="flex flex-row flex-wrap gap-3 items-center justify-between space-y-0">
                 <div>
-                  <CardTitle>Coursework &amp; classes</CardTitle>
+                  <CardTitle>Registered courses</CardTitle>
                   <CardDescription>
-                    Registered coursework for {semesterLabel}
+                    Classes for {semesterLabel}
                   </CardDescription>
                 </div>
                 <Link
@@ -567,34 +485,10 @@ export function DashboardPage() {
                     <div className="font-medium text-text-primary">Research registration</div>
                     <p className="text-text-muted leading-relaxed">
                       No taught course registrations are active in {semesterLabel}. Check
-                      Learning Materials or Assessments if research credits are added.
+                      Learning Materials or MIS if research credits are added.
                     </p>
                   </div>
                 )}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Prescribed coursework &amp; progress reviews</CardTitle>
-                <CardDescription>{doctoralLabel(data?.doctoralSummary?.researchStage)}</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4 text-sm">
-                {myPhdQuery.isLoading ? <Skeleton className="h-24" /> : myPhdQuery.isError ? (
-                  <Button variant="outline" onClick={() => myPhdQuery.refetch()}>Retry coursework</Button>
-                ) : phdScholar && <>
-                  <div className="space-y-2">
-                    <p>{phdScholar.courseworkSummary.completedCount} of {phdScholar.courseworkSummary.prescribedCount} prescribed courses completed</p>
-                    {phdScholar.courseworkSummary.prescribedCount > 0 && <progress className="course-progress" aria-label="Prescribed courses completed" value={phdScholar.courseworkSummary.completedCount} max={phdScholar.courseworkSummary.prescribedCount} />}
-                  </div>
-                  <p>{data?.doctoralSummary?._count.progressReviews ?? phdScholar.progressReviews.length} published {phdScholar.progressReviews.length === 1 ? 'review' : 'reviews'}</p>
-                  {phdScholar.progressReviews.slice(0,2).map(review => (
-                    <div key={review.id} className="flex flex-wrap justify-between gap-2 border-t border-border pt-3">
-                      <span>{doctoralLabel(review.reviewType)} · {review.semesterLabel}</span>
-                      <span className="text-text-secondary">{doctoralLabel(review.outcome)}</span>
-                    </div>
-                  ))}
-                </>}
-                <Link className="inline-block font-semibold hover:underline" to="/projects-phd">View research record →</Link>
               </CardContent>
             </Card>
           </>
@@ -606,7 +500,7 @@ export function DashboardPage() {
             <CardHeader className="flex flex-row flex-wrap gap-3 items-center justify-between space-y-0">
               <div>
                 <CardTitle>Today's schedule</CardTitle>
-                <CardDescription>{isSunday ? 'Sunday' : formatDayName(todayDayNum)} · {date}</CardDescription>
+                <CardDescription>{new Date(date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })}</CardDescription>
               </div>
               <Link
                 to="/timetable"
@@ -617,7 +511,8 @@ export function DashboardPage() {
               </Link>
             </CardHeader>
             <CardContent className="space-y-2.5">
-              {datedSchedule.isLoading ? (
+                {datedSchedule.isSuccess && <NextClass entries={todaysEntries} />}
+                {datedSchedule.isLoading ? (
                 <Skeleton className="h-24" />
               ) : datedSchedule.isError ? (
                 <div role="alert" className="text-sm">
@@ -674,7 +569,7 @@ export function DashboardPage() {
                   to="/assessments"
                   className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline shrink-0"
                 >
-                  My results
+                  Marks & Results
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </Link>
               </CardHeader>
@@ -718,9 +613,9 @@ export function DashboardPage() {
             <Card>
               <CardHeader className="flex flex-row flex-wrap gap-3 items-center justify-between space-y-0">
                 <div>
-                  <CardTitle>Project &amp; assessment updates</CardTitle>
+                  <CardTitle>My projects</CardTitle>
                   <CardDescription>
-                    Capstone reviews and open mark correction requests
+                    Project details and assigned guides
                   </CardDescription>
                 </div>
                 <Link
@@ -736,7 +631,6 @@ export function DashboardPage() {
                   <Skeleton className="h-20" />
                 ) : myProjectsQuery.data?.projects.length ? (
                   myProjectsQuery.data.projects.slice(0, 2).map((proj) => {
-                    const latestReview = proj.reviews[proj.reviews.length - 1];
                     return (
                       <div
                         key={proj.id}
@@ -753,17 +647,6 @@ export function DashboardPage() {
                         <div className="text-text-muted">
                           Supervisor: {proj.supervisor.user.fullName}
                         </div>
-                        {latestReview && (
-                          <div className="flex items-center justify-between pt-1 text-[11px]">
-                            <span className="text-text-secondary">
-                              Review {latestReview.reviewNumber} ·{' '}
-                              {formatShortDate(latestReview.scheduledAt)}
-                            </span>
-                            <Badge variant="default">
-                              {formatProjectReviewStatus(latestReview.status)}
-                            </Badge>
-                          </div>
-                        )}
                       </div>
                     );
                   })
@@ -773,16 +656,6 @@ export function DashboardPage() {
                   </div>
                 )}
 
-                <Link
-                  to="/assessments?tab=corrections"
-                  className="flex items-center justify-between rounded-lg border border-border bg-canvas px-3.5 py-2.5 hover:bg-canvas-subtle transition-colors"
-                >
-                  <span className="font-medium text-text-primary">Open mark correction requests</span>
-                  <span className="inline-flex items-center gap-1 tabular-nums font-semibold text-[#0F294A] dark:text-[#38BDF8]">
-                    {data?.counts.activeCorrectionRequests ?? 0}
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  </span>
-                </Link>
               </CardContent>
             </Card>
           </>
@@ -802,7 +675,7 @@ export function DashboardPage() {
                   to="/assessments"
                   className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline shrink-0"
                 >
-                  Manage marks
+                  Marks & Results
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </Link>
               </CardHeader>
@@ -844,7 +717,7 @@ export function DashboardPage() {
             <Card>
               <CardHeader className="flex flex-row flex-wrap gap-3 items-center justify-between space-y-0">
                 <div>
-                  <CardTitle>Doctoral advising &amp; reviews</CardTitle>
+                  <CardTitle>Research supervision</CardTitle>
                   <CardDescription>
                     Ph.D. committees and student project supervision
                   </CardDescription>
@@ -893,15 +766,6 @@ export function DashboardPage() {
                       {myProjectsQuery.data?.projects.length ?? data?.counts.activeProjects ?? 0}
                     </div>
                   </Link>
-                  <Link
-                    to="/assessments?tab=corrections"
-                    className="rounded-lg border border-border bg-canvas px-3 py-2.5 hover:bg-canvas-subtle transition-colors"
-                  >
-                    <div className="text-text-muted">Mark corrections</div>
-                    <div className="mt-1 text-base font-semibold tabular-nums text-text-primary">
-                      {data?.counts.activeCorrectionRequests ?? 0}
-                    </div>
-                  </Link>
                 </div>
               </CardContent>
             </Card>
@@ -922,39 +786,24 @@ export function DashboardPage() {
                     </CardTitle>
                     <CardDescription>
                       {roleCode === 'HOD'
-                        ? 'Prepare, publish and update department schedules.' : 'View published schedules across departments.'}
+                        ? 'View the department schedule and working-day moves.' : 'View published schedules across departments.'}
                     </CardDescription>
                   </div>
                   <Link
-                    to={roleCode==='HOD'?'/timetable?tab=drafts':'/timetable'}
+                    to="/timetable"
                     className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline shrink-0"
                   >
-                    Open drafts
+                    View timetable
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </Link>
                 </CardHeader>
-                <CardContent className="grid grid-cols-2 gap-3 text-xs">
+                <CardContent className="text-xs">
                   <div className="rounded-lg border border-border bg-canvas p-3.5">
                     <div className="text-text-muted">Published schedules</div>
                     <div className="mt-1 text-xl font-semibold tabular-nums text-[#047857] dark:text-[#6EE7B7]">
                       {data.timetableGovernance.publishedTimetables}
                     </div>
                   </div>
-                  {roleCode==='HOD' && <>
-                  <div className="rounded-lg border border-border bg-canvas p-3.5">
-                    <div className="text-text-muted">Unpublished schedules</div>
-                    <div className="mt-1 text-xl font-semibold tabular-nums text-text-primary">
-                      {data.timetableGovernance.awaitingPublication + data.timetableGovernance.submittedTimetables +
-                        data.timetableGovernance.draftTimetables}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-border bg-canvas p-3.5">
-                    <div className="text-text-muted">Change requests</div>
-                    <div className="mt-1 text-xl font-semibold tabular-nums text-[#B45309] dark:text-[#F59E0B]">
-                      {data.timetableGovernance.pendingChangeRequests}
-                    </div>
-                  </div>
-                  </>}
                 </CardContent>
               </Card>
             )}
@@ -964,34 +813,24 @@ export function DashboardPage() {
                 <div>
                   <CardTitle>
                     {roleCode === 'HOD'
-                      ? 'Department assessments & research'
-                      : 'Institute academic queue'}
+                      ? 'Department projects & research'
+                      : 'Institute projects & research'}
                   </CardTitle>
                   <CardDescription>
                     {roleCode === 'HOD'
-                      ? 'Review queues and student research oversight'
-                      : 'Institute-wide mark corrections and research milestones'}
+                      ? 'Projects and doctoral records'
+                      : 'Projects and doctoral records across departments'}
                   </CardDescription>
                 </div>
                 <Link
-                  to="/assessments?tab=corrections"
+                  to="/projects-phd"
                   className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline shrink-0"
                 >
-                  Open queue
+                  View records
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </Link>
               </CardHeader>
               <CardContent className="space-y-2.5 text-xs">
-                <Link
-                  to="/assessments?tab=corrections"
-                  className="flex items-center justify-between rounded-lg border border-border bg-canvas px-3.5 py-2.5 hover:bg-canvas-subtle transition-colors"
-                >
-                  <span className="font-medium text-text-primary">Pending mark corrections</span>
-                  <span className="inline-flex items-center gap-1 tabular-nums font-semibold text-[#B45309] dark:text-[#F59E0B]">
-                    {data.counts.activeCorrectionRequests ?? 0} pending
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  </span>
-                </Link>
                 <Link
                   to="/projects-phd"
                   className="flex items-center justify-between rounded-lg border border-border bg-canvas px-3.5 py-2.5 hover:bg-canvas-subtle transition-colors"
@@ -1053,7 +892,7 @@ export function DashboardPage() {
                   }
                   className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline shrink-0"
                 >
-                  {roleCode === 'HOD' && data.myOfferings.length > 0 ? 'Assessments' : 'Academics'}
+                  {roleCode === 'HOD' && data.myOfferings.length > 0 ? 'MIS' : 'Academics'}
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </Link>
               </CardHeader>
@@ -1081,7 +920,7 @@ export function DashboardPage() {
                     ))}
                     <div className="flex items-center justify-between rounded-lg border border-border bg-canvas px-3.5 py-2.5">
                       <span className="text-text-muted">
-                        Classes today ({formatDayName(todayDayNum)})
+                        Classes today ({isSunday ? 'Sunday' : formatDayName(todayDayNum)})
                       </span>
                       <Link
                         to="/timetable"
@@ -1285,4 +1124,15 @@ export function DashboardPage() {
       </div>
     </div>
   );
+}
+
+function NextClass({entries}:{entries:{code:string;startTime:string}[]}) {
+  const localTime=()=>new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour12:false});
+  const [time,setTime]=useState(localTime);
+  useEffect(()=>{const timer=setInterval(()=>setTime(localTime()),15000);return ()=>clearInterval(timer)},[]);
+  const minutes=(value:string)=>Number(value.slice(0,2))*60+Number(value.slice(3,5));
+  const next=entries.filter(e=>minutes(e.startTime)>minutes(time)).sort((a,b)=>a.startTime.localeCompare(b.startTime))[0];
+  if(!next)return null;
+  const delta=minutes(next.startTime)-minutes(time);
+  return <p className="pb-1 font-semibold text-sm text-teal-800 dark:text-teal-200">Next class &middot; {next.code} in {delta>=60?Math.floor(delta/60)+' h ':''}{delta%60} min</p>;
 }

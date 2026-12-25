@@ -131,7 +131,7 @@ router.post(
       }
       const departmentId = await targetDepartment(input.scopeType, input.scopeId);
       const target = { scopeType: input.scopeType, scopeId: input.scopeId, departmentId };
-      if (canonicalCode.startsWith('material:') || restrictedPermissions.has(canonicalCode) ||
+      if (canonicalCode.startsWith('phd:') || canonicalCode.startsWith('material:') || restrictedPermissions.has(canonicalCode) ||
           !findAuthorizationMatch({ ...delegator, delegations: [] }, canonicalCode, [target])) {
         throw new AppError(403, 'INVALID_GRANT', 'The named grantor cannot delegate this permission for this resource.');
       }

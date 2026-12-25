@@ -13,11 +13,12 @@ function shift(date: number, months: number) {
   return Date.UTC(year, month, Math.min(last, d.getUTCDate()));
 }
 
-export function researchTimeline(registration: string | null, years: number, today: string) {
-  if (!registration || !Number.isInteger(years) || years <= 0) return null;
+export function researchTimeline(registration: string | null, completion: string | null, today: string) {
+  if (!registration || !completion) return null;
   const start = Date.parse(registration.slice(0, 10));
   const now = Date.parse(today);
-  const end = shift(start, years * 12);
+  const end = Date.parse(completion.slice(0, 10));
+  if (end <= start) return null;
   if (![start, now, end].every(Number.isFinite)) return null;
   const elapsed = Math.min(100, Math.max(0, 100 * (now - start) / (end - start)));
   const percent = now >= end ? 100 : Math.min(99, Math.floor(elapsed));

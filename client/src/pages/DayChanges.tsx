@@ -14,13 +14,6 @@ import './academicTools.css';
 
 export const todayIST = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 export const dayPath = '/timetables/one-day-alterations';
-const actions: Record<string, string> = {
-  CANCEL_CLASS: 'Cancel class',
-  RESCHEDULE_SLOT: 'Reschedule class',
-  SUBSTITUTE_FACULTY: 'Substitute instructor',
-  SWAP_ROOM: 'Change room',
-  FULL_DAY: 'Move the full day',
-};
 
 type Slot = {
   id: string;
@@ -41,51 +34,27 @@ type Slot = {
   actionType?: string;
 };
 
-type Change = {
-  id: string;
-  label: string;
-  targetDate: string;
-  newDate?: string;
-  newRoomId?: string;
-  substituteFacultyId?: string;
-  newStartTime?: string;
-  newEndTime?: string;
-  status: string;
-  reviewNote?: string;
-  reason: string;
-  actionType: string;
-  clash: string;
-};
 
 export type DayData = {
   entries: Slot[];
-  requests: Change[];
-  rooms: { id: string; code: string }[];
-  teachers: { id: string; name: string }[];
 };
 
-const REQUEST_BADGE: Record<string, 'warning' | 'success' | 'danger' | 'default'> = {
-  PENDING: 'warning',
-  APPROVED: 'success',
-  REJECTED: 'danger',
-};
 
 export function DayChanges({ department, semester }: { department: string; semester: string }) {
   const { activeAssignment: a } = useAuth();
   const [date, setDate] = useState(() => new URLSearchParams(location.search).get('date') || todayIST());
   const [slotSearch, setSlotSearch] = useState('');
-  const [chosen, choose] = useState<Slot | null | undefined>();
-  const [action, setAction] = useState('RESCHEDULE_SLOT');
+  const [moving,setMoving]=useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const qc = useQueryClient();
 
   const hod = a?.roleCode === 'HOD';
-  const teacher = a?.roleCode === 'FACULTY';
   const url =
-    dayPath + '?from=' + date + '&to=' + date + (department ? '&departmentId=' + department : '');
-
+    dayPath + '?from=' + date + '&to=' + date + (department ? '&departmentId=' + department : '') + (semester ? '&semesterId=' + encodeURIComponent(semester) : '');
+  const exportUrl = url
+    + (slotSearch.trim() ? '&search=' + encodeURIComponent(slotSearch.trim()) : '');
   const query = useQuery({
     queryKey: ['day', a?.id, url],
     enabled: !!date && a?.scopeType !== 'PHD_COMMITTEE' && a?.scopeType !== 'PROJECT_PANEL',
@@ -120,9 +89,8 @@ export function DayChanges({ department, semester }: { department: string; semes
     });
   }, [date]);
 
-  function open(s: Slot | null) {
-    choose(s);
-    setAction(s ? 'RESCHEDULE_SLOT' : 'FULL_DAY');
+  function open() {
+    setMoving(true);
     setError('');
     setNotice('');
   }
@@ -133,8 +101,8 @@ export function DayChanges({ department, semester }: { department: string; semes
     setBusy(true);
     try {
       await apiRequest(dayPath + path, { method: 'POST', body: JSON.stringify(body) });
-      choose(undefined);
-      setNotice(teacher ? 'Request submitted to the HoD.' : 'Schedule updated.');
+      setMoving(false);
+      setNotice('Working day moved.');
       await Promise.all(
         ['day', 'academic-calendar', 'dashboard-summary', 'slot-suggestions'].map((name) =>
           qc.invalidateQueries({ queryKey: [name] })
@@ -156,11 +124,11 @@ export function DayChanges({ department, semester }: { department: string; semes
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
               <Calendar className="h-4 w-4 text-[#0F294A] dark:text-[#38BDF8]" />
-              Classes by Date &amp; 1-Day Alterations
+              Daily schedule
             </CardTitle>
             <CardDescription className="mt-1">
               {formattedDate ? `${formattedDate} · ` : ''}
-              Temporary changes apply only to the chosen date; the weekly timetable resumes next week.
+              Includes working-day moves for this date.
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -189,41 +157,44 @@ export function DayChanges({ department, semester }: { department: string; semes
               <Button
                 type="button"
                 size="sm"
-                onClick={() => open(null)}
+                onClick={() => open()}
                 className="bg-[#174650] hover:bg-[#103841] text-white"
               >
                 Move full department day
               </Button>
             )}
-            {rows.length > 0 && (
-              <>
+            {rows.some(row => !row.cancelled) && (
+              <details className="relative" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}>
+                <summary className="cursor-pointer rounded-lg border border-border px-3 py-2 text-sm font-semibold">Export schedule</summary>
+                <div className="absolute right-0 z-20 mt-2 grid min-w-48 gap-2 rounded-xl border border-border bg-canvas-surface p-2 shadow-lg">
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
                   onClick={() =>
-                    downloadAuthorizedFile(url + '&format=csv', 'classes.csv').catch((e) =>
+                    downloadAuthorizedFile(exportUrl + '&format=csv', 'classes.csv').catch((e) =>
                       setError(e.message)
                     )
                   }
                 >
                   <FileSpreadsheet className="h-3.5 w-3.5" />
-                  Day CSV
+                  Download CSV
                 </Button>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
                   onClick={() =>
-                    downloadAuthorizedFile(url + '&format=ics', 'classes.ics').catch((e) =>
+                    downloadAuthorizedFile(exportUrl + '&format=ics', 'classes.ics').catch((e) =>
                       setError(e.message)
                     )
                   }
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Day ICS
+                  Add to calendar
                 </Button>
-              </>
+                </div>
+              </details>
             )}
           </div>
         </CardHeader>
@@ -236,7 +207,7 @@ export function DayChanges({ department, semester }: { department: string; semes
                 <Input
                   aria-label="Filter daily classes"
                   placeholder="Filter by course code, faculty, or room..."
-                  value={slotSearch}
+                  maxLength={150} value={slotSearch}
                   onChange={(e) => setSlotSearch(e.target.value)}
                   className="pl-9"
                 />
@@ -252,7 +223,7 @@ export function DayChanges({ department, semester }: { department: string; semes
               {notice}
             </div>
           )}
-          {error && chosen === undefined && (
+          {error && !moving && (
             <div role="alert" className="rounded-md border border-rose-200 bg-rose-50/70 px-3.5 py-2 text-xs font-medium text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
               {error}
             </div>
@@ -327,16 +298,6 @@ export function DayChanges({ department, semester }: { department: string; semes
                       </span>
                     </div>
                   </div>
-                  {!s.changeId && (hod || s.canRequest) && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => open(s)}
-                      className="shrink-0"
-                    >
-                      {hod ? 'Change class' : 'Request 1-day alteration'}
-                    </Button>
-                  )}
                 </div>
               ))}
             </div>
@@ -350,118 +311,17 @@ export function DayChanges({ department, semester }: { department: string; semes
         </CardContent>
       </Card>
 
-      {(teacher || hod) && (
-        <Card>
-          <CardHeader className="border-b border-border pb-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <CardTitle className="text-base">
-                  {hod ? 'Department 1-Day Alteration Queue' : 'My 1-Day Alteration Requests'}
-                </CardTitle>
-                <CardDescription className="mt-0.5">
-                  {hod
-                    ? 'Review and approve or reject faculty requests for single-day class adjustments.'
-                    : 'Track temporary class change requests submitted to your Head of Department.'}
-                </CardDescription>
-              </div>
-              <Badge variant="default" className="tabular-nums">
-                {data?.requests.length ?? 0} total
-              </Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="p-4 sm:p-6">
-            {!data?.requests.length ? (
-              <p className="text-xs text-text-muted py-4 text-center">
-                No 1-day alteration requests recorded yet.
-              </p>
-            ) : (
-              <div className="divide-y divide-border rounded-lg border border-border bg-canvas">
-                {data.requests.map((r) => (
-                  <div
-                    className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-4 py-3.5"
-                    key={r.id}
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold text-text-primary">{r.label}</span>
-                        <span className="text-xs text-text-muted tabular-nums">· {r.targetDate}</span>
-                        <Badge variant={REQUEST_BADGE[r.status] ?? 'default'}>
-                          {r.status}
-                        </Badge>
-                      </div>
-                      <p className="text-xs text-text-secondary">
-                        {[
-                          actions[r.actionType],
-                          r.newDate,
-                          r.newStartTime && r.newEndTime
-                            ? `${r.newStartTime}–${r.newEndTime}`
-                            : r.newStartTime ?? r.newEndTime,
-                          data.rooms.find((x) => x.id === r.newRoomId)?.code,
-                          data.teachers.find((x) => x.id === r.substituteFacultyId)?.name,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
-                      <p className="text-xs text-text-primary">{r.reason}</p>
-                      {r.reviewNote && (
-                        <p className="text-xs text-text-muted">HoD note: {r.reviewNote}</p>
-                      )}
-                      {r.clash && (
-                        <p role="alert" className="text-xs font-medium text-[#BE123C]">
-                          Conflict: {r.clash}
-                        </p>
-                      )}
-                    </div>
-                    {hod && r.status === 'PENDING' && (
-                      <form
-                        className="flex flex-wrap items-center gap-2 shrink-0"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          void submit('/requests/' + r.id + '/decision', {
-                            decision: (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value'),
-                            reviewNote: new FormData(e.currentTarget).get('reviewNote'),
-                          });
-                        }}
-                      >
-                        <Input
-                          name="reviewNote"
-                          placeholder="Remarks (optional)"
-                          aria-label="Review remarks"
-                          maxLength={500}
-                          className="w-48 h-8 text-xs"
-                        />
-                        <Button
-                          size="sm"
-                          type="submit"
-                          value="APPROVE"
-                          disabled={busy || !!r.clash}
-                          className="bg-emerald-700 hover:bg-emerald-800 text-white"
-                        >
-                          Approve
-                        </Button>
-                        <Button size="sm" type="submit" value="REJECT" variant="outline" disabled={busy}>
-                          Reject
-                        </Button>
-                      </form>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
 
       <Dialog
-        open={chosen !== undefined}
+        open={moving && hod}
         onOpenChange={(v) => {
-          if (!v && !busy) choose(undefined);
+          if (!v && !busy) setMoving(false);
         }}
       >
         <DialogContent aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle>
-              {chosen ? chosen.code + ' · ' + date : 'Move all department classes · ' + date}
+              Move all department classes on {date}
             </DialogTitle>
           </DialogHeader>
           <form
@@ -469,79 +329,22 @@ export function DayChanges({ department, semester }: { department: string; semes
             onSubmit={(e) => {
               e.preventDefault();
               const fields = Object.fromEntries(new FormData(e.currentTarget));
-              void submit(hod ? '/direct' : '/request', {
-                targetDate: date,
-                originalEntryId: chosen?.id,
-                actionType: action,
+              void submit('/direct', {targetDate:date,actionType:'FULL_DAY',
                 ...fields,
               });
             }}
           >
-            {chosen && (
-              <label>
-                Change
-                <select value={action} onChange={(e) => setAction(e.target.value)}>
-                  {Object.entries(actions)
-                    .filter(([v]) => v !== 'FULL_DAY')
-                    .map(([v, l]) => (
-                      <option key={v} value={v}>
-                        {l}
-                      </option>
-                    ))}
-                </select>
-              </label>
-            )}
-            {['RESCHEDULE_SLOT', 'FULL_DAY'].includes(action) && (
               <label>
                 New date
-                <input type="date" required name="newDate" defaultValue={date} />
+              <input type="date" required name="newDate" />
               </label>
-            )}
-            {action === 'RESCHEDULE_SLOT' && (
-              <div className="grid grid-cols-2 gap-3">
-                <label>
-                  Start
-                  <input name="newStartTime" type="time" required defaultValue={chosen?.startTime} />
-                </label>
-                <label>
-                  End
-                  <input name="newEndTime" type="time" required defaultValue={chosen?.endTime} />
-                </label>
-              </div>
-            )}
-            {action === 'SWAP_ROOM' && (
-              <label>
-                New room
-                <select name="newRoomId" required>
-                  <option value="">Select room</option>
-                  {data?.rooms.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.code}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {action === 'SUBSTITUTE_FACULTY' && (
-              <label>
-                Substitute
-                <select name="substituteFacultyId" required>
-                  <option value="">Select instructor</option>
-                  {data?.teachers.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
             <label>
               Reason
               <textarea required name="reason" maxLength={500} />
             </label>
             {error && <p role="alert">{error}</p>}
             <Button disabled={busy} type="submit">
-              {hod ? 'Apply change' : 'Submit request'}
+              Move working day
             </Button>
           </form>
         </DialogContent>

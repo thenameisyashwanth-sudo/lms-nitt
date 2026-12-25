@@ -91,7 +91,7 @@ describe('LMS-NITT Phase 5 — Module 5B: Project Reviews & Ph.D. Evaluations', 
     await prisma.$disconnect();
   });
 
-  it('1. STUDENT sees own PUBLISHED Review 1 marks, cannot see unpublished marks, and gets 403 on scheduling or entering results', async () => {
+  it('students see only their project and guide, without local review scores',async()=>{
     const res = await request(app)
       .get('/api/v1/projects')
       .set('Authorization', `Bearer ${studentCse.token}`);
@@ -110,16 +110,8 @@ describe('LMS-NITT Phase 5 — Module 5B: Project Reviews & Ph.D. Evaluations', 
     const raft = projects.find((p) => p.id === projectId);
     expect(raft).toBeDefined();
 
-    const r1 = raft!.reviews.find((r) => r.id === review1Id);
-    expect(r1?.status).toBe('PUBLISHED');
-    expect(r1?.marks).toBe(44);
-    expect(r1?.remarks).toContain('Strong architecture');
-
-    const r2 = raft!.reviews.find((r) => r.id === review2Id);
-    expect(r2?.status).toBe('SCHEDULED');
-    expect(r2?.marks).toBeNull();
-    expect(r2?.remarks).toBeNull();
-
+    expect(raft!.reviews).toEqual([]);
+    expect(projects[0]).toHaveProperty('supervisor.user.fullName');
     // Student gets 403 scheduling or entering results
     const schedAttempt = await request(app)
       .post(`/api/v1/projects/${projectId}/reviews`)
@@ -146,7 +138,7 @@ describe('LMS-NITT Phase 5 — Module 5B: Project Reviews & Ph.D. Evaluations', 
     },include:{facultyProfile:true}});
     try {
       const supervisorId = staff.facultyProfile!.id;
-      const token = 'Bearer '+dean.token;
+      const token = 'Bearer '+hodCse.token;
       await request(app).post('/api/v1/projects').set('Authorization',token)
         .send({studentId:project.studentId,supervisorId,title:'Supervisor check',academicTerm:'Test'}).expect(404);
       await request(app).patch('/api/v1/projects/'+projectId).set('Authorization',token)
@@ -157,129 +149,23 @@ describe('LMS-NITT Phase 5 — Module 5B: Project Reviews & Ph.D. Evaluations', 
     }
   });
 
-  it('2. HOD schedules CSE project review; supervisor/panel FACULTY enters & publishes results (with notification + audit log); non-panel user gets 403', async () => {
-    const schedRes = await request(app)
-      .post(`/api/v1/projects/${projectId}/reviews`)
-      .set('Authorization', `Bearer ${hodCse.token}`)
-      .send({
-        reviewNumber: 3,
-        scheduledAt: '2026-12-15T10:00:00.000Z',
-        venue: 'Orion Seminar Room',
-      });
-    expect(schedRes.status).toBe(201);
-    const rev3Id = schedRes.body.data.id as string;
-    createdReviewIds.push(rev3Id);
-
-    // Non-panel user (Dean without project_review.grade delegation, and PhD student) gets 403 entering results
-    const deanUnauthGrade = await request(app)
-      .patch(`/api/v1/projects/reviews/${rev3Id}/results`)
-      .set('Authorization', `Bearer ${dean.token}`)
-      .send({ marks: 40, remarks: 'Dean without delegation', publish: true });
-    expect(deanUnauthGrade.status).toBe(403);
-
-    // Assigned supervisor/panel faculty CAN enter and publish results
-    const gradeRes = await request(app)
-      .patch(`/api/v1/projects/reviews/${rev3Id}/results`)
-      .set('Authorization', `Bearer ${facultyCse.token}`)
-      .send({
-        marks: 46,
-        remarks: 'Completed Raft fault-tolerance benchmarks and demo.',
-        publish: true,
-      });
-    expect(gradeRes.status).toBe(200);
-    expect(gradeRes.body.data.status).toBe('PUBLISHED');
-    expect(gradeRes.body.data.marks).toBe(46);
-    const overwrite = await request(app).patch(`/api/v1/projects/reviews/${rev3Id}/results`)
-      .set('Authorization', `Bearer ${facultyCse.token}`).send({ marks: 99, remarks: 'Replacement', publish: false });
-    expect(overwrite.status).toBe(409);
-
-    const [notif, audit] = await Promise.all([
-      prisma.notification.findFirst({
-        where: {
-          userId: studentCse.userId,
-          entityType: 'ProjectReview',
-          entityId: rev3Id,
-        },
-      }),
-      prisma.auditLog.findFirst({
-        where: {
-          action: 'PUBLISH_PROJECT_REVIEW',
-          entityId: rev3Id,
-        },
-      }),
-    ]);
-    expect(notif).not.toBeNull();
-    expect(audit).not.toBeNull();
+  it('keeps reviews and evaluation endpoints read-only across academic roles',async()=>{
+    for(const actor of [hodCse,dean,facultyCse,studentCse,phd1,phd2]){
+      const token='Bearer '+actor.token;
+      await request(app).post('/api/v1/projects/'+projectId+'/reviews').set('Authorization',token).expect(403);
+      await request(app).patch('/api/v1/projects/reviews/'+review1Id+'/results').set('Authorization',token).expect(403);
+      for(const kind of ['FIRST_SEMESTER','COMPREHENSIVE_VIVA'])
+        await request(app).put('/api/v1/phd/scholars/'+phd1StudentId+'/evaluations/'+kind).set('Authorization',token).expect(403);
+    }
   });
-
-  it('3. HOD CAN record COMPREHENSIVE_VIVA for phd.cse@nitt.edu (committee member), and receives 403 on phd2.cse@nitt.edu (same dept, NOT on committee)', async () => {
-    // HoD CSE IS on phd.cse@nitt.edu's committee -> allowed
-    const allowedRes = await request(app)
-      .put(`/api/v1/phd/scholars/${phd1StudentId}/evaluations/COMPREHENSIVE_VIVA`)
-      .set('Authorization', `Bearer ${hodCse.token}`)
-      .send({
-        outcome: 'PASS',
-        remarks: 'Successfully defended research proposal before doctoral committee.',
-        evaluationDate: '2026-11-25T10:00:00.000Z',
-        isPublished: false,
-      });
-    expect(allowedRes.status).toBe(200);
-    expect(allowedRes.body.data.outcome).toBe('PASS');
-
-    // HoD CSE is NOT on phd2.cse@nitt.edu's committee -> 403 Forbidden
-    const blockedRes = await request(app)
-      .put(`/api/v1/phd/scholars/${phd2StudentId}/evaluations/FIRST_SEMESTER`)
-      .set('Authorization', `Bearer ${hodCse.token}`)
-      .send({
-        outcome: 'PASS',
-        remarks: 'Attempt by non-committee department HoD',
-        isPublished: true,
-      });
-    expect(blockedRes.status).toBe(403);
-  });
-
-  it('4. DEAN_ACADEMICS can record/publish Ph.D. evaluations, and phd.cse@nitt.edu sees own published Ph.D. evaluation status', async () => {
-    // Before Dean publishes, phd1 should still see COMPREHENSIVE_VIVA as PENDING (not leaked)
-    const beforeRes = await request(app)
-      .get('/api/v1/phd/scholars')
-      .set('Authorization', `Bearer ${phd1.token}`);
-    expect(beforeRes.status).toBe(200);
-    const selfBefore = beforeRes.body.data[0];
-    const vivaBefore = selfBefore.evaluations.find(
-      (e: { evaluationType: string }) => e.evaluationType === 'COMPREHENSIVE_VIVA'
-    );
-    expect(vivaBefore.isPublished).toBe(false);
-    expect(vivaBefore.outcome).toBe('PENDING');
-    expect(vivaBefore.remarks).toBeNull();
-
-    // Dean publishes COMPREHENSIVE_VIVA evaluation
-    const deanRes = await request(app)
-      .put(`/api/v1/phd/scholars/${phd1StudentId}/evaluations/COMPREHENSIVE_VIVA`)
-      .set('Authorization', `Bearer ${dean.token}`)
-      .send({
-        outcome: 'PASS',
-        remarks: 'Comprehensive viva outcome approved and published.',
-        evaluationDate: '2026-11-26T10:00:00.000Z',
-        isPublished: true,
-      });
-    expect(deanRes.status).toBe(200);
-    expect(deanRes.body.data.isPublished).toBe(true);
-    const overwrite = await request(app).put(`/api/v1/phd/scholars/${phd1StudentId}/evaluations/COMPREHENSIVE_VIVA`)
-      .set('Authorization', `Bearer ${dean.token}`).send({ outcome: 'PASS', remarks: 'Replacement', isPublished: false });
-    expect(overwrite.status).toBe(409);
-
-    // Now phd1 sees published outcome & remarks
-    const afterRes = await request(app)
-      .get('/api/v1/phd/scholars')
-      .set('Authorization', `Bearer ${phd1.token}`);
-    expect(afterRes.status).toBe(200);
-    const selfAfter = afterRes.body.data[0];
-    const vivaAfter = selfAfter.evaluations.find(
-      (e: { evaluationType: string }) => e.evaluationType === 'COMPREHENSIVE_VIVA'
-    );
-    expect(vivaAfter.isPublished).toBe(true);
-    expect(vivaAfter.outcome).toBe('PASS');
-    expect(vivaAfter.remarks).toContain('Comprehensive viva');
+  it('allows the department head to assign an active project guide',async()=>{
+    const original=await prisma.project.findUniqueOrThrow({where:{id:projectId}});
+    const supervisorId=(await prisma.facultyProfile.findFirstOrThrow({where:{userId:facultyCse.userId}})).id;
+    try{
+      await request(app).patch('/api/v1/projects/'+projectId).set('Authorization','Bearer '+hodCse.token).send({supervisorId}).expect(200);
+      const response=await request(app).get('/api/v1/projects').set('Authorization','Bearer '+studentCse.token).expect(200);
+      expect(response.body.data.projects.find((p:any)=>p.id===projectId).supervisorId).toBe(supervisorId);
+    }finally{await prisma.project.update({where:{id:projectId},data:{supervisorId:original.supervisorId}})}
   });
 
   it('separates department, supervision and individual committee lists when switching appointments', async () => {

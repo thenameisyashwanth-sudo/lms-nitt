@@ -317,7 +317,7 @@ export function ReportsPage() {
         /* HOD DEPARTMENT / DEAN INSTITUTE REPORT VIEW */
         report.totals && (
           <div className="space-y-6">
-            <div className="metric-strip grid grid-cols-2 lg:grid-cols-4">
+          <div className="metric-strip grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Card className="border-l-4 border-l-[#0F294A]">
                 <CardContent className="p-4">
                   <p className="text-xs text-text-muted">Courses &amp; Enrolments</p>
@@ -339,36 +339,13 @@ export function ReportsPage() {
                     {report.totals.publishedTimetables}{' '}
                     <span className="text-sm text-text-muted">Published</span>
                   </p>
-                  <p className="mt-1 text-[11px] text-text-secondary">
-                    {report.totals.draftTimetables} active draft(s)
-                  </p>
-                </CardContent>
-              </Card>
-              <Card className="border-l-4 border-l-[#B45309]">
-                <CardContent className="p-4">
-                  <p className="text-xs text-text-muted">Assessments &amp; Corrections</p>
-                  <p className="mt-1 text-2xl font-semibold tabular-nums">
-                    {report.totals.publishedMarks}{' '}
-                    <span className="text-sm text-text-muted">
-                      / {report.totals.totalMarks} marks
-                    </span>
-                  </p>
-                  <p className="mt-1 text-[11px] text-text-secondary">
-                    {report.totals.lockedComponents}/{report.totals.totalComponents} locked ·{' '}
-                    {report.totals.pendingCorrections} pending corrections
-                  </p>
                 </CardContent>
               </Card>
               <Card className="border-l-4 border-l-[#1D4ED8]">
                 <CardContent className="p-4">
                   <p className="text-xs text-text-muted">Projects &amp; Ph.D.</p>
                   <p className="mt-1 text-2xl font-semibold tabular-nums">
-                    {report.totals.projectReviewsCount}{' '}
-                    <span className="text-sm text-text-muted">reviews</span>
-                  </p>
-                  <p className="mt-1 text-[11px] text-text-secondary">
-                    {report.totals.phdScholarsCount} Ph.D. scholars ·{' '}
-                    {report.totals.phdEvaluationsPublished} published evals
+                  {report.totals.phdScholarsCount} scholars
                   </p>
                 </CardContent>
               </Card>
@@ -390,9 +367,7 @@ export function ReportsPage() {
                         <th className="px-4 py-3 text-right">Courses</th>
                         <th className="px-4 py-3 text-right">Enrolments</th>
                         <th className="px-4 py-3 text-right">Faculty</th>
-                        <th className="px-4 py-3 text-right">Timetables (Pub/Draft)</th>
-                        <th className="px-4 py-3 text-right">Assessments (Lock/Total)</th>
-                        <th className="px-4 py-3 text-right">Published Marks</th>
+                        <th className="px-4 py-3 text-right">Published timetables</th>
                         <th className="px-4 py-3 text-right">Ph.D. Scholars</th>
                       </tr>
                     </thead>
@@ -415,13 +390,7 @@ export function ReportsPage() {
                             {row.facultyCount}
                           </td>
                           <td className="px-4 text-right tabular-nums">
-                            {row.publishedTimetables} / {row.draftTimetables}
-                          </td>
-                          <td className="px-4 text-right tabular-nums">
-                            {row.lockedComponents} / {row.totalComponents}
-                          </td>
-                          <td className="px-4 text-right tabular-nums">
-                            {row.publishedMarks} / {row.totalMarks}
+                            {row.publishedTimetables}
                           </td>
                           <td className="px-4 text-right tabular-nums">
                             {row.phdScholarsCount}

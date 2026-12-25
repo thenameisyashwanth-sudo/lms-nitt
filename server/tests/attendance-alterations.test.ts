@@ -15,7 +15,7 @@ async function login(name: string, role: string) {
   )!;
   return { Authorization: 'Bearer ' + body.data.accessToken, 'X-Active-Assignment': a.id };
 }
-it('publishes only personal attendance, edits and exports the register, applies temporary changes and protects the weekly timetable', async () => {
+it('shares only personal attendance drafts, edits and exports the register, applies temporary changes and protects the weekly timetable', async () => {
   const [student, faculty, hod, dean, admin] = await Promise.all([
     login('student.cse', 'STUDENT'),
     login('faculty.cse', 'FACULTY'),
@@ -62,14 +62,15 @@ it('publishes only personal attendance, edits and exports the register, applies 
     const outside=await prisma.courseOffering.findFirstOrThrow({where:{course:{department:{code:'ECE'}}}});
     await request(app).get(path+'/'+outside.id).set(hod).expect(403);
     await request(app).get(path+'/'+outside.id+'/export.csv').set(hod).expect(403);
-    expect((await get(path,hod)).find((c:any)=>c.id===course.id)).toMatchObject({average:0,lowCount:roster.length});
+    expect((await get(path,hod)).find((c:any)=>c.id===course.id)).toMatchObject({isDraft:true,enrolledCount:roster.length});
     expect((await get(url,hod)).roster).toHaveLength(roster.length);
     await request(app).get(url+'/export.csv').set(hod).expect(200);
     await request(app).post(sessions).set(hod).send(body).expect(403);
     await request(app).patch(sessions+'/'+saved.body.data.id).set(hod).send(body).expect(403);
     await request(app).post(sessions).set(faculty).send(body).expect(409);
     const own = await get(url, student);
-    expect(own.lowAttendance).toBe(true);
+    expect(own.isDraft).toBe(true);
+    for(const field of ['lowAttendance','percentage','needed','margin']) expect(own).not.toHaveProperty(field);
     expect(own.sessions[0].status).toBe('ABSENT');
     expect(own.roster).toBeUndefined();
     expect(own.sessions[0].records).toBeUndefined();
@@ -101,7 +102,7 @@ it('publishes only personal attendance, edits and exports the register, applies 
       where: { key: storedAtt.key },
       data: { value: storedAtt.value as any },
     });
-    expect((await get(url, student)).percentage).toBe(100);
+    expect((await get(url,student)).sessions[0].status).toBe('PRESENT');
     await request(app)
       .get(url + '/export.csv')
       .set(student)
@@ -125,37 +126,12 @@ it('publishes only personal attendance, edits and exports the register, applies 
       newEndTime: '19:30',
       reason: 'QA review',
     };
-    const proposal = await request(app)
-      .post(day + '/request')
-      .set(faculty)
-      .send(change)
-      .expect(201);
-    const studentAlerts = async () => (await get('/api/v1/notifications?limit=25', student))
-      .notifications.filter((n: { entityId: string }) => n.entityId === proposal.body.data.id);
-    expect(await studentAlerts()).toHaveLength(0);
-    const decide = day + '/requests/' + proposal.body.data.id + '/decision';
-    await request(app).post(decide).set(dean).send({ decision: 'APPROVE' }).expect(403);
-    await request(app).post(decide).set(hod).send({ decision: 'APPROVE' }).expect(200);
-    expect(await studentAlerts()).toEqual([expect.objectContaining({
-      entityType: 'OneDayChange', isRead: false, message: expect.stringContaining('18:30–19:30'),
-    })]);
-    const daily = await get(day + '?from=' + slot.date + '&to=' + slot.date, student);
-    expect(daily.entries.find((s: any) => s.id === slot.id)).toMatchObject({
-      cancelled: false, startTime: '18:30', endTime: '19:30',
-    });
-    expect((await get(day + week, student)).overrides[0].startTime).toBe('18:30');
-    expect((await get(day + '?from=2026-11-16&to=2026-11-22', student)).overrides).toHaveLength(0);
-    const other = (await get(day + week)).entries[1];
-    await request(app)
-      .post(day + '/direct')
-      .set(hod)
-      .send({ ...change, originalEntryId: other.id, targetDate: other.date, newDate: slot.date })
-      .expect(409);
-    await request(app)
-      .post(day + '/direct')
-      .set(hod)
-      .send({ ...change, originalEntryId: other.id, targetDate: other.date, actionType: 'CANCEL_CLASS' })
-      .expect(201);
+    await request(app).post(day+'/request').set(faculty).send(change).expect(403);
+    for(const actionType of ['CANCEL_CLASS','SWAP_ROOM','RESCHEDULE_SLOT','SUBSTITUTE_FACULTY'])
+      await request(app).post(day+'/direct').set(hod).send({...change,actionType}).expect(403);
+    expect((await get(day+week,student)).overrides).toHaveLength(0);
+    for(const actor of [dean,student,faculty,admin]) await request(app).post(day+'/direct').set(actor)
+      .send({targetDate:slot.date,actionType:'FULL_DAY',newDate:'2026-11-29',reason:'QA'}).expect(403);
     const targetDate = new Date(Date.parse(slot.date) + 14 * 86400000).toISOString().slice(0, 10);
     await request(app)
       .post(day + '/direct')
@@ -167,6 +143,10 @@ it('publishes only personal attendance, edits and exports the register, applies 
         (s: any) => s.id === slot.id && !s.cancelled,
       ),
     ).toBe(true);
+    for (const recipient of [faculty, student]) {
+      const feed = await get('/api/v1/notifications', recipient);
+      expect(feed.notifications.some((n: any) => n.entityType === 'OneDayChange' && n.message.includes('2026-11-29'))).toBe(true);
+    }
     expect(await prisma.timetableEntry.findUnique({ where: { id: slot.id } })).toEqual(before);
   } finally {
     await prisma.$transaction(async (tx) => {
@@ -182,3 +162,32 @@ it('publishes only personal attendance, edits and exports the register, applies 
     });
   }
 }, 40000);
+
+
+it('limits weekly occurrences to teaching dates and keeps the final teaching day', async () => {
+  const student = await login('student.cse', 'STUDENT');
+  async function classes(date: string) {
+    const res = await request(app).get(day + '?from=' + date + '&to=' + date).set(student).expect(200);
+    return res.body.data.entries;
+  }
+  expect((await classes('2026-07-20')).length).toBeGreaterThan(0);
+  expect((await classes('2026-12-10')).length).toBeGreaterThan(0);
+  expect((await classes('2026-11-17')).length).toBeGreaterThan(0);
+  for (const date of ['2026-07-13','2026-11-24','2026-12-11','2026-12-25','2027-01-07']) {
+    expect(await classes(date)).toEqual([]);
+  }
+});
+
+it('applies semester and search filters to both daily export formats', async () => {
+  const student = await login('student.cse', 'STUDENT');
+  const url = day + '?from=2026-11-12&to=2026-11-12';
+  const rows = (await request(app).get(url).set(student).expect(200)).body.data.entries;
+  expect(rows.length).toBeGreaterThan(1);
+  for (const format of ['csv','ics']) {
+    const filtered = await request(app).get(url + '&format=' + format + '&search=cs301&semesterId=' + rows[0].semesterId).set(student).expect(200);
+    expect(filtered.text).toContain('CS301');
+    expect(filtered.text).not.toContain('CS302');
+    const empty = await request(app).get(url + '&format=' + format + '&semesterId=11111111-1111-4111-8111-111111111111').set(student).expect(200);
+    expect(empty.text).not.toContain('CS301');
+  }
+});

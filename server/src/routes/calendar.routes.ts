@@ -32,6 +32,7 @@ const query = z
     departmentId: z.string().uuid().optional(),
     programmeLevel: z.enum(['UG', 'PG', 'PHD']).optional(),
     category: z.string().optional(),
+    windows: z.literal('1').optional(),
     source: z.enum(['ALL', 'LIVE', 'CALENDAR']).default('ALL'),
     search: z.string().max(150).optional(),
   })
@@ -56,10 +57,10 @@ router.route(['/', '/export.ics', '/sync-holidays', '/:id']).all(async (req, res
       faculty = role === 'FACULTY' ? user.facultyProfile : null;
     if (!student && !faculty && !hod && !institute) denied();
     const dept = hod ? a.scopeId : (student?.departmentId ?? faculty?.departmentId);
-    const mayEdit = (e: Entry) => central && (!admin || e.category === 'GOVT_HOLIDAY');
+    const mayEdit = (_e: Entry) => central && !admin;
     const sync = req.path === '/sync-holidays';
     if (req.method !== 'GET') {
-      if (!central || (sync && !admin)) denied();
+      if (!central || admin) denied();
       const key = sync ? holidaysKey : eventsKey;
       let remote: Entry[] = [];
       if (sync) {
@@ -132,7 +133,6 @@ router.route(['/', '/export.ics', '/sync-holidays', '/:id']).all(async (req, res
               delete data.startTime;
               delete data.endTime;
             }
-            if (admin && data.category !== 'GOVT_HOLIDAY') denied();
             if (
               (data.departmentId &&
                 !(await tx.department.findUnique({ where: { id: data.departmentId } }))) ||
@@ -185,7 +185,7 @@ router.route(['/', '/export.ics', '/sync-holidays', '/:id']).all(async (req, res
         select: { id: true, code: true, name: true },
         orderBy: { code: 'asc' },
       }),
-      prisma.semester.findMany({ select: { id: true, name: true, startDate: true, endDate: true } }),
+      prisma.semester.findMany({ select: { id: true, name: true, startDate: true, endDate: true, isActive: true } }),
       student ? prisma.programme.findUnique({ where: { id: student.programmeId } }) : null,
       Promise.all(
         [eventsKey, holidaysKey].map(async (key) => {
@@ -220,7 +220,7 @@ router.route(['/', '/export.ics', '/sync-holidays', '/:id']).all(async (req, res
       date: Date,
       extra: Partial<Entry> = {},
     ) {
-      const startDate = dateIST(date);
+      const startDate = category === 'SEMESTER_DATE' ? date.toISOString().slice(0,10) : dateIST(date);
       entries.push({
         ...fields.parse({ title: title.slice(0, 150), category, startDate, endDate: startDate }),
         id,
@@ -233,127 +233,7 @@ router.route(['/', '/export.ics', '/sync-holidays', '/:id']).all(async (req, res
       live(term.id + '-end', term.name + ' ends', 'SEMESTER_DATE', term.endDate);
     }
     const committee = a.scopeType === 'PHD_COMMITTEE';
-    if (!committee && !admin) {
-      const reviews = await prisma.projectReview.findMany({
-        where: {
-          scheduledAt: range,
-          project: student
-            ? { studentId: student.id }
-            : faculty
-              ? {
-                  OR: [{ supervisorId: faculty.id }, { panelUserIds: { has: user.id } }],
-                  ...(a.scopeType === 'PROJECT_PANEL' ? { id: a.scopeId! } : {}),
-                }
-              : hod
-                ? { student: { departmentId: dept! } }
-                : {},
-        },
-        include: { project: { include: { student: { include: { programme: true } } } } },
-      });
-      for (const r of reviews) {
-        const s = r.project.student;
-        live(
-          r.id,
-          'Review ' + r.reviewNumber + ' · ' + r.project.title,
-          s.programme.level === 'PG' ? 'PG_REVIEW' : 'BTP_HONOURS_REVIEW',
-          r.scheduledAt,
-          {
-            departmentId: s.departmentId,
-            programmeLevel: s.programme.level,
-            location: r.venue ?? '',
-            description: r.status.replaceAll('_', ' '),
-            isAllDay: false,
-            startTime: new Date(r.scheduledAt.getTime() + 19800000).toISOString().slice(11, 16),
-            linkTo: student || faculty || hod || role === 'DEAN_ACADEMICS' ? '/projects-phd' : undefined,
-          },
-        );
-      }
-    }
     const dean = role === 'DEAN_ACADEMICS';
-    if (student || hod || dean || (faculty && committee)) {
-      const where = {
-        studentId: student?.id ?? (committee ? a.scopeId! : undefined),
-        student: hod
-          ? { departmentId: dept! }
-          : faculty
-            ? { phdCommittees: { some: { facultyId: faculty.id } } }
-            : undefined,
-        isPublished: dean || committee ? undefined : true,
-      };
-      const include = {
-        student: { select: { departmentId: true, user: { select: { fullName: true } } } },
-      };
-      const evaluations = await prisma.phdEvaluation.findMany({
-        where: { ...where, evaluationDate: range },
-        include,
-      });
-      const progress = await prisma.phdProgressReview.findMany({
-        where: { ...where, reviewDate: range },
-        include,
-      });
-      for (const r of [...evaluations, ...progress]) {
-        const title = ('reviewType' in r ? r.reviewType : r.evaluationType)
-          .toLowerCase()
-          .replaceAll('_', ' ');
-        live(
-          r.id,
-          title[0].toUpperCase() + title.slice(1),
-          'PHD_MILESTONE',
-          'reviewDate' in r ? r.reviewDate : r.evaluationDate!,
-          {
-            departmentId: r.student.departmentId,
-            programmeLevel: 'PHD',
-            description: [r.student.user.fullName, 'topicTitle' in r ? r.topicTitle : null]
-              .filter(Boolean)
-              .join(' · '),
-            linkTo: '/projects-phd?tab=phd',
-          },
-        );
-      }
-    }
-    if (student || hod || dean || (faculty && !committee && a.scopeType !== 'PROJECT_PANEL')) {
-      const marks = await prisma.studentMark.findMany({
-        where: {
-          status: 'PUBLISHED',
-          publishedAt: range,
-          studentId: student?.id,
-          component: {
-            courseOffering: student
-              ? { enrolments: { some: { studentId: student.id, isActive: true } } }
-              : faculty
-                ? {
-                    facultyAssignments: { some: { facultyId: faculty.id } },
-                    id: a.scopeType === 'COURSE_OFFERING' ? a.scopeId! : undefined,
-                  }
-                : hod
-                  ? { course: { departmentId: dept! } }
-                  : {},
-          },
-        },
-        select: {
-          publishedAt: true,
-          component: {
-            select: {
-              id: true,
-              name: true,
-              courseOffering: { select: { course: { select: { code: true, departmentId: true } } } },
-            },
-          },
-        },
-      });
-      const seen = new Set<string>();
-      for (const m of marks) {
-        const id = m.component.id + dateIST(m.publishedAt!);
-        if (seen.has(id)) continue;
-        seen.add(id);
-        const course = m.component.courseOffering.course;
-        live(id, course.code + ' · ' + m.component.name + ' results', 'MARKS_RESULTS', m.publishedAt!, {
-          departmentId: course.departmentId,
-          linkTo: '/assessments',
-          programmeLevel: programme?.level,
-        });
-      }
-    }
     if (!committee && !admin && auth.permissionSet.has('timetable:view_published')) {
       for (const slot of await dated(auth, q.from, q.to, q.departmentId)) {
         if (!slot.changeId) continue;
@@ -384,6 +264,8 @@ router.route(['/', '/export.ics', '/sync-holidays', '/:id']).all(async (req, res
       })
       .filter(
         (e) =>
+          (!q.windows || e.startDate !== e.endDate ||
+            ['EXAM_WINDOW', 'PG_REVIEW', 'BTP_HONOURS_REVIEW', 'SEMESTER_DATE'].includes(e.category)) &&
           e.startDate <= q.to &&
           e.endDate >= q.from &&
           (!q.departmentId || !e.departmentId || q.departmentId === e.departmentId) &&
@@ -413,8 +295,8 @@ router.route(['/', '/export.ics', '/sync-holidays', '/:id']).all(async (req, res
       context,
       departments,
       semesters,
-      canManage: central,
-      canSync: admin,
+      canManage: central && !admin,
+      canSync: central && !admin,
       institute,
       departmentId: hod ? dept : null,
       summary: items.reduce<Record<string, number>>((counts, e) => {

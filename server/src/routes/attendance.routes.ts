@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
-import { MarkStatus } from '@prisma/client';
 import { z } from 'zod';
 import { authenticate } from '../middleware/auth.middleware.js';
 import { prisma } from '../lib/prisma.js';
@@ -36,14 +35,9 @@ function stats(rows: Session[], id: string) {
   const records = rows.flatMap((s) => s.records.filter((r) => r.studentId === id));
   const attendedCount = records.filter((r) => r.status === 'PRESENT').length,
     totalSessions = records.length;
-  const percentage = totalSessions ? Math.round((1000 * attendedCount) / totalSessions) / 10 : null;
   return {
     attendedCount,
     totalSessions,
-    percentage,
-    lowAttendance: 4 * attendedCount < 3 * totalSessions,
-    needed: Math.max(0, 3 * totalSessions - 4 * attendedCount),
-    margin: Math.max(0, Math.floor((4 * attendedCount) / 3) - totalSessions),
   };
 }
 function csv(value: string) {
@@ -63,8 +57,8 @@ router
     try {
       const auth = req.auth!,
         a = active(auth),
-        student = auth.user.studentProfile,
-        faculty = auth.user.facultyProfile;
+        student = a.roleCode === 'STUDENT' ? auth.user.studentProfile : null,
+        faculty = a.roleCode === 'FACULTY' ? auth.user.facultyProfile : null;
       const id = req.params.offeringId as string,
         key = 'attendance_offering_v1:' + id;
       const exporting = req.path.endsWith('/export.csv');
@@ -85,7 +79,7 @@ router
               id: true,
               section: true,
               facultyAssignments:{select:{faculty:{select:{user:{select:{fullName:true}}}}}},
-              semester: { select: { name: true } },
+              semester: { select: { name: true, startDate: true, endDate: true } },
               course: { select: { code: true, title: true, departmentId: true } },
               enrolments: {
                 where: { isActive: true, studentId: student?.id },
@@ -121,16 +115,6 @@ router
           if (existing) {
             if (payload.version !== undefined && payload.version !== existing.version)
               conflict('This session was updated. Reload and try again.');
-            const endSemPublished = await tx.studentMark.findFirst({
-              where: {
-                status: MarkStatus.PUBLISHED,
-                component: { courseOfferingId: offering.id, isInternal: false },
-              },
-              select: { id: true },
-            });
-            if (endSemPublished) {
-              conflict('Attendance cannot be edited after end-semester marks are published.');
-            }
             if (existing.recordedAt) {
               const setting = await tx.lmsSetting.findUnique({
                 where: { key: 'attendance_edit_window_days' },
@@ -203,10 +187,12 @@ router
           const sessions = (await read<Session>(prisma, 'attendance_offering_v1:' + o.id)).sort((a, b) =>
             (b.date + b.startTime).localeCompare(a.date + a.startTime),
           );
-          const scores=head?o.enrolments.map(e=>stats(sessions,e.studentId)).filter(s=>s.totalSessions):[];
           const summary = {
-            ...(head?{section:o.section,instructors:o.facultyAssignments.map(f=>f.faculty.user.fullName),lowCount:scores.filter(s=>s.lowAttendance).length,average:scores.length?Math.round(scores.reduce((sum,s)=>sum+s.attendedCount/s.totalSessions,0)*1000/scores.length)/10:null}:{}),
+        ...(head ? {section:o.section,instructors:o.facultyAssignments.map(f=>f.faculty.user.fullName)} : {}),
+        isDraft: true,
             id: o.id,
+            termStart: o.semester.startDate.toISOString().slice(0,10),
+            termEnd: o.semester.endDate.toISOString().slice(0,10),
             label: o.course.code + ' · ' + o.course.title + ' · ' + o.section + ' · ' + o.semester.name,
             ...(student
               ? stats(sessions, student.id)
@@ -237,20 +223,18 @@ router
         const sessions = row.sessions as Session[];
         const lines = [
           [
-            'Roll number',
+            'Roll number (draft)',
             'Name',
             ...sessions.map((s) => s.date + ' ' + s.startTime + '–' + s.endTime),
-            'Attendance %',
           ],
           ...row.roster.map((r) => [
             r.rollNumber,
             r.fullName,
             ...sessions.map((s) => s.records.find((x) => x.studentId === r.studentId)?.status ?? ''),
-            String(r.percentage ?? ''),
           ]),
         ];
         return res
-          .attachment('attendance.csv')
+          .attachment('attendance-draft.csv')
           .type('text/csv')
           .send(lines.map((l) => l.map(csv).join(',')).join('\r\n'));
       }

@@ -1,3 +1,4 @@
+import { canViewAttendance } from '@/lib/utils';
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
@@ -8,7 +9,7 @@ import { ToastProvider } from '@/context/ToastContext';
 import { canAccessAcademics } from '@/lib/utils';
 const AcademicDataPage = React.lazy(() => import('@/pages/AcademicDataPage').then(module => ({ default: module.AcademicDataPage })));
 const AdminUsersPage = React.lazy(() => import('@/pages/AdminUsersPage').then(module => ({ default: module.AdminUsersPage })));
-const AssessmentsPage = React.lazy(() => import('@/pages/AssessmentsPage').then(module => ({ default: module.AssessmentsPage })));
+const AssessmentsPage = React.lazy(() => import('@/pages/MisPage').then(module => ({ default: module.AssessmentsPage })));
 const AuditLogsPage = React.lazy(() => import('@/pages/AuditLogsPage').then(module => ({ default: module.AuditLogsPage })));
 const Attendance = React.lazy(()=>import('@/pages/AttendancePage'));
 const AcademicCalendar = React.lazy(() => import('@/pages/AcademicCalendarPage'));
@@ -34,11 +35,13 @@ function ProtectedRoute({
   children,
   requiredAnyPermissions,
   requireAcademicsAccess,
+  requireAttendance,
   disallowAdminRole,
 }: {
   children: React.ReactNode;
   requiredAnyPermissions?: string[];
   requireAcademicsAccess?: boolean;
+  requireAttendance?: boolean;
   disallowAdminRole?: boolean;
 }) {
   const { user, isLoading, hasPermission, activePermissions, activeAssignment } = useAuth();
@@ -59,6 +62,7 @@ function ProtectedRoute({
     return <Navigate to="/" replace />;
   }
 
+  if (requireAttendance && !canViewAttendance(activeAssignment)) return <Navigate to="/" replace />;
   if (requireAcademicsAccess && !canAccessAcademics(activePermissions)) {
     return <Navigate to="/" replace />;
   }
@@ -107,7 +111,7 @@ export function App() {
                     }
                   />
                   <Route
-                    path="/attendance" element={<ProtectedRoute requiredAnyPermissions={['material:view_published','timetable:create_draft']}><Attendance/></ProtectedRoute>}/>
+                    path="/attendance" element={<ProtectedRoute requireAttendance><Attendance/></ProtectedRoute>}/>
                   <Route path="/learning-materials" element={<Navigate to="/materials" replace />} />
                   <Route path="/materials"
                     element={
@@ -151,9 +155,7 @@ export function App() {
                           'project:view_own_results',
                           'project:schedule_review',
                           'project:grade_review',
-                          'phd:view_own_evaluation',
-                          'phd:record_first_semester',
-                          'phd:record_comprehensive_viva',
+                          'phd:view',
                         ]}
                       >
                         <ProjectsPhdPage />

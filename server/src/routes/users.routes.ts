@@ -219,7 +219,6 @@ const VALID_SCOPES_BY_ROLE: Record<RoleCode, ScopeType[]> = {
     ScopeType.INSTITUTE,
     ScopeType.DEPARTMENT,
     ScopeType.COURSE_OFFERING,
-    ScopeType.PHD_COMMITTEE,
     ScopeType.PROJECT_PANEL,
   ],
   STUDENT: [ScopeType.DEPARTMENT],
@@ -265,9 +264,6 @@ async function validateRoleScope(
   } else if (scopeType === ScopeType.COURSE_OFFERING) {
     const off = await tx.courseOffering.findUnique({ where: { id: rawScopeId }, select: { id: true } });
     if (!off) throw new AppError(404, 'SCOPE_NOT_FOUND', 'Target course offering does not exist.');
-  } else if (scopeType === ScopeType.PHD_COMMITTEE) {
-    const phd = await tx.studentProfile.findFirst({ where: { id: rawScopeId, programme: { level: 'PHD' } }, select: { id: true } });
-    if (!phd) throw new AppError(404, 'SCOPE_NOT_FOUND', 'Target Ph.D. scholar does not exist.');
   } else if (scopeType === ScopeType.PROJECT_PANEL) {
     const proj = await tx.project.findUnique({ where: { id: rawScopeId }, select: { id: true } });
     if (!proj) throw new AppError(404, 'SCOPE_NOT_FOUND', 'Target project does not exist.');

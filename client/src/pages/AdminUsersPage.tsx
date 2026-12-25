@@ -587,7 +587,10 @@ export function AdminUsersPage() {
                             {u.isActive ? 'Active' : 'Deactivated'}
                           </Badge>
                         </td>
-                        <td className="px-5 py-3 text-right space-x-1.5 whitespace-nowrap">
+                        <td className="px-5 py-3 text-right align-top">
+                          <details onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}>
+                            <summary aria-label={'Manage ' + u.fullName} className="cursor-pointer text-sm font-semibold text-text-primary">Manage</summary>
+                            <div className="mt-2 grid gap-2">
                           <Button
                             size="sm"
                             variant="outline"
@@ -655,6 +658,8 @@ export function AdminUsersPage() {
                               Reactivate
                             </Button>
                           )}
+                            </div>
+                          </details>
                         </td>
                       </tr>
                     ))}

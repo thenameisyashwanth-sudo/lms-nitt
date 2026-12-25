@@ -500,17 +500,8 @@ export interface TimetableMetaResponse {
   semesters: Semester[];
   departments: Department[];
   courseOfferings: CourseOffering[];
-  rooms: Room[];
-  faculty: Array<{
-    id: string;
-    employeeCode: string;
-    designation: string;
-    departmentId: string;
-    user: { id: string; fullName: string; email: string };
-    department: { id: string; code: string; name: string };
-  }>;
   slots: TimetableSlot[];
-  hodProposalEnabled: boolean;
+
 }
 
 export interface PublishedTimetableResponse {
@@ -773,21 +764,11 @@ export interface ProjectsListResponse {
 }
 
 export interface PhdScholarItem {
-  panel: { status: 'UNASSIGNED' | 'ASSIGNED' | 'SUBMITTED' | 'RETURNED' | 'CONSTITUTED' | 'EXISTING'; guideId?: string; revision: number };
+  committeeFormed: boolean;
   phdMode: string | null;
   researchArea: string | null;
-  researchStage: string | null;
+  expectedCompletionDate: string | null;
   provisionalRegDate: string | null;
-  canManageResearch: boolean;
-  courseworkSummary: {
-    requiredCount: number | null;
-    completedCount: number;
-    prescribedCount: number;
-    minimumCgpa: number;
-    cgpaEligible: boolean | null;
-  };
-  prescribedCourses: { id: string; isNptel: boolean; grade: string | null; status: string; course: {code: string; title: string; credits: number} }[];
-  progressReviews: {id:string; semesterLabel:string; reviewType:string; outcome:string; reviewDate:string; topicTitle:string|null; remarks:string|null; isPublished:boolean}[];
   id: string;
   userId: string;
   rollNumber: string;
@@ -801,22 +782,9 @@ export interface PhdScholarItem {
     committeeRole: string;
     facultyId: string;
     faculty: {
-      id: string;
-      employeeCode: string;
       designation: string;
-      user: { id: string; fullName: string; email: string };
+      user: { fullName: string };
     };
-  }>;
-  evaluations: Array<{
-    id: string;
-    studentId: string;
-    evaluationType: PhdEvaluationType;
-    outcome: PhdEvaluationOutcome;
-    remarks: string | null;
-    evaluationDate: string | null;
-    isPublished: boolean;
-    recordedBy?: { id: string; fullName: string; email: string } | null;
-    updatedAt: string;
   }>;
   isCommitteeMember: boolean;
   canRecordEvaluation: boolean;
@@ -848,7 +816,6 @@ export interface DepartmentReportRow {
   enrolmentsCount: number;
   facultyCount: number;
   publishedTimetables: number;
-  draftTimetables: number;
   totalComponents: number;
   lockedComponents: number;
   publishedMarks: number;
@@ -856,7 +823,6 @@ export interface DepartmentReportRow {
   pendingCorrections: number;
   projectReviewsCount: number;
   phdScholarsCount: number;
-  phdEvaluationsPublished: number;
 }
 
 export interface AdministrativeReportResponse {
@@ -879,7 +845,6 @@ export interface AdministrativeReportResponse {
     enrolmentsCount: number;
     facultyCount: number;
     publishedTimetables: number;
-    draftTimetables: number;
     totalComponents: number;
     lockedComponents: number;
     publishedMarks: number;
@@ -887,7 +852,6 @@ export interface AdministrativeReportResponse {
     pendingCorrections: number;
     projectReviewsCount: number;
     phdScholarsCount: number;
-    phdEvaluationsPublished: number;
   };
   breakdown?: DepartmentReportRow[];
   technicalSummary?: {

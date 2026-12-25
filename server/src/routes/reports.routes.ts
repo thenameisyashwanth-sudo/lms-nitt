@@ -122,9 +122,6 @@ async function buildDepartmentOrInstituteReport(
   const projTerm = semRange
     ? Prisma.sql`AND r.scheduled_at >= ${semRange.startDate} AND r.scheduled_at <= ${semRange.endDate}`
     : Prisma.empty;
-  const phdTerm = semRange
-    ? Prisma.sql`AND COALESCE(e.evaluation_date, e.updated_at) >= ${semRange.startDate} AND COALESCE(e.evaluation_date, e.updated_at) <= ${semRange.endDate}`
-    : Prisma.empty;
   const rows = await prisma.$queryRaw<Array<{
     departmentId: string; departmentCode: string; departmentName: string;
     coursesCount: number;
@@ -132,15 +129,7 @@ async function buildDepartmentOrInstituteReport(
     offeringsCount: number;
     enrolmentsCount: number;
     publishedTimetables: number;
-    draftTimetables: number;
-    totalComponents: number;
-    lockedComponents: number;
-    publishedMarks: number;
-    totalMarks: number;
-    pendingCorrections: number;
-    projectReviewsCount: number;
     phdScholarsCount: number;
-    phdEvaluationsPublished: number;
   }>>`
     WITH selected_departments AS (SELECT id, code, name FROM departments WHERE ${scope}),
     selected_offerings AS (
@@ -148,10 +137,6 @@ async function buildDepartmentOrInstituteReport(
       JOIN selected_departments d ON d.id = c.department_id WHERE TRUE ${term}
     ), selected_drafts AS (
       SELECT status, department_id, is_department_proposal FROM timetable_drafts JOIN selected_departments d ON department_id = d.id WHERE TRUE ${term}
-    ), selected_components AS (
-      SELECT c.id, c.is_locked, o.department_id FROM assessment_components c JOIN selected_offerings o ON o.id = c.course_offering_id
-    ), selected_marks AS (
-      SELECT m.id, m.status, c.department_id FROM student_marks m JOIN selected_components c ON c.id = m.component_id
     )
     SELECT d.id AS "departmentId", d.code AS "departmentCode", d.name AS "departmentName",
       (SELECT count(*)::int FROM courses c WHERE c.department_id = d.id AND c.is_active) AS "coursesCount",
@@ -159,15 +144,7 @@ async function buildDepartmentOrInstituteReport(
       (SELECT count(*)::int FROM selected_offerings o WHERE o.department_id = d.id) AS "offeringsCount",
       (SELECT count(*)::int FROM enrolments e JOIN selected_offerings o ON o.id = e.course_offering_id WHERE o.department_id = d.id AND e.is_active) AS "enrolmentsCount",
       (SELECT count(*)::int FROM selected_drafts t WHERE t.department_id = d.id AND t.status = 'PUBLISHED') AS "publishedTimetables",
-      (SELECT count(*)::int FROM selected_drafts t WHERE t.department_id = d.id AND t.is_department_proposal AND t.status IN ('DRAFT','SUBMITTED','HOD_REJECTED','DEAN_REJECTED','DEAN_APPROVED')) AS "draftTimetables",
-      (SELECT count(*)::int FROM selected_components c WHERE c.department_id = d.id) AS "totalComponents",
-      (SELECT count(*)::int FROM selected_components c WHERE c.department_id = d.id AND c.is_locked) AS "lockedComponents",
-      (SELECT count(*)::int FROM selected_marks m WHERE m.department_id = d.id AND m.status = 'PUBLISHED') AS "publishedMarks",
-      (SELECT count(*)::int FROM selected_marks m WHERE m.department_id = d.id) AS "totalMarks",
-      (SELECT count(*)::int FROM mark_correction_requests r JOIN selected_marks m ON m.id = r.student_mark_id WHERE m.department_id = d.id AND r.status IN ('REQUESTED','HOD_REVIEWED')) AS "pendingCorrections",
-      (SELECT count(*)::int FROM project_reviews r JOIN projects p ON p.id = r.project_id JOIN student_profiles s ON s.id = p.student_id WHERE s.department_id = d.id ${projTerm}) AS "projectReviewsCount",
-      (SELECT count(*)::int FROM student_profiles s JOIN programmes p ON p.id = s.programme_id WHERE s.department_id = d.id AND p.level = 'PHD') AS "phdScholarsCount",
-      (SELECT count(*)::int FROM phd_evaluations e JOIN student_profiles s ON s.id = e.student_id WHERE s.department_id = d.id AND e.is_published ${phdTerm}) AS "phdEvaluationsPublished"
+      (SELECT count(*)::int FROM student_profiles s JOIN programmes p ON p.id = s.programme_id WHERE s.department_id = d.id AND p.level = 'PHD') AS "phdScholarsCount"
     FROM selected_departments d ORDER BY d.code
   `;
 
@@ -179,15 +156,7 @@ async function buildDepartmentOrInstituteReport(
       enrolmentsCount: acc.enrolmentsCount + r.enrolmentsCount,
       facultyCount: acc.facultyCount + r.facultyCount,
       publishedTimetables: acc.publishedTimetables + r.publishedTimetables,
-      draftTimetables: acc.draftTimetables + r.draftTimetables,
-      totalComponents: acc.totalComponents + r.totalComponents,
-      lockedComponents: acc.lockedComponents + r.lockedComponents,
-      publishedMarks: acc.publishedMarks + r.publishedMarks,
-      totalMarks: acc.totalMarks + r.totalMarks,
-      pendingCorrections: acc.pendingCorrections + r.pendingCorrections,
-      projectReviewsCount: acc.projectReviewsCount + r.projectReviewsCount,
       phdScholarsCount: acc.phdScholarsCount + r.phdScholarsCount,
-      phdEvaluationsPublished: acc.phdEvaluationsPublished + r.phdEvaluationsPublished,
     }),
     {
       departments: 0,
@@ -196,15 +165,7 @@ async function buildDepartmentOrInstituteReport(
       enrolmentsCount: 0,
       facultyCount: 0,
       publishedTimetables: 0,
-      draftTimetables: 0,
-      totalComponents: 0,
-      lockedComponents: 0,
-      publishedMarks: 0,
-      totalMarks: 0,
-      pendingCorrections: 0,
-      projectReviewsCount: 0,
       phdScholarsCount: 0,
-      phdEvaluationsPublished: 0,
     }
   );
 
@@ -459,14 +420,7 @@ router.get('/administrative/export', authenticate, async (req: Request, res: Res
         'Active Enrolments',
         'Faculty',
         'Published Timetables',
-        'Draft Timetables',
-        'Assessment Components',
-        'Locked Components',
-        'Published Marks',
-        'Pending Corrections',
-        'Project Reviews',
         'Ph.D. Scholars',
-        'Published Ph.D. Evaluations',
       ]
         .map(csvEscape)
         .join(',');
@@ -481,14 +435,7 @@ router.get('/administrative/export', authenticate, async (req: Request, res: Res
           String(d.enrolmentsCount),
           String(d.facultyCount),
           String(d.publishedTimetables),
-          String(d.draftTimetables),
-          String(d.totalComponents),
-          String(d.lockedComponents),
-          String(d.publishedMarks),
-          String(d.pendingCorrections),
-          String(d.projectReviewsCount),
           String(d.phdScholarsCount),
-          String(d.phdEvaluationsPublished),
         ]
           .map(csvEscape)
           .join(',')

@@ -1,3 +1,5 @@
+import { dashboardSchedule } from './oneDay.js';
+import { dateIST } from './calendarData.js';
 import {
   ChangeRequestStatus,
   CorrectionStatus,
@@ -122,7 +124,10 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
         ? Number(req.query.dayOfWeek)
         : null;
     const istToday = getIstWeekdayNum();
-    const todayDayNum = requestedDay ?? istToday.dayNum;
+    const currentDay = istToday.isSunday ? 7 : istToday.dayNum;
+    const todayDayNum = requestedDay ?? currentDay;
+    const scheduleDate = new Date(dateIST(new Date()));
+    scheduleDate.setUTCDate(scheduleDate.getUTCDate() + todayDayNum - currentDay);
 
     const hodDeptArray = Array.from(hodDepts);
     const deptFilter = !instituteWideAcademic && hodDeptArray.length > 0 ? { id: { in: hodDeptArray } } : { isActive: true };
@@ -223,54 +228,6 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
 
     const enrolledOfferingIds = myEnrolments.map((e) => e.courseOfferingId);
 
-    // 1. Scoped Mark Correction Requests count
-    let activeCorrectionRequests: number | null = null;
-    let totalCorrectionRequests: number | null = null;
-    if (!isAdminOnly) {
-      const corrOrClauses: Prisma.MarkCorrectionRequestWhereInput[] = [];
-      if (!instituteWideAcademic) {
-        if (hodDepts.size > 0) {
-          corrOrClauses.push({
-            studentMark: {
-              component: {
-                courseOffering: { course: { departmentId: { in: Array.from(hodDepts) } } },
-              },
-            },
-          });
-        }
-        if (facultyOfferingIds.size > 0) {
-          corrOrClauses.push({
-            studentMark: {
-              component: { courseOfferingId: { in: Array.from(facultyOfferingIds) } },
-            },
-          });
-        }
-        if (studentProf) {
-          corrOrClauses.push({ studentMark: { studentId: studentProf.id } });
-          corrOrClauses.push({ requestedById: auth.user.id });
-        }
-      }
-
-      if (instituteWideAcademic || corrOrClauses.length > 0) {
-        const baseCorrWhere: Prisma.MarkCorrectionRequestWhereInput = instituteWideAcademic
-          ? {}
-          : { OR: corrOrClauses };
-        const [activeCount, totalCount] = await Promise.all([
-          prisma.markCorrectionRequest.count({
-            where: {
-              ...baseCorrWhere,
-              status: { in: [CorrectionStatus.REQUESTED, CorrectionStatus.HOD_REVIEWED] },
-            },
-          }),
-          prisma.markCorrectionRequest.count({ where: baseCorrWhere }),
-        ]);
-        activeCorrectionRequests = activeCount;
-        totalCorrectionRequests = totalCount;
-      } else {
-        activeCorrectionRequests = 0;
-        totalCorrectionRequests = 0;
-      }
-    }
 
     // 2. Scoped Active Projects count
     let activeProjects: number | null = null;
@@ -329,117 +286,33 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
       }
     }
 
-    // 4. Personal Today's Schedule (strictly classes taught by or enrolled for the user; NEVER exposed for Admin)
-    const personalScheduleOr: Prisma.TimetableEntryWhereInput[] = [];
-    if (!isAdminOnly) {
-      if (facultyProf && hasRole(auth, RoleCode.FACULTY)) {
-        personalScheduleOr.push({ facultyId: facultyProf.id, courseOfferingId });
-      }
-      if (studentProf && hasRole(auth, RoleCode.STUDENT) && enrolledOfferingIds.length > 0) {
-        personalScheduleOr.push({ courseOfferingId: { in: enrolledOfferingIds } });
-      }
-    }
-
-    const canQuerySchedule =
-      !isAdminOnly &&
-      perms.has('timetable:view_published') &&
-      personalScheduleOr.length > 0;
-
+    const appointment = auth.activeAssignment ?? auth.assignments.find(a => a.roleCode === 'HOD') ?? auth.assignments[0];
+    const canQuerySchedule = !isAdminOnly && perms.has('timetable:view_published') &&
+      appointment && !['PHD_COMMITTEE','PROJECT_PANEL'].includes(appointment.scopeType) &&
+      ((appointment.roleCode === 'FACULTY' && facultyProf) || (appointment.roleCode === 'STUDENT' && studentProf));
     const todaysSchedule = canQuerySchedule
-      ? await prisma.timetableEntry.findMany({
-          where: {
-            dayOfWeek: todayDayNum,
-            draft: {
-              status: TimetableStatus.PUBLISHED,
-              ...(activeSemester ? { semesterId: activeSemester.id } : {}),
-            },
-            OR: personalScheduleOr,
-          },
-          orderBy: [{ startTime: 'asc' }],
-          select: {
-            id: true,
-            dayOfWeek: true,
-            startTime: true,
-            endTime: true,
-            slotLabel: true,
-            courseOffering: {
-              select: {
-                id: true,
-                section: true,
-                course: { select: { id: true, code: true, title: true } },
-              },
-            },
-            faculty: {
-              select: {
-                id: true,
-                user: { select: { id: true, fullName: true } },
-              },
-            },
-            room: {
-              select: { id: true, code: true, building: true },
-            },
-          },
-        })
+      ? await dashboardSchedule(auth, scheduleDate.toISOString().slice(0,10))
       : [];
 
     // 5. Timetable Governance Summary for HoD & Dean (Academics)
     let timetableGovernance: {
       publishedTimetables: number;
-      draftTimetables: number;
-      submittedTimetables: number;
-      awaitingPublication: number;
-      pendingChangeRequests: number;
     } | null = null;
 
     if (!isAdminOnly && (instituteWideAcademic || hodDeptArray.length > 0)) {
       const govWhere: Prisma.TimetableDraftWhereInput = instituteWideAcademic
         ? {}
         : { departmentId: { in: hodDeptArray } };
-      const reqWhere: Prisma.TimetableChangeRequestWhereInput = instituteWideAcademic
-        ? { status: { in: [ChangeRequestStatus.PENDING, ChangeRequestStatus.UNDER_REVIEW] } }
-        : {
-            status: { in: [ChangeRequestStatus.PENDING, ChangeRequestStatus.UNDER_REVIEW] },
-            draft: { departmentId: { in: hodDeptArray } },
-          };
-
-      const [
-        publishedTimetables,
-        draftTimetables,
-        submittedTimetables,
-        awaitingPublication,
-        pendingChangeRequests,
-      ] = await Promise.all([
-        prisma.timetableDraft.count({ where: { ...govWhere, status: TimetableStatus.PUBLISHED } }),
-        prisma.timetableDraft.count({ where: { ...govWhere, isDepartmentProposal: true, status: { in: [TimetableStatus.DRAFT, TimetableStatus.HOD_REJECTED, TimetableStatus.DEAN_REJECTED] } } }),
-        prisma.timetableDraft.count({ where: { ...govWhere, isDepartmentProposal: true, status: TimetableStatus.SUBMITTED } }),
-        prisma.timetableDraft.count({ where: { ...govWhere, isDepartmentProposal: true, status: TimetableStatus.DEAN_APPROVED } }),
-        prisma.timetableChangeRequest.count({ where: reqWhere }),
-      ]);
-
-      timetableGovernance = {
-        publishedTimetables,
-        draftTimetables: instituteWideAcademic?0:draftTimetables,
-        submittedTimetables: instituteWideAcademic?0:submittedTimetables,
-        awaitingPublication: instituteWideAcademic?0:awaitingPublication,
-        pendingChangeRequests: instituteWideAcademic?0:pendingChangeRequests,
-      };
+      timetableGovernance = { publishedTimetables: await prisma.timetableDraft.count({where:{...govWhere,status:TimetableStatus.PUBLISHED}}) };
     }
 
     // 6. Role-specific KPI summaries (Faculty, Student, Admin Technical)
     let facultySummary: {
       assignedCoursesCount: number;
       enrolledStudentsCount: number;
-      draftComponentsCount: number;
     } | null = null;
 
     if (!isAdminOnly && facultyProf && hasRole(auth, RoleCode.FACULTY)) {
-      const facOffIds = Array.from(facultyOfferingIds);
-      const draftComponentsCount =
-        facOffIds.length > 0
-          ? await prisma.assessmentComponent.count({
-              where: { courseOfferingId: { in: facOffIds }, isLocked: false },
-            })
-          : 0;
       const enrolledStudentsCount = myOfferings.reduce(
         (sum, item) => sum + item.courseOffering._count.enrolments,
         0
@@ -447,31 +320,17 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
       facultySummary = {
         assignedCoursesCount: myOfferings.length,
         enrolledStudentsCount,
-        draftComponentsCount,
       };
     }
 
-    const doctoralSummary = !isAdminOnly && studentProf && hasRole(auth, RoleCode.STUDENT)
-      ? await prisma.studentProfile.findFirst({
-          where: { id: studentProf.id, programme: { level: ProgrammeLevel.PHD } },
-          select: {
-            researchStage: true,
-            _count: { select: {
-              prescribedCourses: true,
-              progressReviews: { where: { isPublished: true } },
-            } },
-          },
-        })
-      : null;
 
     let studentSummary: {
       enrolledCoursesCount: number;
       availableMaterialsCount: number;
-      publishedResultsCount: number;
     } | null = null;
 
     if (!isAdminOnly && studentProf && hasRole(auth, RoleCode.STUDENT)) {
-      const [availableMaterialsCount, publishedResultsCount] = await Promise.all([
+      const availableMaterialsCount = await (
         enrolledOfferingIds.length > 0
           ? prisma.learningMaterial.count({
               where: {
@@ -479,15 +338,10 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
                 status: MaterialStatus.PUBLISHED,
               },
             })
-          : Promise.resolve(0),
-        prisma.studentMark.count({
-          where: { studentId: studentProf.id, status: MarkStatus.PUBLISHED },
-        }),
-      ]);
+          : Promise.resolve(0));
       studentSummary = {
         enrolledCoursesCount: myEnrolments.length,
         availableMaterialsCount,
-        publishedResultsCount,
       };
     }
 
@@ -527,15 +381,12 @@ router.get('/summary', authenticate, async (req: Request, res: Response, next) =
         ...(perms.has('course:view') && { courses: coursesCount, courseOfferings: offeringsCount }),
         activeUsers: usersCount,
         activeDelegations: activeDelegationsCount,
-        activeCorrectionRequests,
-        totalCorrectionRequests,
         activeProjects,
         phdScholarsInScope,
         todaysScheduleCount: todaysSchedule.length,
       },
       timetableGovernance,
       facultySummary,
-      doctoralSummary,
       studentSummary,
       systemSummary,
       todaysSchedule,

@@ -96,20 +96,14 @@ describe('LMS-NITT Phase 1 — Zero-Trust Scoped RBAC, Dual-Hatting & Audit Trai
     const committee = assignments.find(a => a.scopeType === 'PHD_COMMITTEE')!;
     const get = (id: string, path: string) => request(app).get('/api/v1/' + path)
       .set('Authorization', 'Bearer ' + hodCse.token).set('X-Active-Assignment', id);
-    const department = await get(head.id, 'assessments/courses-context').expect(200);
-    const other = department.body.data.offerings.find((o: { id: string }) => o.id !== teacher.scopeId);
-    expect(other).toBeDefined();
-    const teaching = await get(teacher.id, 'assessments/courses-context').expect(200);
-    expect(teaching.body.data.offerings).toMatchObject([{
-      id: teacher.scopeId, capabilities: { canEnterMarks: true, canApproveMarks: false },
-    }]);
-    await get(teacher.id, `assessments/courses/${other.id}/marks`).expect(403);
+    for(const role of [head,teacher,committee]) await get(role.id,'assessments/courses-context').expect(403);
+    const other=await prisma.courseOffering.findFirstOrThrow({include:{semester:true}});
     const materials = await get(teacher.id, 'materials/contexts').expect(200);
     expect(materials.body.data.uploadableOfferingIds).toEqual([teacher.scopeId]);
     await get(head.id,'materials/contexts').expect(403);
     expect((await get(teacher.id, 'timetables/meta')).body.data.courseOfferings)
       .toMatchObject([{ id: teacher.scopeId }]);
-    await get(head.id, 'timetables/drafts').expect(200);
+    await get(head.id, 'timetables/drafts').expect(403);
     await get(teacher.id, 'timetables/drafts').expect(403);
     await request(app).post('/api/v1/timetables/drafts')
       .set('Authorization', 'Bearer ' + hodCse.token).set('X-Active-Assignment', teacher.id)
@@ -540,6 +534,7 @@ describe('LMS-NITT Phase 1 — Zero-Trust Scoped RBAC, Dual-Hatting & Audit Trai
     for (const path of ['assessments/courses-context', 'materials/contexts', 'timetables/meta']) {
       const result = await request(app).get('/api/v1/' + path)
         .set('Authorization', 'Bearer ' + unassigned.token);
+      if(path.startsWith('assessments/')) {expect(result.status).toBe(403);continue;}
       expect(result.status).toBe(200);
       if (path === 'timetables/meta') expect(result.body.data.departments).toEqual([]);
       else expect(result.body.data.offerings).toEqual([]);

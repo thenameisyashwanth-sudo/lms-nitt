@@ -1,15 +1,9 @@
-import { DoctoralPanel } from './DoctoralPanel';
 import { AcademicDirectory } from './AcademicDirectory';
 import { useSearchParams } from 'react-router-dom';
-import { ResearchRecord, ProgressReviews } from './ResearchRecord';
-import { doctoralLabel } from '@/lib/utils';
+import { ResearchRecord } from './ResearchRecord';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Calendar,
-  ClipboardEdit,
-  GraduationCap,
-  MapPin,
   Plus,
   ShieldAlert,
   X,
@@ -17,7 +11,6 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input, SelectInput } from '@/components/ui/input';
 import { TableSkeleton } from '@/components/ui/skeleton';
@@ -26,35 +19,18 @@ import { useToast } from '@/context/ToastContext';
 import { ApiClientError, apiRequest } from '@/lib/api';
 import {
   cn,
-  formatPhdEvalType,
-  formatPhdOutcome,
-  formatProjectReviewStatus,
   getProjectsModuleLabel,
 } from '@/lib/utils';
 import {
-  PhdEvaluationOutcome,
-  PhdEvaluationType,
   PhdScholarItem,
   ProjectItem,
   ProjectReviewItem,
-  ProjectReviewStatus,
   ProjectsListResponse,
 } from '@/types/lms';
 
 type PageTab = 'projects' | 'phd';
 
-const REVIEW_STATUS_BADGE: Record<ProjectReviewStatus, 'warning' | 'info' | 'success'> = {
-  SCHEDULED: 'warning',
-  COMPLETED: 'info',
-  PUBLISHED: 'success',
-};
 
-const OUTCOME_BADGE: Record<PhdEvaluationOutcome, 'default' | 'success' | 'warning' | 'danger'> = {
-  PENDING: 'default',
-  PASS: 'success',
-  REVISED: 'warning',
-  FAIL: 'danger',
-};
 
 export function ProjectsPhdPage() {
   const { user, activeAssignment, assignments } = useAuth();
@@ -99,8 +75,6 @@ export function ProjectsPhdPage() {
   const [editProjTitle, setEditProjTitle] = useState('');
   const [editProjSupId, setEditProjSupId] = useState('');
   const [editProjTerm, setEditProjTerm] = useState('');
-  const [editProjPanelIds, setEditProjPanelIds] = useState<string[]>([]);
-  const [projPanelIds, setProjPanelIds] = useState<string[]>([]);
 
   // Schedule Review Modal
   const [schedProject, setSchedProject] = useState<ProjectItem | null>(null);
@@ -116,29 +90,16 @@ export function ProjectsPhdPage() {
   const [gradeRemarks, setGradeRemarks] = useState('');
   const [gradePublish, setGradePublish] = useState(true);
 
-  // PhD Evaluation Slide-Over Drawer
-  const [phdDrawer, setPhdDrawer] = useState<{
-    scholar: PhdScholarItem;
-    evaluationType: PhdEvaluationType;
-  } | null>(null);
-  const [evalOutcome, setEvalOutcome] = useState<PhdEvaluationOutcome>('PASS');
-  const [evalDate, setEvalDate] = useState('');
-  const [evalRemarks, setEvalRemarks] = useState('');
-  const [evalPublish, setEvalPublish] = useState(true);
-  const [confirmPhdOpen, setConfirmPhdOpen] = useState(false);
-
-
   useEffect(() => {
-    if (confirmPhdOpen || (!gradeDrawer && !phdDrawer)) return;
+    if (!gradeDrawer) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setGradeDrawer(null);
-        setPhdDrawer(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [gradeDrawer, phdDrawer, confirmPhdOpen]);
+  }, [gradeDrawer]);
 
   const projectsQuery = useQuery({
     queryKey: ['projects-list', activeAssignment?.id],
@@ -155,7 +116,7 @@ export function ProjectsPhdPage() {
   });
 
   const canManageProjects = Boolean(projectsQuery.data?.canCreateProject) &&
-    (activeRole === 'HOD' || activeRole === 'DEAN_ACADEMICS');
+    activeRole === 'HOD';
 
   const projMetaQuery = useQuery({
     queryKey: ['projects-meta'],
@@ -189,17 +150,12 @@ export function ProjectsPhdPage() {
 
   const createProjectMutation = useMutation({
     mutationFn: async () => {
-      const supFac = projMetaQuery.data?.faculty.find((f) => f.id === projSupervisorId);
-      const selectedPanel = Array.from(
-        new Set([...(supFac ? [supFac.user.id] : []), ...projPanelIds])
-      );
       return apiRequest('/projects', {
         method: 'POST',
         body: JSON.stringify({
           title: projTitle.trim(),
           studentId: projStudentId,
           supervisorId: projSupervisorId,
-          panelUserIds: selectedPanel,
           academicTerm: projTerm.trim(),
         }),
       });
@@ -208,7 +164,6 @@ export function ProjectsPhdPage() {
       invalidateAll();
       setCreateProjOpen(false);
       setProjTitle('');
-      setProjPanelIds([]);
       toast('Project registered', { variant: 'success' });
     },
     onError,
@@ -223,14 +178,13 @@ export function ProjectsPhdPage() {
           title: editProjTitle.trim(),
           supervisorId: editProjSupId,
           academicTerm: editProjTerm.trim(),
-          panelUserIds: editProjPanelIds,
         }),
       });
     },
     onSuccess: () => {
       invalidateAll();
       setEditProjectModal(null);
-      toast('Project & panel updated', { variant: 'success' });
+      toast('Guide assignment updated', { variant: 'success' });
     },
     onError,
   });
@@ -278,30 +232,6 @@ export function ProjectsPhdPage() {
     onError,
   });
 
-  const recordPhdEvalMutation = useMutation({
-    mutationFn: async () => {
-      if (!phdDrawer) return;
-      return apiRequest(
-        `/phd/scholars/${phdDrawer.scholar.id}/evaluations/${phdDrawer.evaluationType}`,
-        {
-          method: 'PUT',
-          body: JSON.stringify({
-            outcome: evalOutcome,
-            remarks: evalRemarks.trim() || null,
-            evaluationDate: evalDate ? new Date(evalDate).toISOString() : null,
-            isPublished: evalPublish,
-          }),
-        }
-      );
-    },
-    onSuccess: () => {
-      invalidateAll();
-      setConfirmPhdOpen(false);
-      setPhdDrawer(null);
-      toast('Ph.D. evaluation outcome recorded', { variant: 'success' });
-    },
-    onError,
-  });
 
   if (isAdminOnly) {
     return (
@@ -332,28 +262,7 @@ export function ProjectsPhdPage() {
   const showProjectsTab = !committeeView && (!isStudentOnly || !isPhdScholar || projects.length > 0);
   const showPhdTab = !isStudentOnly || isPhdScholar || scholars.length > 0;
 
-  const openGradeDrawer = (project: ProjectItem, review: ProjectReviewItem) => {
-    setGradeDrawer({ project, review });
-    setGradeMarks(review.marks !== null ? String(review.marks) : '');
-    setGradeRemarks(review.remarks ?? '');
-    setGradePublish(review.status === 'PUBLISHED');
-  };
 
-  const finalReview = phdDrawer?.scholar.evaluations.some(e =>
-    e.evaluationType === phdDrawer.evaluationType && e.isPublished && e.outcome === 'REVISED'
-  );
-  const openPhdDrawer = (scholar: PhdScholarItem, evaluationType: PhdEvaluationType) => {
-    const existing = scholar.evaluations.find((e) => e.evaluationType === evaluationType);
-    setPhdDrawer({ scholar, evaluationType });
-    setEvalOutcome(existing?.isPublished ? 'PASS' : existing?.outcome ?? 'PASS');
-    setEvalDate(
-      existing?.evaluationDate
-        ? existing.evaluationDate.slice(0, 10)
-        : new Date().toISOString().slice(0, 10)
-    );
-    setEvalRemarks(existing?.remarks ?? '');
-    setEvalPublish(existing?.isPublished ?? true);
-  };
 
   return (
     <div className="module-layout space-y-6">
@@ -367,10 +276,10 @@ export function ProjectsPhdPage() {
             {committeeView
               ? activeAssignment.scopeLabel
               : isPhdScholar
-                ? 'Research profile, coursework, doctoral committee and academic reviews.'
+                ? 'Your registration, supervision and doctoral committee'
                 : isStudentOnly
-                  ? 'Project allocation, review panels, schedules and published scores.'
-                  : 'Project reviews, doctoral coursework and academic milestones.'}
+                  ? 'View your project and assigned guide.'
+                  : 'Project guides and read-only doctoral records · Sample data'}
           </p>
         </div>
 
@@ -404,7 +313,7 @@ export function ProjectsPhdPage() {
                 : 'text-text-secondary hover:bg-canvas-subtle'
             )}
           >
-            Project Reviews
+            Projects & guides
           </button>
           <button
             type="button"
@@ -482,100 +391,15 @@ export function ProjectsPhdPage() {
                           setEditProjTitle(proj.title);
                           setEditProjSupId(proj.supervisor.id);
                           setEditProjTerm(proj.academicTerm);
-                          setEditProjPanelIds(proj.panelMembers.map((m) => m.id));
                           setEditProjectModal(proj);
                         }}
                       >
-                        Edit Panel
-                      </Button>
-                    )}
-                    {proj.capabilities.canScheduleReview && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setSchedProject(proj);
-                          setSchedDate('');
-                          setSchedVenue('CSE Seminar Hall');
-                        }}
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        Schedule Review
+                        Edit guide
                       </Button>
                     )}
                   </div>
                 </div>
 
-                {/* Horizontal Review Timeline */}
-                {proj.reviews.length === 0 ? (
-                  <div className="rounded-md border border-dashed border-border p-5 text-center text-xs text-text-muted">
-                    No project reviews scheduled yet.
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-4">
-                    {proj.reviews.map((rev) => (
-                      <div
-                        key={rev.id}
-                        className="rounded-md border border-border bg-canvas p-4 flex flex-col justify-between gap-3"
-                      >
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="tabular-nums text-xs font-semibold text-[#0F294A] dark:text-[#38BDF8]">
-                              Review {rev.reviewNumber}
-                            </span>
-                            <Badge variant={REVIEW_STATUS_BADGE[rev.status]}>
-                              {formatProjectReviewStatus(rev.status)}
-                            </Badge>
-                          </div>
-
-                          <div className="space-y-1 text-xs text-text-secondary">
-                            <div className="flex items-center gap-1.5">
-                              <Calendar className="h-3.5 w-3.5 text-text-muted" />
-                              <span className="font-mono">
-                                {new Date(rev.scheduledAt).toLocaleDateString('en-IN', {
-                                  day: '2-digit',
-                                  month: 'short',
-                                  year: 'numeric',
-                                })}
-                              </span>
-                            </div>
-                            {rev.venue && (
-                              <div className="flex items-center gap-1.5">
-                                <MapPin className="h-3.5 w-3.5 text-text-muted" />
-                                <span>{rev.venue}</span>
-                              </div>
-                            )}
-                          </div>
-
-                          {rev.marks !== null && (
-                            <div className="pt-2 border-t border-border space-y-1">
-                              <div className="tabular-nums text-sm font-semibold tabular-nums text-text-primary">
-                                {rev.marks} <span className="text-xs font-normal text-text-muted">/ 100</span>
-                              </div>
-                              {rev.remarks && (
-                                <p className="text-xs text-text-secondary leading-relaxed">
-                                  {rev.remarks}
-                                </p>
-                              )}
-                            </div>
-                          )}
-                        </div>
-
-                        {proj.capabilities.canGradeReview && rev.status !== 'PUBLISHED' && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => openGradeDrawer(proj, rev)}
-                            className="w-full"
-                          >
-                            <ClipboardEdit className="h-3.5 w-3.5" />
-                            Enter / Update Results
-                          </Button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             )}
             </AcademicDirectory>
@@ -603,125 +427,7 @@ export function ProjectsPhdPage() {
             </Card>
           ) : (
             <AcademicDirectory items={scholars} role={activeRole}>
-            {scholar => {
-              const firstSem = scholar.evaluations.find(
-                (e) => e.evaluationType === 'FIRST_SEMESTER'
-              );
-              const viva = scholar.evaluations.find(
-                (e) => e.evaluationType === 'COMPREHENSIVE_VIVA'
-              );
-
-              return (
-                <div
-                  key={scholar.id}
-                  className="rounded-md bg-white dark:bg-canvas-surface border border-slate-200 dark:border-border p-5 space-y-5"
-                >
-                  {/* Scholar Header + Doctoral Committee Chips */}
-                  <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant="navy" className="font-mono">
-                          {scholar.rollNumber}
-                        </Badge>
-                        <Badge variant="default">{scholar.department.code}</Badge>
-                        <span className="text-xs text-text-muted font-mono">
-                          Admitted {scholar.admissionYear}
-                        </span>
-                        {!isStudentOnly && !scholar.canRecordEvaluation && (
-                          <span className="rounded-full bg-slate-100 dark:bg-canvas-subtle px-2.5 py-0.5 text-[11px] text-text-muted">
-                            Committee evaluation restricted
-                          </span>
-                        )}
-                      </div>
-                      <h2 className="text-lg font-semibold text-text-primary flex items-center gap-2">
-                        <GraduationCap className="h-5 w-5 text-[#0F294A] dark:text-[#38BDF8]" />
-                        {scholar.user.fullName}
-                      </h2>
-                      <h3 className="pt-2 text-sm font-semibold">Doctoral committee</h3>
-                      <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
-                        {scholar.committees.map(c => (
-                          <div key={c.id}>
-                            <dt className="text-xs text-text-muted">{doctoralLabel(c.committeeRole)}</dt>
-                            <dd>{c.faculty.user.fullName}</dd>
-                          </div>
-                        ))}
-                      </dl>
-                    </div>
-
-
-                  </div>
-
-                  <DoctoralPanel key={scholar.id + activeAssignment?.id + scholar.panel.revision} scholar={scholar} refresh={invalidateAll} />
-                  <ResearchRecord scholar={scholar} />
-                  <h3 className="text-base font-semibold">Academic milestones</h3>
-                  <div className="grid gap-4 lg:grid-cols-2">
-                    {(
-                      [
-                        {
-                          type: 'FIRST_SEMESTER' as PhdEvaluationType,
-                          record: firstSem,
-                        },
-                        {
-                          type: 'COMPREHENSIVE_VIVA' as PhdEvaluationType,
-                          record: viva,
-                        },
-                      ] as const
-                    ).map(({ type, record }) => {
-                      const outcome = record?.outcome ?? 'PENDING';
-                      return (
-                        <div
-                          key={type}
-                          className="rounded-md border border-border bg-canvas p-4 flex flex-col justify-between gap-3"
-                        >
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-text-primary">
-                                {formatPhdEvalType(type)}
-                              </span>
-                              <Badge variant={OUTCOME_BADGE[outcome]}>
-                                {formatPhdOutcome(outcome)}
-                              </Badge>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
-                              {record?.evaluationDate && (
-                                <span className="font-mono">
-                                  {new Date(record.evaluationDate).toLocaleDateString('en-IN')}
-                                </span>
-                              )}
-                              {record?.isPublished && (
-                                <Badge variant="info" className="text-[10px]">
-                                  Published
-                                </Badge>
-                              )}
-                            </div>
-
-                            {record?.remarks && (
-                              <p className="text-xs text-text-secondary leading-relaxed">
-                                {record.remarks}
-                              </p>
-                            )}
-                          </div>
-
-                          {scholar.canRecordEvaluation && (!record?.isPublished || record.outcome === 'REVISED') && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => openPhdDrawer(scholar, type)}
-                              className="w-full"
-                            >
-                              <ClipboardEdit className="h-3.5 w-3.5" />
-                              {record?.outcome === 'REVISED' ? 'Re-evaluate Outcome' : 'Record Evaluation'}
-                            </Button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <ProgressReviews scholar={scholar} />
-                </div>
-              );
-            }}
+              {scholar => <ResearchRecord key={scholar.id} scholar={scholar} />}
             </AcademicDirectory>
           )}
         </div>
@@ -787,32 +493,6 @@ export function ProjectsPhdPage() {
                 onChange={(e) => setProjTerm(e.target.value)}
               />
             </div>
-            <div className="space-y-1">
-              <span className="text-xs font-semibold block">Review Panel Members (Optional)</span>
-              <div className="max-h-32 overflow-y-auto rounded-md border border-border p-2 space-y-1">
-                {(projMetaQuery.data?.faculty ?? []).map((f) => {
-                  const checked = projPanelIds.includes(f.user.id);
-                  return (
-                    <label key={f.id} className="flex items-center gap-2 text-xs cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) =>
-                          setProjPanelIds((prev) =>
-                            e.target.checked
-                              ? [...prev, f.user.id]
-                              : prev.filter((id) => id !== f.user.id)
-                          )
-                        }
-                      />
-                      <span>
-                        {f.user.fullName} ({f.department.code})
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => setCreateProjOpen(false)}>
                 Cancel
@@ -833,7 +513,7 @@ export function ProjectsPhdPage() {
       <Dialog open={Boolean(editProjectModal)} onOpenChange={(o) => !o && setEditProjectModal(null)}>
         <DialogContent className="max-w-md rounded-md">
           <DialogHeader>
-            <DialogTitle>Edit Project &amp; Review Panel</DialogTitle>
+            <DialogTitle>Project and guide</DialogTitle>
           </DialogHeader>
           <form
             onSubmit={(e) => {
@@ -871,32 +551,6 @@ export function ProjectsPhdPage() {
                 value={editProjTerm}
                 onChange={(e) => setEditProjTerm(e.target.value)}
               />
-            </div>
-            <div className="space-y-1">
-              <span className="text-xs font-semibold block">Review Panel Members</span>
-              <div className="max-h-36 overflow-y-auto rounded-md border border-border p-2 space-y-1">
-                {(projMetaQuery.data?.faculty ?? []).map((f) => {
-                  const checked = editProjPanelIds.includes(f.user.id);
-                  return (
-                    <label key={f.id} className="flex items-center gap-2 text-xs cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) =>
-                          setEditProjPanelIds((prev) =>
-                            e.target.checked
-                              ? [...prev, f.user.id]
-                              : prev.filter((id) => id !== f.user.id)
-                          )
-                        }
-                      />
-                      <span>
-                        {f.user.fullName} ({f.department.code})
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => setEditProjectModal(null)}>
@@ -1067,121 +721,6 @@ export function ProjectsPhdPage() {
         </div>
       )}
 
-      {/* RECORD PH.D. EVALUATION SLIDE-OVER DRAWER */}
-      {phdDrawer && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Record Ph.D. Evaluation"
-        >
-          <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
-            onClick={() => setPhdDrawer(null)}
-          />
-          <aside className="relative z-10 flex h-full w-full max-w-md flex-col bg-white dark:bg-canvas-surface shadow-2xl border-l border-slate-200 dark:border-border">
-            <div className="flex items-center justify-between border-b border-border px-6 py-4">
-              <div>
-                <Badge variant="navy">
-                  {formatPhdEvalType(phdDrawer.evaluationType)}
-                </Badge>
-                <h2 className="mt-1.5 text-base font-semibold text-text-primary">
-                  Record Ph.D. Evaluation
-                </h2>
-              </div>
-              <button
-                type="button"
-                aria-label="Close Ph.D. evaluation drawer"
-                onClick={() => setPhdDrawer(null)}
-                className="rounded-lg p-1.5 text-text-muted hover:bg-canvas-subtle"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
-              <div className="rounded-md border border-border bg-canvas p-3.5 space-y-1">
-                <div className="font-semibold text-text-primary">
-                  {phdDrawer.scholar.user.fullName}
-                </div>
-                <div className="tabular-nums text-text-muted">
-                  {phdDrawer.scholar.rollNumber} · {phdDrawer.scholar.department.code}
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-semibold text-text-secondary">Evaluation Outcome</label>
-                <SelectInput
-                  value={evalOutcome}
-                  onChange={(e) => setEvalOutcome(e.target.value as PhdEvaluationOutcome)}
-                >
-                  <option value="PASS">Pass</option>
-                  {!finalReview && <option value="REVISED">Revised (Resubmit)</option>}
-                  <option value="FAIL">Fail</option>
-                  {!finalReview && <option value="PENDING">Pending</option>}
-                </SelectInput>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-semibold text-text-secondary">Evaluation Date</label>
-                <Input
-                  type="date"
-                  value={evalDate}
-                  onChange={(e) => setEvalDate(e.target.value)}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-semibold text-text-secondary">Committee Remarks</label>
-                <textarea
-                  rows={4}
-                  value={evalRemarks}
-                  onChange={(e) => setEvalRemarks(e.target.value)}
-                  placeholder="Doctoral committee assessment remarks..."
-                  className="w-full rounded-md border border-border bg-canvas-surface px-3 py-2 text-xs text-text-primary"
-                />
-              </div>
-
-              <label className="flex items-center gap-2 rounded-lg border border-border bg-canvas p-3 cursor-pointer font-medium">
-                <input
-                  type="checkbox"
-                  disabled={finalReview}
-                  checked={evalPublish}
-                  onChange={(e) => setEvalPublish(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-[#0B1F3A]"
-                />
-                <span>Publish outcome to scholar</span>
-              </label>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="outline" onClick={() => setPhdDrawer(null)}>
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  disabled={evalPublish && evalOutcome === 'PENDING'}
-                  onClick={() => setConfirmPhdOpen(true)}
-                  className="bg-[#0B1F3A] text-white dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
-                >
-                  Record Outcome
-                </Button>
-              </div>
-            </div>
-          </aside>
-        </div>
-      )}
-
-      {confirmPhdOpen && phdDrawer && (
-        <ConfirmModal
-          open={true}
-          onOpenChange={setConfirmPhdOpen}
-          title="Confirm Ph.D. Evaluation Outcome"
-          description={`Record '${formatPhdOutcome(evalOutcome)}' for ${phdDrawer.scholar.user.fullName} (${formatPhdEvalType(phdDrawer.evaluationType)})?`}
-          confirmLabel="Confirm & Save"
-          isLoading={recordPhdEvalMutation.isPending}
-          onConfirm={() => recordPhdEvalMutation.mutate()}
-        />
-      )}
     </div>
   );
 }

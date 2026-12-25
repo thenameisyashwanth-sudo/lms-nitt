@@ -1,3 +1,22 @@
+## Current LMS responsibilities (24 December 2026)
+
+The React client and Express API use PostgreSQL. The common records in `server/src/services/campusRecords.ts` are local sample projections. The institute schema, credentials and live interfaces are pending. A stored decision is not a message sent to an external system.
+
+| Area | Current responsibility |
+| --- | --- |
+| Identity | Admin manages accounts and appointments. The selected appointment limits the dashboard, reports, activity and data access. Director and Registrar logins remain disabled. |
+| Courses | The 2025 catalogue separates 1,186 courses from 1,306 programme entries. Teaching and class lists use offerings and enrolments. |
+| Materials | Assigned faculty uploads publish directly to enrolled students. Versioning and withdrawal remain available. |
+| Attendance | Faculty select date and time and save present/absent drafts. Students see only their entries. Department HoDs have read-only access. No CR workflow. MIS holds the official register. |
+| Results | Students and scholars see their own published current-term sample marks in development and tests. Production uses the Student MIS link until live integration. Local marks entry remains disabled. |
+| Timetable | The Timetable team manages and publishes schedules. LMS displays sample published data by role and supports exports. Only the department HoD can move an entire working day locally. |
+| Calendar | Dean Academics manages events and holidays. Other users see events for their scope. |
+| Projects and Ph.D. | The HoD assigns UG/PG project guides only. The Ph.D. system owns doctoral guide and co-guide allotment, committees and research workflows. The LMS displays scoped registration, supervision, committee and timeline data from local samples pending common database access. No research stages, prescribed courses or evaluations are provided. |
+
+## Historical specification
+
+The following notes describe earlier versions. The current responsibilities above take precedence where workflows changed. Legacy routes, tables and permission names may still exist for compatibility.
+
 # LMS-NITT — Master Technical & Functional Specification
 
 **Target Deployment:** Production institutional Learning Management System for National Institute of Technology, Tiruchirappalli (NIT Trichy).  
@@ -18,7 +37,8 @@
 1. **Identity & Authorization:** Users, Roles (`STUDENT`, `FACULTY`, `HOD`, `DEAN_ACADEMICS`, `ADMIN`), Permissions, Scoped Assignments, Explicit Delegations, Audit Logs.
 2. **Academic Master Data:** Departments, Programmes, Academic Years, Semesters, Courses, Course Offerings, Students, Faculty, Enrolments.
 3. **Learning Materials:** Immediate publication of assigned faculty uploads to enrolled students, immutable file versions (`v1`, `v2`...), publish/unpublish lifecycle, policy-driven archive/retention, authenticated downloads.
-4. **Timetable Management:** The department HoD prepares and submits the timetable. The Dean (Academics) approves or returns it. Only the department HoD publishes after approval. The Dean handles withdrawals and change requests. Faculty, room and batch conflicts block submission and publication.
+4. **Timetable:** Role-specific viewing, export and department-wide working-day moves.
+
 5. **Assessment, Projects & Ph.D. Viva:** Institute assessment configuration, course assessment components (editable before lock), marks entry, lock/approve/finalize, publication, post-publish correction request workflow, project review scheduling & panel grading, first-semester Ph.D. evaluation & comprehensive viva outcomes.
 6. **Administration:** Event-driven notifications, LMS settings, scoped audit log viewer, scoped administrative & assessment report exports.
 
@@ -56,13 +76,8 @@ Legend: `V` View · `C` Create · `E` Edit · `D` Delete/Archive (policy) · `A`
 | Operation | Student | Faculty | HoD | Dean Academics | Admin |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | View published timetable | V: own schedule | V: teaching schedule | V: department | V: institute | Technical support |
-| Create timetable draft | - | - | C: assigned department | - | - |
-| Edit draft | - | - | E: assigned department | - | - |
-| Submit timetable | - | - | Assigned department | - | - |
-| Approve/reject timetable | - | - | - | A: institute | - |
-| Publish timetable | - | - | P: assigned department after Dean approval | - | - |
-| Request timetable change | C: request only | C: request only | C | Review only | - |
-| Delete/withdraw published version | — | — | — | Authorized withdrawal | — |
+| Move a full working day | - | - | Assigned department | - | - |
+| Manage weekly schedule or individual changes | - | - | - | - | - |
 | Export timetable | Own schedule | Own schedule | Department | Institute | Technical support |
 
 ### Table D: Assessments, Marks, Projects & Ph.D. Viva
@@ -98,12 +113,7 @@ Legend: `V` View · `C` Create · `E` Edit · `D` Delete/Archive (policy) · `A`
 - Downloads are streamed through `GET /api/materials/:id/versions/:versionId/download` after verifying enrolment/assignment/oversight (never via public static folder).
 
 ### 4.2 Timetable
-- HoD creates a departmental draft (`DRAFT`) and submits it for Dean review (`SUBMITTED`).
-- The Dean approves (`DEAN_APPROVED`) or returns it (`DEAN_REJECTED`) for revision and resubmission.
-- Only the department HoD publishes (`PUBLISHED`). The Dean may withdraw a published timetable with a reason (`WITHDRAWN`).
-- These drafting, submission, approval and publication duties cannot be delegated. The drafting setting may pause preparation and submission. It never transfers them to the Dean.
-- Conflict Engine validates three clash types before submission: `FACULTY_CLASH`, `ROOM_CLASH`, `BATCH_CLASH`.
-- Blocking conflicts prevent `SUBMITTED` or `PUBLISHED` transitions.
+- The Timetable team owns all weekly revisions. A department HoD may move all classes from one date to another without approval. The recurring schedule is unchanged.
 
 ### 4.3 Semester Marks & Corrections
 - **Assessment Component:** `OPEN` (editable by Faculty) → `LOCKED` (editing blocked).

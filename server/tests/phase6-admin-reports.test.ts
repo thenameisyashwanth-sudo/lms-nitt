@@ -221,7 +221,7 @@ describe('LMS-NITT Phase 6 — Module 6: Notifications, Administrative Reports &
     expect(auditEntry).not.toBeNull();
   });
 
-  it('6. DEAN_ACADEMICS receives non-empty institute-wide data across timetables, corrections, projects, Ph.D. scholars, and dashboard summary', async () => {
+  it('6. DEAN_ACADEMICS receives non-empty institute-wide data across timetables, projects, Ph.D. scholars, and dashboard summary', async () => {
     const authHeader = { Authorization: `Bearer ${dean.token}` };
 
     const [ttRes, corrRes, projRes, phdRes, dashRes] = await Promise.all([
@@ -238,14 +238,7 @@ describe('LMS-NITT Phase 6 — Module 6: Notifications, Administrative Reports &
     expect(Array.isArray(ttRes.body.data.entries)).toBe(true);
     expect(ttRes.body.data.entries.length).toBeGreaterThanOrEqual(10);
 
-    expect(corrRes.status).toBe(200);
-    expect(Array.isArray(corrRes.body.data)).toBe(true);
-    expect(corrRes.body.data.length).toBeGreaterThanOrEqual(1);
-    expect(
-      (corrRes.body.data as Array<{ previousMarks: number | null; requestedMarks: number }>).some(
-        (c) => c.previousMarks === 17.5 && c.requestedMarks === 18.5
-      )
-    ).toBe(true);
+    expect(corrRes.status).toBe(403);
 
     expect(projRes.status).toBe(200);
     expect(Array.isArray(projRes.body.data.projects)).toBe(true);
@@ -264,7 +257,7 @@ describe('LMS-NITT Phase 6 — Module 6: Notifications, Administrative Reports &
     expect(scholarEmails).toContain('phd2.cse@nitt.edu');
 
     expect(dashRes.status).toBe(200);
-    expect(dashRes.body.data.counts.activeCorrectionRequests).toBeGreaterThanOrEqual(1);
+    expect(dashRes.body.data.counts).not.toHaveProperty("activeCorrectionRequests");
     expect(dashRes.body.data.counts.activeProjects).toBeGreaterThanOrEqual(1);
     expect(dashRes.body.data.counts.phdScholarsInScope).toBeGreaterThanOrEqual(2);
     expect(dashRes.body.data.timetableGovernance.publishedTimetables).toBeGreaterThanOrEqual(1);

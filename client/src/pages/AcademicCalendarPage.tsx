@@ -72,7 +72,7 @@ type Item = {
 type Data = {
   items: Item[];
   departments: { id: string; code: string; name: string }[];
-  semesters: { id: string; name: string }[];
+  semesters: { id: string; name: string; startDate: string; endDate: string; isActive: boolean }[];
   canManage: boolean;
   canSync: boolean;
   institute: boolean;
@@ -94,10 +94,11 @@ const byPriority = (a: Item, b: Item) =>
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const semesterMonthsFrom = (baseFirst: string) => {
+const semesterMonthsFrom = (baseFirst: string, end: string) => {
   const y = Number(baseFirst.slice(0, 4));
   const m = Number(baseFirst.slice(5, 7)) - 1;
-  return Array.from({ length: 6 }, (_, i) => {
+  const length = (Number(end.slice(0,4)) - y) * 12 + Number(end.slice(5,7)) - m;
+  return Array.from({ length }, (_, i) => {
     const d = new Date(Date.UTC(y, m + i, 1));
     return d.toISOString().slice(0, 7);
   });
@@ -149,21 +150,34 @@ export default function AcademicCalendarPage() {
   const last = shift(month(1), -1);
   const year = Number(first.slice(0, 4));
 
-  const params = new URLSearchParams({ from: first, to: last });
+  const [termId, setTermId] = useState('');
+  const monthQuery = useQuery({
+    queryKey: ['academic-calendar', user?.id, activeAssignment?.id, first, 'std'],
+    queryFn: async () => (await apiRequest<Data>('/calendar?from=' + first + '&to=' + shift(last, 90))).data,
+    refetchInterval: 30000,
+  });
+  const terms = monthQuery.data?.semesters ?? [];
+  const term = terms.find(t => t.id === termId)
+    ?? terms.find(t => t.startDate.slice(0,10) <= selected && selected <= t.endDate.slice(0,10))
+    ?? terms.find(t => t.isActive) ?? terms[0];
+  const semesterPrint = view === 'Full semester';
+  const from = semesterPrint && term ? term.startDate.slice(0,10) : first;
+  const to = semesterPrint && term ? term.endDate.slice(0,10) : last;
+  const termQuery = useQuery({
+    queryKey: ['academic-calendar', user?.id, activeAssignment?.id, 'semester', from, to],
+    enabled: semesterPrint && !!term,
+    queryFn: async () => (await apiRequest<Data>('/calendar?from=' + from + '&to=' + to)).data,
+    refetchInterval: 30000,
+  });
+  const query = semesterPrint && term ? termQuery : monthQuery;
+  const data = query.data;
+  const params = new URLSearchParams({ from, to });
+  if (view === 'Academic windows') params.set('windows','1');
   if (department) params.set('departmentId', department);
   if (category) params.set('category', category);
   if (source) params.set('source', source);
   if (search.trim()) params.set('search', search.trim());
 
-  const queryRangeTo = view === 'Full semester' ? shift(first, 190) : shift(last, 90);
-  const query = useQuery({
-    queryKey: ['academic-calendar', user?.id, activeAssignment?.id, first, view === 'Full semester' ? 'sem' : 'std'],
-    queryFn: async () =>
-      (await apiRequest<Data>('/calendar?from=' + first + '&to=' + queryRangeTo)).data,
-    refetchInterval: 30000,
-  });
-
-  const data = query.data;
   const matching = (data?.items ?? []).filter(
     (e) =>
       (!source || e.source === source) &&
@@ -172,7 +186,7 @@ export default function AcademicCalendarPage() {
   );
   const filtered = matching.filter((e) => !category || e.category === category);
   const events = view === 'Full semester' ? filtered : filtered.filter((e) => e.startDate <= last);
-  const monthEvents = matching.filter((e) => e.startDate <= last);
+  const monthEvents = semesterPrint ? matching : matching.filter((e) => e.startDate <= last);
   const onDay = (d: string) => events.filter((e) => e.startDate <= d && e.endDate >= d);
   const dayItems = onDay(selected).sort((a, b) => Number(b.id === focus) - Number(a.id === focus));
   const upcoming = filtered.filter((e) => e.endDate >= today).slice(0, 6);
@@ -188,6 +202,7 @@ export default function AcademicCalendarPage() {
     setShowDay(true);
   }
 
+  const [allPeriods, setAllPeriods] = useState(false);
   const periods = events.filter(e => e.startDate !== e.endDate && e.category !== 'GOVT_HOLIDAY');
 
   function open(item: Item | null) {
@@ -359,7 +374,6 @@ export default function AcademicCalendarPage() {
             ['EXAM_WINDOW', 'PG_REVIEW', 'BTP_HONOURS_REVIEW', 'SEMESTER_DATE'].includes(e.category),
         );
   const weeks = Array.from({ length: days.length / 7 }, (_, i) => i);
-  const semesterPrint = view === 'Full semester';
   const printCell = (date: string) => (
     <td key={date}>
       <strong>{semesterPrint ? DAY_SHORT[new Date(date).getUTCDay()] : Number(date.slice(-2))}</strong>
@@ -369,7 +383,7 @@ export default function AcademicCalendarPage() {
     </td>
   );
 
-  const semesterMonths = semesterMonthsFrom(first);
+  const semesterMonths = semesterMonthsFrom(from, to);
   return (
     <div className="academic-cal space-y-6">
       {/* Executive Header */}
@@ -395,7 +409,7 @@ export default function AcademicCalendarPage() {
         <div className="cal-header-actions no-print">
           <button
             type="button"
-            className="cal-ghost-btn"
+            className="cal-ghost-btn" disabled={!data || query.isError || (semesterPrint && !term)}
             onClick={() =>
               downloadAuthorizedFile('/calendar/export.ics?' + params, 'academic-calendar.ics').catch(
                 (e) => setError(e.message),
@@ -405,7 +419,7 @@ export default function AcademicCalendarPage() {
             <Download />
             Export .ics
           </button>
-          <button type="button" className="cal-ghost-btn" disabled={!data||query.isError} onClick={() => window.print()}>
+          <button type="button" className="cal-ghost-btn" disabled={!data || query.isError || (semesterPrint && !term)} onClick={() => window.print()}>
             <Printer />
             Print / PDF
           </button>
@@ -442,8 +456,7 @@ export default function AcademicCalendarPage() {
       <div className="calendar-print" data-semester={semesterPrint}>
         <p>National Institute of Technology, Tiruchirappalli · Academic Calendar</p>
         <h2>
-          {format(first, { month: 'long', year: 'numeric' })}
-          {semesterPrint && ' – ' + format(month(5), { month: 'long', year: 'numeric' })} · {data?.context}
+          {semesterPrint ? term?.name + ' · ' + from + ' – ' + to : format(first, { month: 'long', year: 'numeric' })} · {data?.context}
         </h2>
         {view === 'Month' ? (
           <table>
@@ -462,7 +475,7 @@ export default function AcademicCalendarPage() {
             <tbody>{Array.from({length: 31}, (_, i) => (
               <tr key={i}>
                 <th>{i + 1}</th>
-                {semesterMonths.map(ym => i >= daysInMonth(ym)
+                {semesterMonths.map(ym => i >= daysInMonth(ym) || ym + '-' + String(i+1).padStart(2,'0') < from || ym + '-' + String(i+1).padStart(2,'0') > to
                   ? <td key={ym} />
                   : printCell(ym + '-' + String(i + 1).padStart(2, '0')))}
               </tr>
@@ -499,7 +512,14 @@ export default function AcademicCalendarPage() {
       {/* Unified Controls & Interactive Legend */}
       <section className="cal-panel no-print">
         <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-          <div className="flex items-center gap-2.5">
+          {semesterPrint ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <select aria-label="Semester" className="cal-field" value={term?.id ?? ''} onChange={e => setTermId(e.target.value)}>
+                {terms.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+              <span className="text-sm text-text-secondary">{term ? from + ' – ' + to : 'No semester available'}</span>
+            </div>
+          ) : <div className="flex items-center gap-2.5">
             <button
               type="button"
               className="cal-nav-btn"
@@ -522,11 +542,11 @@ export default function AcademicCalendarPage() {
             <button type="button" className="cal-today-pill ml-1" onClick={() => choose(today)}>
               Today
             </button>
-          </div>
+          </div>}
 
           <div className="cal-segmented" role="group" aria-label="Calendar view">
             {views.map((v) => (
-              <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>
+              <button key={v} type="button" aria-pressed={view === v} onClick={() => { if (v !== 'Full semester') setTermId(''); setView(v); }}>
                 {v}
               </button>
             ))}
@@ -604,7 +624,10 @@ export default function AcademicCalendarPage() {
             <>
             {periods.length > 0 && (
               <div className="cal-periods">
-                {periods.map(e => (
+                {periods.length > 2 && <button type="button" aria-expanded={allPeriods} onClick={() => setAllPeriods(!allPeriods)}>
+                  {allPeriods ? 'Show fewer' : 'Show all ' + periods.length + ' ongoing activities'}
+                </button>}
+                {periods.slice(0, allPeriods ? periods.length : 2).map(e => (
                   <button key={e.id} type="button" data-cat={e.category}
                     onClick={() => inspectDate(e.startDate < first ? first : e.startDate, e.id)}>
                     <strong>{format(e.startDate)} – {format(e.endDate)}</strong>
@@ -699,7 +722,7 @@ export default function AcademicCalendarPage() {
             </table>
             </>
           ) : view === 'Full semester' ? (
-            <div className="cal-sem-wrap" tabIndex={0} role="region" aria-label="Full semester calendar matrix">
+            !term ? <p className="p-5">No semester is configured.</p> : <div className="cal-sem-wrap" tabIndex={0} role="region" aria-label="Full semester calendar matrix">
               <table className="cal-sem-table">
                 <thead>
                   <tr>
@@ -724,6 +747,7 @@ export default function AcademicCalendarPage() {
                             return <td key={ym} className="cal-sem-blank" />;
                           }
                           const iso = `${ym}-${dd}`;
+                          if (iso < from || iso > to) return <td key={ym} className="cal-sem-blank" />;
                           const dow = new Date(iso + 'T00:00:00Z').getUTCDay();
                           const weekend = dow === 0 || dow === 6;
                           const cellEvents = onDay(iso).sort(byPriority);

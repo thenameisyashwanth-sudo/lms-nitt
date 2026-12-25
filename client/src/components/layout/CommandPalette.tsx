@@ -1,3 +1,4 @@
+import { canViewAttendance } from '@/lib/utils';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -92,7 +93,7 @@ export function CommandPalette({
 
     list.push({ id: 'nav-calendar', label: 'Academic Calendar', section: 'Navigation', keywords: 'dates holidays',
       icon: <BookOpen className="h-4 w-4" />, action: () => navigate('/academic-calendar') });
-    if(activeAssignment?.roleCode==='HOD'||hasPermission('material:view_published')) list.push({id:'nav-attendance',label:'Attendance',section:'Navigation',keywords:'attendance register',icon:<CalendarDays className='h-4 w-4'/>,action:()=>navigate('/attendance')});
+    if(canViewAttendance(activeAssignment)) list.push({id:'nav-attendance',label:'Attendance',section:'Navigation',keywords:'attendance register',icon:<CalendarDays className='h-4 w-4'/>,action:()=>navigate('/attendance')});
     if(hasPermission('material:view_published')||hasPermission('material:view_metadata')){
       list.splice(1,0,{
         id: 'nav-materials',
@@ -122,9 +123,9 @@ export function CommandPalette({
     ) {
       list.splice(3, 0, {
         id: 'nav-assessments',
-        label: 'Assessments & Marks',
+        label: 'Marks & Results',
         section: 'Navigation',
-        keywords: 'assessments marks results grades corrections cycle test',
+        keywords: 'MIS marks results grades',
         icon: <ClipboardCheck className="h-4 w-4" />,
         action: () => navigate('/assessments'),
       });
@@ -139,9 +140,7 @@ export function CommandPalette({
       (hasPermission('project:view_own_results') ||
         hasPermission('project:schedule_review') ||
         hasPermission('project:grade_review') ||
-        hasPermission('phd:view_own_evaluation') ||
-        hasPermission('phd:record_first_semester') ||
-        hasPermission('phd:record_comprehensive_viva'))
+        hasPermission('phd:view'))
     ) {
       list.splice(4, 0, {
         id: 'nav-projects-phd',
@@ -150,7 +149,7 @@ export function CommandPalette({
         keywords:
           projectsLabel === 'Projects'
             ? 'projects reviews panel viva'
-            : 'projects reviews panel phd doctoral viva comprehensive',
+            : 'projects guides phd research doctoral committee',
         icon: <Award className="h-4 w-4" />,
         action: () => navigate('/projects-phd'),
       });

@@ -354,8 +354,8 @@ export function formatDayName(dayOfWeek: number, short = false): string {
 }
 
 const TIMETABLE_STATUS_LABELS: Record<TimetableStatus, string> = {
-  DRAFT: 'Draft',
-  SUBMITTED: 'Submitted',
+  DRAFT: 'Awaiting review',
+  SUBMITTED: 'Awaiting review',
   DEAN_APPROVED: 'Dean approved',
   DEAN_REJECTED: 'Returned by Dean',
   HOD_APPROVED: 'HoD Approved',
@@ -474,7 +474,13 @@ export function getProjectsModuleLabel(
 ): string {
   if (assignment?.scopeType === 'PHD_COMMITTEE') return 'Doctoral Committee';
   if (assignment?.roleCode === 'STUDENT') {
-    return programmeLevel === 'PHD' ? 'Ph.D. Research' : 'Projects';
+    return programmeLevel === 'PHD' ? 'My Research' : 'Projects';
   }
-  return 'Projects & Ph.D.';
+  return 'Projects & Research';
+}
+
+export function canViewAttendance(a?: { roleCode: string; scopeType: string } | null) {
+  if (!a || ['PHD_COMMITTEE', 'PROJECT_PANEL'].includes(a.scopeType)) return false;
+  return a.roleCode === 'STUDENT' || a.roleCode === 'FACULTY'
+    || (a.roleCode === 'HOD' && a.scopeType === 'DEPARTMENT');
 }
