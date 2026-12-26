@@ -30,6 +30,7 @@ type Slot = {
   canRequest: boolean;
   cancelled: boolean;
   changeId?: string;
+  targetDate?: string;
   newDate?: string;
   actionType?: string;
 };
@@ -63,6 +64,10 @@ export function DayChanges({ department, semester }: { department: string; semes
   });
 
   const data = query.data;
+  // A full-day move acts on the original published slots, never on search results.
+  const canMoveDay = hod && query.isSuccess && data?.entries.some(
+    s => !s.changeId && !s.cancelled && (!semester || semester === s.semesterId)
+  );
   const rows = useMemo(() => {
     const base = data?.entries.filter((s) => !semester || semester === s.semesterId) ?? [];
     const q = slotSearch.trim().toLowerCase();
@@ -153,7 +158,7 @@ export function DayChanges({ department, semester }: { department: string; semes
             >
               Today
             </Button>
-            {hod && rows.length > 0 && (
+            {canMoveDay && (
               <Button
                 type="button"
                 size="sm"
@@ -271,16 +276,7 @@ export function DayChanges({ department, semester }: { department: string; semes
                       <Badge variant="default">Sec {s.section}</Badge>
                       {s.changeId && (
                         <Badge variant={s.cancelled ? 'danger' : 'warning'}>
-                          {s.actionType === 'SUBSTITUTE_FACULTY'
-                            ? 'Substitute instructor'
-                            : s.cancelled
-                            ? s.newDate
-                              ? `Moved to ${s.newDate}`
-                              : 'Cancelled'
-                            : s.actionType === 'SWAP_ROOM'
-                            ? 'Room changed'
-                            : 'Rescheduled'}{' '}
-                          · {date} only
+                          {s.cancelled ? `Moved to ${s.newDate}` : `Moved from ${s.targetDate}`}
                         </Badge>
                       )}
                     </div>
@@ -305,7 +301,7 @@ export function DayChanges({ department, semester }: { department: string; semes
 
           {rows.some((s) => s.changeId) && (
             <p className="text-xs text-text-muted">
-              Temporary adjustment shown above. The regular weekly timetable resumes next week.
+              This move does not change the recurring weekly timetable.
             </p>
           )}
         </CardContent>
@@ -329,12 +325,19 @@ export function DayChanges({ department, semester }: { department: string; semes
             onSubmit={(e) => {
               e.preventDefault();
               const fields = Object.fromEntries(new FormData(e.currentTarget));
+              if (fields.newDate === date) {
+                setError('Choose a different date for the working day.');
+                return;
+              }
               void submit('/direct', {targetDate:date,actionType:'FULL_DAY',
                 ...fields,
               });
             }}
           >
-              <label>
+            <p className="text-sm text-text-secondary">
+              All regularly scheduled classes in your department will move, including classes hidden by filters.
+            </p>
+            <label>
                 New date
               <input type="date" required name="newDate" />
               </label>

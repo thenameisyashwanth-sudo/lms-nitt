@@ -327,6 +327,7 @@ export function LearningMaterialsPage() {
       invalidateAll();
       setDrawerPanel('none');
       setArchiveReason('');
+      setSelectedId(null);
       toast('Material archived', { variant: 'success' });
     },
     onError: handleMutationError,

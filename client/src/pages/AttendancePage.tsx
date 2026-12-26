@@ -60,7 +60,7 @@ const alertText = 'text-sm font-medium text-[#BE123C] dark:text-[#FDA4AF]';
 const fieldLabel = 'grid gap-1.5 text-xs font-semibold text-text-secondary';
 
 function summary(s: Summary) {
-  return s.totalSessions ? s.attendedCount + ' of ' + s.totalSessions + ' classes attended' : 'No draft entries yet';
+  return s.totalSessions ? `${s.attendedCount} of ${s.totalSessions} ${s.totalSessions === 1 ? 'class' : 'classes'} attended` : 'No draft entries yet';
 }
 
 function splitTokens(raw: string): string[] {
@@ -75,7 +75,7 @@ function matchRoster(tokens: string[], roster: RosterStudent[]) {
   const seen = new Set<string>();
   const issues: MatchIssue[] = [];
 
-  for (const token of tokens) {
+  for (const token of new Set(tokens)) {
     const exact = roster.filter((r) => r.rollNumber.toUpperCase() === token);
     const suffix =
       exact.length > 0
@@ -283,6 +283,11 @@ export default function Attendance() {
     ev.preventDefault();
     if (date > maxDate) {
       setError('Attendance cannot be marked for a future date.');
+      return;
+    }
+    if (found.issues.length) {
+      setError('Resolve the unmatched or ambiguous roll numbers, or clear Quick entry before saving.');
+      quickRef.current?.focus();
       return;
     }
     if (found.matched.length > 0) {
@@ -681,6 +686,7 @@ export default function Attendance() {
             );
             mark(next);
             setMode(listKind);
+            setQuick('');
             setError('');
           }}
         />
@@ -728,9 +734,14 @@ export default function Attendance() {
             }}
           >
             <strong>{c.label}</strong>
-                {head?<><p>{c.instructors.join(", ")||"Instructor pending"}</p><p>{c.enrolledCount} enrolled · {c.totalSessions} draft sessions</p></>:teacher ? (
+            {head ? (
+              <>
+                <p>{c.instructors.join(", ") || "Instructor pending"}</p>
+                <p>{c.enrolledCount} enrolled · {c.totalSessions} draft {c.totalSessions === 1 ? 'session' : 'sessions'}</p>
+              </>
+            ) : teacher ? (
               <p>
-                {c.enrolledCount} enrolled · {c.totalSessions} sessions
+                {c.enrolledCount} enrolled · {c.totalSessions} {c.totalSessions === 1 ? 'session' : 'sessions'}
               </p>
             ) : (
               <>
@@ -843,7 +854,8 @@ function CsvUploadDialog({
     }
     try {
       const text = await f.text();
-      const tokens = splitTokens(text).filter((t) => /\d/.test(t));
+      const tokens = splitTokens(text.replace(/^\s*"?roll[ _-]*(?:no\.?|number)"?(?=[\s,;]|$)/i, ''))
+        .map(t => t.replace(/^"(.*)"$/, '$1'));
       const res = matchRoster(tokens, roster);
       if (!res.matched.length && !res.issues.length) {
         setErr('No roll numbers found in this file.');
@@ -909,7 +921,10 @@ function CsvUploadDialog({
                   ))}
                 </ul>
               )}
-              {file.issues.length > 0 && <MatchIssues issues={file.issues} />}
+              {file.issues.length > 0 && <>
+                <MatchIssues issues={file.issues} />
+                <p role="alert">Correct the roll list and upload it again before applying attendance.</p>
+              </>}
             </div>
           )}
           <div className="flex flex-wrap justify-end gap-2 pt-2">
@@ -918,7 +933,7 @@ function CsvUploadDialog({
             </Button>
             <Button
               type="button"
-              disabled={!file?.matched.length}
+              disabled={!file?.matched.length || file.issues.length > 0}
               onClick={() => {
                 onApply(
                   file!.matched.map((m) => m.studentId),

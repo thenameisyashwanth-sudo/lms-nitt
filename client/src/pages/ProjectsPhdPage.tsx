@@ -447,8 +447,8 @@ export function ProjectsPhdPage() {
             className="space-y-3.5"
           >
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Project Title</label>
-              <Input
+              <label htmlFor="new-project-project-title" className="text-xs font-semibold">Project Title</label>
+              <Input id="new-project-project-title"
                 required
                 value={projTitle}
                 onChange={(e) => setProjTitle(e.target.value)}
@@ -456,8 +456,8 @@ export function ProjectsPhdPage() {
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Student</label>
-              <SelectInput
+              <label htmlFor="new-project-student" className="text-xs font-semibold">Student</label>
+              <SelectInput id="new-project-student"
                 required
                 value={projStudentId}
                 onChange={(e) => setProjStudentId(e.target.value)}
@@ -471,8 +471,8 @@ export function ProjectsPhdPage() {
               </SelectInput>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Supervisor</label>
-              <SelectInput
+              <label htmlFor="new-project-supervisor" className="text-xs font-semibold">Supervisor</label>
+              <SelectInput id="new-project-supervisor"
                 required
                 value={projSupervisorId}
                 onChange={(e) => setProjSupervisorId(e.target.value)}
@@ -486,8 +486,8 @@ export function ProjectsPhdPage() {
               </SelectInput>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Academic Term</label>
-              <Input
+              <label htmlFor="new-project-academic-term" className="text-xs font-semibold">Academic Term</label>
+              <Input id="new-project-academic-term"
                 required
                 value={projTerm}
                 onChange={(e) => setProjTerm(e.target.value)}
@@ -523,16 +523,16 @@ export function ProjectsPhdPage() {
             className="space-y-3.5"
           >
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Project Title</label>
-              <Input
+              <label htmlFor="edit-project-project-title" className="text-xs font-semibold">Project Title</label>
+              <Input id="edit-project-project-title"
                 required
                 value={editProjTitle}
                 onChange={(e) => setEditProjTitle(e.target.value)}
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Supervisor</label>
-              <SelectInput
+              <label htmlFor="edit-project-supervisor" className="text-xs font-semibold">Supervisor</label>
+              <SelectInput id="edit-project-supervisor"
                 required
                 value={editProjSupId}
                 onChange={(e) => setEditProjSupId(e.target.value)}
@@ -545,8 +545,8 @@ export function ProjectsPhdPage() {
               </SelectInput>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-semibold">Academic Term</label>
-              <Input
+              <label htmlFor="edit-project-academic-term" className="text-xs font-semibold">Academic Term</label>
+              <Input id="edit-project-academic-term"
                 required
                 value={editProjTerm}
                 onChange={(e) => setEditProjTerm(e.target.value)}

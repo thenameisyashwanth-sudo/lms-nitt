@@ -926,7 +926,7 @@ export function DashboardPage() {
                         to="/timetable"
                         className="font-semibold text-[#0F294A] dark:text-[#38BDF8] hover:underline tabular-nums"
                       >
-                        {todaysEntries.length} session(s)
+                        {todaysEntries.length} {todaysEntries.length === 1 ? 'session' : 'sessions'}
                       </Link>
                     </div>
                   </>
