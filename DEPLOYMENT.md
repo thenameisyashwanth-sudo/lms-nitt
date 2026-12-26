@@ -1,54 +1,31 @@
-# LMS-NITT — Production Deployment Guide (NIT Tiruchirappalli)
+# LMS-NITT deployment guide
 
-This guide covers deploying **LMS-NITT** (`https://lms.nitt.edu`) on institutional servers using Docker Compose, Nginx TLS termination, PostgreSQL migrations, and automated daily backups.
+This guide describes the checked-in [Compose configuration](docker-compose.yml) on a Linux host with Docker Compose v2, Nginx and an approved HTTPS hostname. The examples use `lms.nitt.edu` as a placeholder. Confirm DNS and certificate paths with the institute before use.
 
----
+**Deployment status.** The stack starts its own PostgreSQL 16 database. Starting the containers does not connect the LMS to the institute database, MIS, the Timetable website or the Ph.D. Scholar Lifecycle website. See [integration requirements](README.md#institute-integrations). Never run LMS migrations or demo seeding against a shared institute database.
 
-## 1. Pre-Deployment Production `.env` Checklist
+## 1. Configure the release
 
-Create a root `.env` file (copied from `.env.example`) and ensure **every** value below is configured for production:
+Run commands from the repository root. Start with `.env.example` for a new installation. Preserve existing settings on upgrades. Restrict access to the root `.env` and keep secrets out of Git and logs.
 
-| Variable | Production Requirement |
-| :--- | :--- |
-| `NODE_ENV` | `production` |
-| `PORT` | `4000` |
-| `DATABASE_URL` | Strong PostgreSQL connection string (`postgresql://lms_user:<strong-pass>@postgres:5432/lms_nitt?schema=public`) |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | Non-default strong credentials matching `DATABASE_URL` |
-| `CORS_ORIGIN` | `https://lms.nitt.edu` (exact HTTPS origin, no wildcards) |
-| `TRUST_PROXY` | `true` (required behind Nginx reverse proxy for rate limiting & client IP logging) |
-| `JWT_ACCESS_SECRET` | Cryptographically random 64-byte hex string (`openssl rand -hex 32`) |
-| `JWT_REFRESH_SECRET` | Separate cryptographically random 64-byte hex string (`openssl rand -hex 32`) |
-| `JWT_ACCESS_EXPIRES_IN` | `15m` |
-| `JWT_REFRESH_EXPIRES_DAYS` | `7` |
-| `COOKIE_SECURE` | `true` (enforces `Secure` flag on HTTP-only refresh cookies over HTTPS) |
-| `VITE_API_URL` | `https://lms.nitt.edu/api/v1` (or `/api/v1` when proxied on same origin) |
-| `VITE_SHOW_DEV_ACCOUNTS` | **`false`** (strictly disable developer quick sign-in box in production) |
-| `SMTP_HOST` / `SMTP_PORT` | Institutional SMTP relay host & TLS port (`587` or `465`) for email OTP codes |
-| `SMTP_FROM` | Official sender address (required whenever `SMTP_HOST` is set, e.g., `lms-noreply@nitt.edu`) |
-| `SMTP_USER` / `SMTP_PASSWORD` | Paired SMTP relay credentials (omit both if using IP-allowlisted internal campus relay) |
+| Setting | Compose behaviour and operator action |
+| --- | --- |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Choose credentials and a database name before first startup. Compose constructs the API's `DATABASE_URL` using host `postgres`, port 5432 and schema `public`. A root `DATABASE_URL` does not override this. Use URL-safe values because interpolation does not encode them. |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | Generate two independent secrets. Run `openssl rand -hex 32` twice, once per secret. Each output represents 32 bytes as 64 hex characters. Replace all example values. |
+| `JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_DAYS` | Defaults are `15m` and `7`. |
+| `CORS_ORIGIN` | Set the exact browser origin, for example `https://lms.nitt.edu`, without a trailing slash. |
+| `COOKIE_SECURE`, `TRUST_PROXY` | Set both to `true` for the HTTPS proxy below. The server trusts one proxy hop. Revisit this if the network layout changes. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` | Configure the authorised relay and sender for real password emails. The default port is 587. Port 465 uses implicit TLS. Verify delivery before enabling password recovery. |
+| `SMTP_USER`, `SMTP_PASSWORD` | Set both or omit both if the relay allows it. |
+| `STUDENT_RECORDS_ENABLED` | Leave `false`. This release blocks student-record office routes and excludes Director and Registrar appointments regardless of this flag. |
 
-> **Security Note:** Never commit `.env`, `server/.env`, or `client/.env` to version control. Ensure `server/storage/materials/` is persisted on a backed-up volume outside any public static directory.
+Compose sets the API to `NODE_ENV=production` and `PORT=4000`. The client image builds with `VITE_API_URL=/api/v1` and `VITE_SHOW_DEV_ACCOUNTS=false`. Changes to frontend build settings require rebuilding the image. Development sample marks are unavailable in production. Students use the Student MIS link.
 
----
+## 2. Prepare the database and start the services
 
-## 2. Docker Compose Setup
+Before upgrading an existing deployment, record the current release, check free disk space and complete the [paired backup](#5-back-up-and-restore-postgresql-and-material-files-together). Stop application writes during the upgrade. The API automatically applies pending migrations at startup.
 
-1. Build and start PostgreSQL, API server, and web client containers:
-   ```bash
-   docker compose up --build -d
-   ```
-2. Verify container health:
-   ```bash
-   docker compose ps
-   docker compose logs -f server
-   ```
-3. Persist uploaded learning materials across container rebuilds by mounting a host/Docker volume to `/app/storage/materials` on the `server` service.
-
----
-
-## 3. Database migration and production bootstrap
-
-The workflow-index migration expects one version number per semester and department, and one active appointment per user, role and scope. Run these read-only checks on an existing deployment before upgrading. Resolve any returned duplicates with the academic or identity administrator while preserving their audit history.
+For an existing database with the legacy workflow tables, check for duplicates before applying the workflow indexes. Resolve any returned rows with the responsible administrator while preserving audit history. Skip these queries on a fresh database.
 
 ```sql
 SELECT semester_id, department_id, version_number, count(*) FROM timetable_drafts
@@ -61,23 +38,37 @@ WHERE status IN ('REQUESTED', 'HOD_REVIEWED')
 GROUP BY student_mark_id HAVING count(*) > 1;
 ```
 
-The `server` container runs `npx prisma migrate deploy && npm start` on boot (see `docker-compose.yml`). To run migrations manually or seed initial institutional roles/settings:
+Validate the configuration, build the release and start the containers. The server waits for PostgreSQL, runs `npx prisma migrate deploy`, then starts the API. The client waits for the server health check.
 
 ```bash
-# Apply pending migrations safely in production
-docker compose exec server npx prisma migrate deploy
-
-# Optional: Initial institutional roles, permissions & baseline LMS settings
-docker compose exec -e BOOTSTRAP_ADMIN_EMAIL -e BOOTSTRAP_ADMIN_PASSWORD server npm run prisma:bootstrap
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose ps
+docker compose logs --tail=80 server
+curl -fsS http://127.0.0.1:4000/api/v1/health
+curl -fsS http://127.0.0.1:5173/ -o /dev/null
 ```
 
-Export the administrator email and a unique initial password of at least 16 characters in the operator shell before bootstrap. Unset the password afterwards. Repeating bootstrap preserves the existing password and settings. Demo seeding is restricted to development and testing.
+The API checks database connectivity and returns HTTP 503 when unavailable. Inspect migration logs, volume permissions and disk capacity if startup fails. Keep the release out of service until the cause is resolved.
 
----
+Compose persists PostgreSQL in `lms_nitt_pgdata` and uploaded files in `lms_nitt_materials` at `/app/storage/materials`. A separate read-only bind mount points to `server/storage/issued-marksheets`. It is outside the paired backup below. Do not remove persistent volumes during a routine update.
 
-## 4. Nginx Reverse Proxy with HTTPS / TLS
+## 3. Bootstrap and verify access
 
-Terminate TLS 1.2/1.3 at the host Nginx reverse proxy and forward `/api/` to the Node.js API (`127.0.0.1:4000`) and `/` to the client container (`127.0.0.1:5173`):
+For a fresh deployment, export `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` from a protected operator environment. Use a unique password of 16 to 72 characters for a new account. Run this after the API starts and before opening access.
+
+```bash
+docker compose exec -T -e BOOTSTRAP_ADMIN_EMAIL -e BOOTSTRAP_ADMIN_PASSWORD server npm run prisma:bootstrap
+unset BOOTSTRAP_ADMIN_EMAIL BOOTSTRAP_ADMIN_PASSWORD
+```
+
+Bootstrap initialises roles, baseline settings and the institute administrator. It preserves an existing administrator's password and rejects an existing account without an active institute administrator assignment. It does not import the demonstration catalogue, accounts or schedules. Keep `prisma:seed` and `demo:setup` in isolated development or test databases.
+
+After configuring HTTPS, verify sign-in, session refresh, sign-out and email delivery. With approved test records, check role switching, a material upload and download, and access denial for an unrelated student. Confirm that the production results page directs students to MIS and the development account picker is absent.
+
+## 4. Configure the host reverse proxy
+
+The host publishes the client on loopback port 5173 and the API on loopback port 4000. Forward `/api/` directly to the API to retain a single trusted proxy hop. Install the certificate before loading this example and adapt it to the host's Nginx configuration.
 
 ```nginx
 server {
@@ -102,7 +93,7 @@ server {
     ssl_protocols       TLSv1.2 TLSv1.3;
     ssl_prefer_server_ciphers on;
 
-    # Match the client proxy: 100 MB portal upload plus multipart overhead.
+    # Match the client proxy. The LMS also checks its own upload limit.
     client_max_body_size 105M;
 
     # Security Headers
@@ -120,7 +111,7 @@ server {
         proxy_send_timeout 120s;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
@@ -129,7 +120,7 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
@@ -144,7 +135,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ## 5. Back up and restore PostgreSQL and material files together
 
-From the Compose project directory on the Linux deployment host, run the following with a protected, empty backup directory. Stop application writes until both snapshots finish. Keep an encrypted off-host copy of the completed set.
+From the Compose project directory on the Linux deployment host, create the protected parent directory `/var/backups/lms-nitt` first. Run this in a dedicated shell with the server initially running. Stop application writes until both snapshots finish. Keep an encrypted off-host copy of the completed set.
 
 ```bash
 set -eu
@@ -159,15 +150,17 @@ docker compose start server
 trap - EXIT
 ```
 
-Restore to a fresh Compose project with empty database and materials volumes, on an isolated host. Use the matching application version. With the API stopped, run the following from the backup directory with COMPOSE_FILE pointing at the recovery deployment.
+Restore to a fresh Compose project with empty database and materials volumes, on an isolated host. Use the matching application version. Build the matching server and client images first. Keep the API stopped. Run these commands from the recovery project root after setting `backup` to the absolute path of the verified backup directory.
 
 ```bash
 set -eu
-sha256sum -c SHA256SUMS
+(cd "$backup" && sha256sum -c SHA256SUMS)
 docker compose up -d --wait postgres
-docker compose exec -T postgres sh -ec 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --exit-on-error --single-transaction' < database.dump
-docker compose run --rm -T --no-deps --entrypoint tar server -C /app/storage/materials -xzf - < materials.tar.gz
+docker compose exec -T postgres sh -ec 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --exit-on-error --single-transaction' < "$backup/database.dump"
+docker compose run --rm -T --no-deps --entrypoint tar server -C /app/storage/materials -xzf - < "$backup/materials.tar.gz"
 docker compose up -d
 ```
 
 Check the health endpoint, sign in, and download a known material version. Compare its SHA-256 with its stored checksum before switching traffic.
+
+Compose does not schedule backups. Assign a backup owner, configure a schedule and retention policy, and rehearse recovery on an isolated host. If a release fails after a schema change, verify compatibility before reverting the application. When necessary, recover the matching release and both snapshots together.
