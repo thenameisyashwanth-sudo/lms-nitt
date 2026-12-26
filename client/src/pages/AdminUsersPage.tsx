@@ -8,7 +8,7 @@ import {
   Search,
   Settings,
   Users,
-  Zap,
+  Clock,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -450,7 +450,7 @@ export function AdminUsersPage() {
       <div className="module-switcher flex flex-wrap gap-1.5 border-b border-border pb-2">
         {[
           { key: 'users' as const, label: 'Accounts and appointments', icon: Users },
-          { key: 'delegations' as const, label: 'Temporary delegations', icon: Zap },
+          { key: 'delegations' as const, label: 'Temporary delegations', icon: Clock },
           { key: 'settings' as const, label: 'Portal settings', icon: Settings },
         ].map((item) => {
           const Icon = item.icon;

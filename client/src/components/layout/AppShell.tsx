@@ -25,7 +25,6 @@ import {
   ShieldCheck,
   Sun,
   X,
-  Zap,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { BrandCrest } from '@/components/ui/brand-crest';
@@ -374,7 +373,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {/* Delegated Access Indicator */}
             {delegations.length > 0 && (
               <Badge variant="info" className="hidden md:inline-flex">
-                <Zap className="h-3 w-3" />
                 Acting Authority ({delegations.length})
               </Badge>
             )}

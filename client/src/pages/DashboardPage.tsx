@@ -9,6 +9,9 @@ import {
   ArrowUpRight,
   BookOpen,
   CalendarDays,
+  CalendarRange,
+  GraduationCap,
+  Users,
   ChevronRight,
   Clock,
   FileBarChart2,
@@ -285,34 +288,29 @@ export function DashboardPage() {
         ['Audit events', data?.systemSummary?.totalAuditEvents],
       ];
 
-  const headerActions: Array<{ label: string; to: string }> = isPhdStudent
+  const headerActions = isPhdStudent
     ? [
-        { label: 'My research', to: '/projects-phd' },
-        { label: 'Course materials', to: '/materials' },
+        { label: 'My research', to: '/projects-phd', icon: GraduationCap },
+        { label: 'Course materials', to: '/materials', icon: BookOpen },
       ]
-    : roleCode === 'STUDENT'
+    : roleCode === 'STUDENT' || roleCode === 'FACULTY'
     ? [
-        { label: 'Learning materials', to: '/materials' },
-        { label: 'Marks & Results', to: '/assessments' },
-      ]
-    : roleCode === 'FACULTY'
-    ? [
-        { label: 'Learning materials', to: '/materials' },
-        { label: 'Marks & Results', to: '/assessments' },
+        { label: 'Learning materials', to: '/materials', icon: BookOpen },
+        { label: 'Marks & results', to: '/assessments', icon: FileBarChart2 },
       ]
     : roleCode === 'HOD'
     ? [
-        {label:'Move working day',to:'/timetable?tab=day-changes'},
-        { label: 'Department report', to: '/reports' },
+        { label: 'Move working day', to: '/timetable?tab=day-changes', icon: CalendarRange },
+        { label: 'Department report', to: '/reports', icon: FileBarChart2 },
       ]
     : roleCode === 'DEAN_ACADEMICS'
     ? [
-        { label: 'Published timetables', to: '/timetable' },
-        { label: 'Institute reports', to: '/reports' },
+        { label: 'Published timetables', to: '/timetable', icon: CalendarRange },
+        { label: 'Institute reports', to: '/reports', icon: FileBarChart2 },
       ]
     : [
-        { label: 'Users & settings', to: '/admin/users' },
-        { label: 'System report', to: '/reports' },
+        { label: 'Users & settings', to: '/admin/users', icon: Users },
+        { label: 'System report', to: '/reports', icon: FileBarChart2 },
       ];
 
 
@@ -337,7 +335,7 @@ export function DashboardPage() {
       )}
 
       {/* Institutional Welcome Header */}
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-border pb-5">
+      <header className="space-y-5">
         <div className="min-w-0">
           <h1 className="break-words font-sans text-2xl font-semibold tracking-tight text-text-primary">
             {profileName ? `Welcome, ${profileName}` : 'Welcome'}
@@ -346,23 +344,23 @@ export function DashboardPage() {
             {isPhdStudent ? 'Ph.D. Scholar · ' + (user?.department?.code ?? 'NIT Tiruchirappalli') : formatAppointmentSubtitle(activeAssignment)} · {semesterLabel}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Link className="text-sm font-semibold text-text-secondary hover:underline" to="/academic-calendar">Academic Calendar ↗</Link>
-          {headerActions.map((act, idx) => (
+        <nav aria-label="Dashboard shortcuts" className="grid gap-2 sm:grid-cols-3 sm:gap-4">
+          {[{ label: 'Academic calendar', to: '/academic-calendar', icon: CalendarDays }, ...headerActions].map(({ label, to, icon: Icon }, index) => (
             <Link
-              key={act.to}
-              to={act.to}
-              className={
-                idx === 0
-                  ? 'inline-flex items-center gap-1.5 rounded-md bg-[#0B1F3A] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#132F57] dark:bg-[#38BDF8] dark:text-[#0B1120] dark:hover:bg-[#60A5FA] transition-colors'
-                  : 'inline-flex items-center gap-1.5 rounded-md border border-border bg-canvas-surface px-3.5 py-2 text-xs font-medium text-text-primary hover:bg-canvas-subtle transition-colors'
-              }
+              key={to}
+              to={to}
+              className={`group flex min-h-14 items-center gap-3 rounded-xl border bg-gradient-to-r to-canvas-surface px-4 py-3 shadow-sm transition-shadow hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 sm:min-h-[4.75rem] xl:gap-4 xl:px-5 ${[
+                'border-[#ccdaeb] from-[#eaf1fb] text-[#254f87] dark:border-blue-900 dark:from-blue-950 dark:text-blue-300',
+                'border-[#c0dfda] from-[#e4f4ef] text-[#12685f] dark:border-teal-900 dark:from-teal-950 dark:text-teal-300',
+                'border-[#e8d8ba] from-[#fbf2df] text-[#895911] dark:border-amber-900 dark:from-amber-950 dark:text-amber-300',
+              ][index]}`}
             >
-              {act.label}
-              <ArrowUpRight className="h-3.5 w-3.5" />
+              <Icon aria-hidden="true" strokeWidth={1.7} className="size-5 shrink-0 sm:size-6" />
+              <span className="flex-1 text-[0.9375rem] font-semibold leading-snug text-text-primary xl:text-base">{label}</span>
+              <ChevronRight aria-hidden="true" className="size-4 shrink-0 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" />
             </Link>
           ))}
-        </div>
+        </nav>
       </header>
 
       {isPhdStudent && phdScholar && <ResearchTimeline scholar={phdScholar} />}

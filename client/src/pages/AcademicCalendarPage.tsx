@@ -16,7 +16,6 @@ import {
   Printer,
   RefreshCw,
   Search,
-  Sparkles,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest, downloadAuthorizedFile } from '@/lib/api';
@@ -395,8 +394,7 @@ export default function AcademicCalendarPage() {
               <span>Academic Calendar</span>
             </h1>
             {data?.context && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0B1F3A]/8 px-3 py-1 text-xs font-semibold text-[#0B1F3A] dark:bg-sky-500/15 dark:text-sky-300">
-                <Sparkles className="size-3 text-[#B29559]" />
+              <span className="text-sm font-medium text-text-secondary">
                 {data.context}
               </span>
             )}
